@@ -137,6 +137,67 @@ def draw_audio_reference(path, backend):
         d.save(str(path), dpi=200) if backend == "matplotlib" else d.save(str(path))
 
 
+def draw_audio_l_tap(path, backend):
+    """Audio reference mode (planned): a third tap on the L-channel LTC node so
+    the L channel can carry broadcast track 1 instead of LTC (mode 2)."""
+    schemdraw.use(backend)
+    with schemdraw.Drawing(show=False) as d:
+        d.config(unit=2.4, fontsize=11, bgcolor="white")
+        x_node = 9.6
+        taps = (
+            ("GPIO5 (D3)\nLTC mic tap", [("R1 220 kΩ", 9.6)], 0.0),
+            ("GPIO6 (D4)\nLTC line tap", [("R2 4.7 kΩ", 9.6)], -2.4),
+        )
+        ends = []
+        for label, _, y in taps:
+            g = elm.Dot(open=True).at((0, y)).label(label, loc="left")
+            d += g
+            r = elm.Resistor().right().at(g.center).label(_[0][0])
+            d += r
+            d += elm.Line().right().tox(x_node)
+            ends.append(d.here)
+        # audio tap: first RC stage, then 220 kΩ into the node
+        y = -4.8
+        g = elm.Dot(open=True).at((0, y)).label("GPIO (SDM)\npin TBD\naudio track 1", loc="left")
+        d += g
+        d += elm.Resistor().right().at(g.center).label("1.8 kΩ")
+        n1 = elm.Dot()
+        d += n1
+        d += elm.Capacitor().down().at(n1.center).label("10 nF", loc="bottom")
+        d += elm.Ground()
+        d += elm.Resistor().right().at(n1.center).label("220 kΩ")
+        d += elm.Line().right().tox(x_node)
+        ends.append(d.here)
+        # join the taps into one node
+        top = elm.Dot().at((x_node, 0.0))
+        d += top
+        d += elm.Line().down().toy(-4.8).at(top.center)
+        d += elm.Dot().at((x_node, -2.4))
+        d += elm.Dot().at((x_node, -4.8))
+        # DC block to Tip
+        d += elm.Line().right(1.0).at(top.center)
+        d += elm.Capacitor().right().label("C1 1 µF")
+        d += elm.Line().right(1.4)
+        d += elm.Dot(open=True).label("Tip (OUT jack)\nLTC or audio track 1", loc="right")
+        # shunt R3 // C2
+        d += elm.Line().down(1.2).at((x_node, -4.8))
+        jn = elm.Dot()
+        d += jn
+        d += elm.Resistor().down().at(jn.center).label("R3 1 kΩ", loc="top")
+        d += elm.Ground()
+        d += elm.Line().right(1.8).at(jn.center)
+        d += elm.Capacitor().down().label("C2 22 nF", loc="bottom")
+        d += elm.Ground()
+        d += elm.Label().at((-2.2, -11.2)).label(
+            "Software drives one pin, the others are high-impedance:\n"
+            "  mode 1: GPIO5 (LTC mic) or GPIO6 (LTC line)\n"
+            "  mode 2: SDM pin (track 1); R3 // C2 forms the second filter stage (≈ 7 kHz)\n"
+            "Same R3 / C2 / C1 as the LTC output; only 1.8 kΩ, 10 nF and 220 kΩ are new.",
+            halign="left",
+        )
+        d.save(str(path), dpi=200) if backend == "matplotlib" else d.save(str(path))
+
+
 def flatten_white(path):
     """schemdraw's matplotlib backend saves a transparent PNG; put it on white
     so it stays readable in dark mode."""
@@ -153,6 +214,7 @@ def main():
         ("ltc-output", draw_output),
         ("mic-passthrough", draw_passthrough),
         ("audio-reference", draw_audio_reference),
+        ("audio-l-tap", draw_audio_l_tap),
     ):
         fn(OUT / f"{name}.svg", "svg")
         fn(OUT / f"{name}.png", "matplotlib")
