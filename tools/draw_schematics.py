@@ -94,6 +94,49 @@ def draw_passthrough(path, backend):
         d.save(str(path), dpi=200) if backend == "matplotlib" else d.save(str(path))
 
 
+def draw_audio_reference(path, backend):
+    """Audio reference mode (planned): PDM output injected into the Ring line
+    through 470 kΩ, sharing it with the microphone passthrough."""
+    schemdraw.use(backend)
+    with schemdraw.Drawing(show=False) as d:
+        d.config(unit=2.4, fontsize=11, bgcolor="white")
+        g = elm.Dot(open=True).at((0, 0)).label("GPIO (PDM)\npin TBD", loc="left")
+        d += g
+        ra = elm.Resistor().right().at(g.center).label("1.8 kΩ")
+        d += ra
+        n1 = elm.Dot().at(ra.end)
+        d += n1
+        d += elm.Capacitor().down().at(n1.center).label("10 nF", loc="bottom")
+        d += elm.Ground()
+        rb = elm.Resistor().right().at(n1.center).label("18 kΩ")
+        d += rb
+        n2 = elm.Dot().at(rb.end)
+        d += n2
+        d += elm.Capacitor().down().at(n2.center).label("1 nF", loc="bottom")
+        d += elm.Ground()
+        d += elm.Capacitor().right().at(n2.center).label("1 µF\nDC block")
+        d += elm.Resistor().right().label("470 kΩ")
+        d += elm.Line().up(2.4)
+        j = elm.Dot()
+        d += j
+        # Ring line: microphone in -> out, untouched
+        y_ring = j.center[1]
+        x_out = j.center[0] + 4.0
+        rin = elm.Dot(open=True).at((-2.2, y_ring)).label("Ring  (IN jack)\nfrom microphone", loc="left")
+        d += rin
+        d += elm.Line().right().tox(x_out).at(rin.center)
+        d += elm.Dot(open=True).at((x_out, y_ring)).label(
+            "Ring  (OUT jack)\nmic + reference audio\n→ camera input (≈ 2 kΩ bias)", loc="right")
+        d += elm.Label().at((-2.2, -4.6)).label(
+            "Two RC stages ≈ 8.8 kHz each, both before the 470 kΩ.\n"
+            "Level ≈ 3.3 V × 2.2 kΩ / 470 kΩ ≈ 15 mV p-p (depends on the camera input).\n"
+            "PDM pin high-impedance → Ring is the plain microphone passthrough.\n"
+            "Sleeve and the L-channel LTC stage are unchanged (see ltc-output / mic-passthrough).",
+            halign="left",
+        )
+        d.save(str(path), dpi=200) if backend == "matplotlib" else d.save(str(path))
+
+
 def flatten_white(path):
     """schemdraw's matplotlib backend saves a transparent PNG; put it on white
     so it stays readable in dark mode."""
@@ -106,7 +149,11 @@ def flatten_white(path):
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    for name, fn in (("ltc-output", draw_output), ("mic-passthrough", draw_passthrough)):
+    for name, fn in (
+        ("ltc-output", draw_output),
+        ("mic-passthrough", draw_passthrough),
+        ("audio-reference", draw_audio_reference),
+    ):
         fn(OUT / f"{name}.svg", "svg")
         fn(OUT / f"{name}.png", "matplotlib")
         flatten_white(OUT / f"{name}.png")
