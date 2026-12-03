@@ -165,6 +165,6 @@ Opus 32–48 kbps 的失真遠低於下面這些類比問題，優先處理順�
 - [ ] ESP-NOW 接收硬體時間戳（`rx_ctrl.timestamp`）的精度與時間基準
 - [ ] master 發射完成時刻能否取得到 µs 等級（兩段式修正的前提）
 - [ ] 電路：電源嗡聲（封包頻率 50 Hz 及諧波）、LTC 對 R 軌串音、兩級 RC 濾波後的底噪與準位；C3 PDM 能否雙聲道輸出
-- [ ] Opus multistream 在選定函式庫上是否可用
+- [ ] 選定編碼的「兩軌獨立」做法：SBC dual channel 模式、Opus multistream 是否可用
 - [ ] 音訊模式下 LTC 的相位抖動是否仍在預算內（RMT 與 I2S 中斷共存）
 - [ ] master 的音訊輸入方式（C3 內建 ADC 或 I2S PDM 麥克風，同樣以少模組為原則）
