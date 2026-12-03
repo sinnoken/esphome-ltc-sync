@@ -198,6 +198,44 @@ def draw_audio_l_tap(path, backend):
         d.save(str(path), dpi=200) if backend == "matplotlib" else d.save(str(path))
 
 
+def draw_dev_test(path, backend):
+    """Development / functional tests only: no parts at all. GPIO straight into
+    a LINE input (never a mic input with plug-in power)."""
+    schemdraw.use(backend)
+    with schemdraw.Drawing(show=False) as d:
+        d.config(unit=2.4, fontsize=11, bgcolor="white")
+        x_in = 9.0
+        a = elm.Dot(open=True).at((0, 0)).label("XIAO A\nGPIO5 (D3)", loc="left")
+        d += a
+        d += elm.Line().right().tox(x_in).at(a.center)
+        d += elm.Dot(open=True).label("Tip  (L)", loc="right")
+        b = elm.Dot(open=True).at((0, -2.0)).label("XIAO B\nGPIO5 (D3)", loc="left")
+        d += b
+        d += elm.Line().right().tox(x_in).at(b.center)
+        d += elm.Dot(open=True).label("Ring  (R)", loc="right")
+        ga = elm.Dot(open=True).at((0, -4.0)).label("XIAO A  GND", loc="left")
+        d += ga
+        gb = elm.Dot(open=True).at((0, -5.4)).label("XIAO B  GND", loc="left")
+        d += gb
+        j = elm.Dot().at((4.5, -4.0))
+        d += elm.Line().right().tox(j.center).at(ga.center)
+        d += j
+        d += elm.Line().right().tox(4.5).at(gb.center)
+        d += elm.Line().up().toy(j.center).at((4.5, -5.4))
+        d += elm.Line().right().tox(x_in).at(j.center)
+        d += elm.Dot(open=True).label("Sleeve (GND)", loc="right")
+        d += elm.Label().at((x_in + 0.2, 1.4)).label("recorder / PC  LINE-IN", halign="left")
+        d += elm.Label().at((-2.6, -7.2)).label(
+            "Functional tests only: no resistors or capacitors, noise / S/N is not considered.\n"
+            "LINE input only, set the input gain low (3.3 V p-p square wave, clipping is fine for LTC).\n"
+            "NEVER a camera MIC input or anything with plug-in power: its 2-5 V bias would drive the GPIO.\n"
+            "Power both boards from the same computer / USB hub so the grounds are common.\n"
+            "One board only: use Tip, leave Ring open.  Audio mode: PDM / SDM pin in place of GPIO5.",
+            halign="left",
+        )
+        d.save(str(path), dpi=200) if backend == "matplotlib" else d.save(str(path))
+
+
 def flatten_white(path):
     """schemdraw's matplotlib backend saves a transparent PNG; put it on white
     so it stays readable in dark mode."""
@@ -215,6 +253,7 @@ def main():
         ("mic-passthrough", draw_passthrough),
         ("audio-reference", draw_audio_reference),
         ("audio-l-tap", draw_audio_l_tap),
+        ("dev-test", draw_dev_test),
     ):
         fn(OUT / f"{name}.svg", "svg")
         fn(OUT / f"{name}.png", "matplotlib")
