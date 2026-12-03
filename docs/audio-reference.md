@@ -51,6 +51,7 @@ C3 沒有 APLL，I2S 時脈不能做 ppm 級微調，所以速度差改在輸出
 - 數字來自 `esp_audio_codec` 在 ESP32-S3 上的表格（除 MP3 / FLAC 外都以正弦波測試），C3 要自己量。
 - 兩軌是**兩個獨立節目**，不是立體聲聲場：SBC 用 dual channel 模式（不用 joint stereo），Opus 用 multistream 或關掉聯合立體聲。
 - 碼率較高的選項（SBC 高品質、aptX、PCM）要用 ESP-NOW v2（ESP-IDF 5.4 起，最多 1470 bytes）並把速率調到 6 Mbps；夾帶前一幀冗餘也要算進封包大小。
+- **比較時以「對別人的干擾」為主要條件之一**：ESP-NOW 固定佔一個約 20 MHz 寬的頻道（2.4 GHz 頻段只有約 83 MHz、三個不重疊頻道 1 / 6 / 11），寬度無法縮小；能調的只有**空中時間佔比**（碼率、PHY 速率、每包開銷）和**發射功率**（master 靠近相機時調低）。現場常有 2.4 GHz 無線麥克風，正式收音被擠掉比參考軌斷音嚴重。
 - AAC 延遲長（一幀約 21 ms）、記憶體大；aptX Adaptive / LL、LDAC、LHDC 是專有的，都不考慮。
 
 ### 解碼負擔（決定規格的主要限制）
