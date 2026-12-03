@@ -61,7 +61,7 @@ def draw_output(path, backend):
         d += elm.Label().at((-2.0, gnd.center[1] - 1.6)).label(
             "mic : only GPIO5 drives, GPIO6 floats → ≈ 15 mV p-p\n"
             "line: only GPIO6 drives, GPIO5 floats → ≈ 0.6 V p-p (≈ -10 dBV)\n"
-            "C2 sets the edge time to ≈ 20 µs. Ring can carry other audio.",
+            "C2: time constant ≈ 22 µs, 10–90 % rise ≈ 48 µs. Ring can carry other audio.",
             halign="left",
         )
         d.save(str(path), dpi=200) if backend == "matplotlib" else d.save(str(path))
