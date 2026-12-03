@@ -226,8 +226,8 @@ def draw_dev_test(path, backend):
         d += elm.Dot(open=True).label("Sleeve (GND)", loc="right")
         d += elm.Label().at((x_in + 0.2, 1.4)).label("recorder / PC  LINE-IN", halign="left")
         d += elm.Label().at((-2.6, -7.2)).label(
-            "Functional tests only: no resistors or capacitors, noise / S/N is not considered.\n"
-            "LINE input only, set the input gain low (3.3 V p-p square wave, clipping is fine for LTC).\n"
+            "Functional tests only: no resistors or capacitors; noise, S/N and level are not considered.\n"
+            "LINE input only (3.3 V p-p square wave; clipping does not matter for LTC decoding).\n"
             "NEVER a camera MIC input or anything with plug-in power: its 2-5 V bias would drive the GPIO.\n"
             "Power both boards from the same computer / USB hub so the grounds are common.\n"
             "One board only: use Tip, leave Ring open.  Audio mode: PDM / SDM pin in place of GPIO5.",
