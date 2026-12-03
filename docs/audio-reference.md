@@ -52,6 +52,21 @@ C3 沒有 APLL，I2S 時脈不能做 ppm 級微調，所以速度差改在輸出
 - 函式庫：Espressif 官方 `esp_audio_codec`（支援 OPUS / ADPCM），或 ESPHome 維護的 `micro-opus`（列出支援 C3 定點，包裝 libopus，應可用 multistream API，待確認）。不用已停止維護的 Arduino libopus。
 - 退路：記憶體不夠就改 IMA-ADPCM（16 kHz 兩軌 128 kbps，1 Mbps 下仍可接受，幾乎不吃 CPU）。
 
+### 解碼負擔（決定規格的主要限制）
+
+公開數據都是 ESP32-S3（240 MHz、雙核、有浮點與 DSP 指令），C3（160 MHz 單核 RISC-V、只能跑定點）要自己實測：
+
+| 來源 | 平台 | 內容 | 數據 |
+|---|---|---|---|
+| Espressif `esp_audio_codec` | ESP32-S3 | Opus 解碼 48 kHz 立體聲 | 記憶體 26.6 KB、CPU 5.86% |
+| ESPHome `micro-opus` 基準 | ESP32-S3，浮點 + DSP | CELT（音樂）30 秒片段 | 單工約 4.9 秒解完（約即時的 16%） |
+| 同上 | ESP32-S3 | CELT / SILK 解碼 | 約 8% / 約 2% CPU |
+
+- 粗估（未實測）：時脈少 1/3、沒有 DSP 與浮點，C3 上 48 kHz 立體聲 CELT 大約是 S3 數字的 2–3 倍，約 10–50%（看用哪個函式庫）。
+- 音訊模式本來就因無線電常開而耗電，CPU 跑 160 MHz 即可，不必沿用省電模式的 80 MHz。
+- 降低負擔的方法（由大到小）：降低解碼輸出取樣率（直接解成 24 / 16 kHz）、20 ms 長幀（每秒呼叫次數少）、人聲內容用 SILK、最後退回 ADPCM（幾乎不吃 CPU）。
+- **第一個要做的實驗**：在 XIAO C3 上、Wi-Fi 接收開著，跑 `esp_audio_codec`（及 `micro-opus` 對照）解 48 / 24 / 16 kHz 立體聲，記錄 CPU 與剩餘記憶體；選 CPU 約 30–40% 以內的最高規格，留餘裕給 RMT、Wi-Fi、ESPHome。這是軟體跑分，不是類比量測，可以在功能測試階段就做。
+
 ## 每台 node 的輸出模式（軟體切換，全部被動元件）
 
 | 模式 | L 軌（Tip） | R 軌（Ring） | 適合 |
@@ -145,7 +160,7 @@ Opus 32–48 kbps 的失真遠低於下面這些類比問題，優先處理順�
 
 ## 待確認
 
-- [ ] C3 上 Wi-Fi 常開 + ESPHome + Opus 解碼的記憶體與 CPU
+- [ ] C3 上 Wi-Fi 常開 + ESPHome + Opus 解碼的記憶體與 CPU（見「解碼負擔」的實驗；也要確認 `esp_audio_codec` 的 Opus 解碼器是否提供 C3 版本）
 - [ ] ESP-NOW 接收硬體時間戳（`rx_ctrl.timestamp`）的精度與時間基準
 - [ ] master 發射完成時刻能否取得到 µs 等級（兩段式修正的前提）
 - [ ] 電路：電源嗡聲（封包頻率 50 Hz 及諧波）、LTC 對 R 軌串音、兩級 RC 濾波後的底噪與準位；C3 PDM 能否雙聲道輸出
