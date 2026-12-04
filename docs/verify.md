@@ -98,8 +98,9 @@
 ### 3. 兩顆同步
 
 - 步驟：見上方「兩顆比對步驟」與 `ltc_compare.py`，錄 30 分鐘以上。
-- 供電：要測省電模式下的同步，進省電的那顆不能接電腦 USB（會一直上線）。用電池，或沒有資料線的行動電源 / 充電器供電，共地靠音訊線的 Sleeve；或暫時設 `usb_keeps_online: false`，就能邊看 log 邊進省電。
+- 供電：要測省電模式下的同步，進省電的那顆不能接電腦 USB（會一直上線）。用電池，或沒有資料線的行動電源 / 充電器供電，共地靠音訊線的 Sleeve；或在 `ltc-node.yaml` 的 `ltc_gen:` 區塊暫時設 `usb_keeps_online: false` 並重新編譯（它不是 substitution，預編的 Release 韌體改不了），就能邊看 log 邊進省電。
 - 通過：`matched frames` 接近 100 %；offset 的峰對峰值遠小於 15 ms（定期對時下應在 1 ms 以內）。
+- 順便檢查：錄超過 30 分鐘，對照 log 的「Saved temperature model」時間點，看 `ltc_compare.py` 的 offset 在那一刻有沒有尖峰或掉幀（寫 flash 時中斷會被延後，見 PROGRESS.md「調查紀錄」）。
 
 ### 4. 混合版切換
 

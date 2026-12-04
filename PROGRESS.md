@@ -40,12 +40,12 @@
 硬體用 XIAO ESP32C3 加洞洞板或麵包板（[docs/hardware.md](docs/hardware.md)）；開發期可用免元件接線。每項的操作步驟、預期 log 與通過條件見 [docs/verify.md「功能測試逐項」](docs/verify.md)。結果記在每一項下面：日期、硬體、手機型號、數據或 log 摘要。
 
 - [ ] **1. LTC 輸出**：單顆 node 的 LTC 接錄音機，確認 timecode 與 fps 正確（Resolve 或 `ltc_compare.py`）。
-- [ ] **2. 熱點對時**：序列埠 log 出現找到熱點、Initial sync done，LED 亮。
+- [ ] **2. 熱點對時**：序列埠 log 出現「Initial sync done, free-running」（純省電版之前還有「Hotspot '…' on channel」），LED 亮。
 - [ ] **3. 兩顆同步**：兩顆接立體聲左右聲道錄 ≥ 30 分鐘，用 `ltc_compare.py` 記下 offset 範圍與 trend。
 - [ ] **4. 混合版切換**：上線 → 省電 → 插 USB 回到上線，LTC 全程不中斷（可與第 3 項同時錄）。
 - [ ] **5. 設定同步**：在上線的 node 改 fps，省電中的 node 下次對時後跟著換。
 - [ ] **6. OTA**：上線期間 OTA 更新一次。
-- [ ] **7. 輸出電平**：mic 約 15 mV p-p、line 約 0.6 V p-p（示波器或錄音電平）；切換後 LTC 恢復、設定重開機後保留。
+- [ ] **7. 輸出電平**：功能測試階段只確認切換 mic / line 後 LTC 能解碼、設定重開機後保留；電壓（mic 約 15 mV p-p、line 約 0.6 V p-p）等統一量測時再量。
 - [ ] **8. 麥克風直通雜訊**：麥克風接好不出聲，比較 node 關機 / 自己跑 / 對時中三段的右聲道底噪。
 
 ### 階段 2：量測基準（現行設定，作為之後優化的比較基準）
@@ -123,6 +123,7 @@
 
 ## 調查紀錄
 
+- **寫 flash 時 LTC 可能短暫缺口（未驗證的推論）**：寫 flash 時 cache 會關閉，不在 IRAM 的中斷會延後；`rmt_done_cb_` 目前不在 IRAM，被延後時下一筆 RMT 交易會晚開始、幀結束時間戳偏晚。拍攝中會發生的是每 30 分鐘一次的溫度模型儲存（設定變更的立即寫入只在架設時）。功能測試第 3 項會對照「Saved temperature model」的時間點檢查；有問題再把階段 3 的「每幀路徑放 IRAM」提前。
 - **ESPHome 啟用的周邊（2026-11-16，靜態檢查產生的程式碼）**：省電版只啟用 logger（USB-Serial-JTAG）、preferences（最多每 5 min 寫一次）、ltc_gen、LED（GPIO）、電池 ADC（每 60 s）；ltc_gen 用 RMT、溫度感測器（常開）、Wi-Fi（視窗外 `esp_wifi_stop`）。沒有 UART / I2C / SPI / BLE。
 - **C3 輕度睡眠不可行**：輕度睡眠時周邊時脈關閉、GPIO 變高阻抗，RMT 停止、LTC 中斷，所以 CPU 必須醒著，只能降頻。
 - **RMT 本身耗電**：沒有官方數字；主要成本是它讓晶片不能睡，而不是 RMT 本身。
