@@ -564,7 +564,7 @@ bool LtcGen::set_output_level(const std::string &level) {
   else
     return false;
   if (lv == 1 && line_pin_ == nullptr) return false;
-  if (line_pin_ != nullptr) level_pref_.save(&lv);
+  if (line_pin_ != nullptr && level_pref_.save(&lv)) global_preferences->sync();  // rare: write now, not in 5 min
   Event e = {};
   e.type = Event::SET_LEVEL;
   e.value = lv;
@@ -735,7 +735,7 @@ void LtcGen::go_low_power_() {
     hotspot_ssid_ = learned_ssid_;
     SsidPref sp{};
     strncpy(sp.ssid, hotspot_ssid_.c_str(), sizeof(sp.ssid) - 1);
-    ssid_pref_.save(&sp);
+    if (ssid_pref_.save(&sp)) global_preferences->sync();
   }
   keep_bssid_ = hs_bssid_known_;  // same hotspot session as while online
   ESP_LOGI(TAG, "Entering low-power mode (hotspot '%s', channel %u)", hotspot_ssid_.c_str(), channel_);
@@ -906,7 +906,7 @@ void LtcGen::apply_settings_(const ltc_core::SettingsPacket &s, bool save) {
   shared_origin_ = s.origin;
   portEXIT_CRITICAL(&lock_);
   settings_ = s;
-  if (save) settings_pref_.save(&settings_);
+  if (save && settings_pref_.save(&settings_)) global_preferences->sync();  // a power switch has no shutdown hook
   if (tb_changed && q_ != nullptr) {
     Event e = {};
     e.type = Event::TIMEBASE;
@@ -1017,7 +1017,7 @@ void LtcGen::reset_settings() {
   if (!settings_enabled_()) return;
   ltc_core::SettingsPacket s = settings_;
   s.rev = 0;
-  settings_pref_.save(&s);
+  if (settings_pref_.save(&s)) global_preferences->sync();
   ESP_LOGI(TAG, "Synced settings cleared; YAML defaults apply after restart");
 }
 

@@ -4,7 +4,7 @@
 #                 │  30 min after boot, or 2 min after the last setting change,
 #                 │  or "Enter Low Power" button
 #                 ▼
-#               LOW POWER (~16 mA): Wi-Fi off, wakes 3 s every 10 min and
+#               LOW POWER (~16 mA, ~20 mA with the lock LED): Wi-Fi off, wakes 3 s every 10 min and
 #                 │  passively listens to the hotspot beacons
 #                 │  plugged into a computer (USB) / "charging" pin / power cycle
 #                 ▼

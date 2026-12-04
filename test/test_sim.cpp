@@ -230,15 +230,15 @@ int main() {
   for (Scenario *s : {&s2, &s3, &s4}) {
     Result r = run(*s, &r1);
     double lim = limit_ms[k++];
-    if (lim > 0 && r.max_err_after_cal / 1000 > lim) {
-      printf("  FAIL: above %.1f ms\n", lim);
-      fails++;
-    }
     printf("%s\n  max |err| over 24 h = %.1f ms, error at 24 h = %.1f ms\n", s->name, r.max_err_after_cal / 1000,
            r.err_at_end / 1000);
     printf("  per-hour max (ms):");
     for (int h = 0; h < 24; h += 3) printf(" h%d=%.1f", h, r.max_err_h[h] / 1000);
     printf("\n");
+    if (lim > 0 && r.max_err_after_cal / 1000 > lim) {
+      printf("  FAIL: above %.1f ms\n", lim);
+      fails++;
+    }
   }
   printf(fails ? "test_sim: %d FAILURES\n" : "test_sim: A within 1 ms, B2 within 7.5 ms, B3 within 1 ms\n", fails);
   return fails ? 1 : 0;

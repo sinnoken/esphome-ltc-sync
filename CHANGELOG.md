@@ -30,6 +30,11 @@
 - CI / release: libltc pinned to v1.3.2; the Release workflow checks that the
   YAML `project_version`, the CHANGELOG section and the ESPHome version match,
   runs the host tests first, and uses only the tag's CHANGELOG section as notes.
+- Online edition and `ltc-master-wifi`: `api` / `wifi` `reboot_timeout: 0s`
+  (ESPHome's default 15-minute reboot would interrupt LTC on set); the
+  schema now requires it for every `ltc_gen` configuration with `wifi:`.
+- Synced settings, the output level and the learned hotspot name are written
+  to flash immediately instead of within `flash_write_interval`.
 - Docs: functional-test steps per item and zero-component dev wiring
   (docs/verify.md), design notes for a planned audio reference mode
   (docs/audio-reference.md), white-background wiring diagrams.

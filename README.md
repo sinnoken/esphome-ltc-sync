@@ -10,8 +10,9 @@
 
 1. **準備**：XIAO ESP32C3（建議 3 塊：兩塊當 node 互相比對、一塊備用）、LiPo 電池；開發期功能測試不用任何電阻電容，見 [docs/verify.md 的免元件接線](docs/verify.md#開發期的免元件接線只做功能測試)。正式接相機時再照 [docs/hardware.md](docs/hardware.md) 加電阻分壓與隔直電容（220 kΩ、4.7 kΩ、1 kΩ、22 nF、1 µF、3.5 mm 插座）。
 2. **燒錄**：到 [GitHub Releases](https://github.com/sinnoken/esphome-ltc-sync/releases) 下載 `ltc-node-vX.Y.Z.factory.bin`（混合版），用 [web.esphome.io](https://web.esphome.io) 燒進去；或自己編譯（見下方「燒錄」）。預編的純省電版熱點名稱寫死為 `My iPhone`，要改名就自己編。
-3. **開熱點**：手機熱點設成 2.4 GHz，node 開機後約 15 秒鎖定（LED 亮）。
-4. **功能測試**：照 [PROGRESS.md 階段 1](PROGRESS.md) 與 [docs/verify.md](docs/verify.md) 逐項確認。
+3. **設定 Wi-Fi（混合版第一次）**：用 [web.esphome.io](https://web.esphome.io) 的 improv（USB），或連 node 自己開的設定熱點 `ltc-node-xxxxxx`，把 Wi-Fi 設成你的手機熱點。純省電版不需要這步。
+4. **開熱點**：手機熱點設成 2.4 GHz，node 開機後約 15 秒鎖定（LED 亮）。
+5. **功能測試**：照 [PROGRESS.md 階段 1](PROGRESS.md) 與 [docs/verify.md](docs/verify.md) 逐項確認。
 
 ## 特色
 
@@ -58,8 +59,8 @@ repo 根目錄有三份「產品 YAML」，可調的東西都集中在最上面�
 
 | 檔案 | 行為 | 電流（估計） |
 |---|---|---|
-| [`ltc-node.yaml`](ltc-node.yaml) | **預設，混合版**：開機上線 30 分鐘（HA、網頁、OTA），之後自動進省電模式 | 上線時較高，省電時約 16 mA（自己跑約 15 mA + 對時視窗與 LED） |
-| [`ltc-node-lowpower.yaml`](ltc-node-lowpower.yaml) | 純省電：完全不連 Wi-Fi，只在對時視窗被動收 beacon | 約 16 mA |
+| [`ltc-node.yaml`](ltc-node.yaml) | **預設，混合版**：開機上線 30 分鐘（HA、網頁、OTA），之後自動進省電模式 | 上線時較高，省電時約 16 mA，加上常亮的鎖定 LED 約 20 mA（[估計](docs/hardware.md#電池估計值請實測)） |
+| [`ltc-node-lowpower.yaml`](ltc-node-lowpower.yaml) | 純省電：完全不連 Wi-Fi，只在對時視窗被動收 beacon | 約 16 mA（含 LED 約 20 mA） |
 | [`ltc-node-online.yaml`](ltc-node-online.yaml) | 一直上線（像插座一樣） | 約 2 倍以上 |
 
 ### 混合版的狀態切換
@@ -77,7 +78,7 @@ repo 根目錄有三份「產品 YAML」，可調的東西都集中在最上面�
 - Wi-Fi 請設定成**手機熱點**（2.4 GHz），所有 node 連同一個。上線時就在熱點的頻道上收 beacon，省電時收的也是同一個熱點，兩種模式用同一個時間基準，LTC 輸出全程不中斷。
 - 第一次設定 Wi-Fi：像 Athom 插座一樣，用 ESPHome 的 improv（USB）或 node 自己開的設定熱點 `ltc-node-xxxxxx`（captive portal）。
 - OTA 進行中、插著電腦 USB 時不會進省電模式。要偵測「接上充電器」（沒有資料線也算），可以把 XIAO 的 5V 腳經 100 kΩ/100 kΩ 分壓接到 GPIO10（D10），YAML 裡已經有註解掉的範例。
-- 需要 `api: reboot_timeout: 0s` 和 `wifi: reboot_timeout: 0s`（範本已設好；少了會在設定檢查時擋下來），否則 Wi-Fi 關掉後會被自動重開機。
+- 有 `wifi:` 的設定（混合版、online 版、`ltc-master-wifi`）都需要 `api: reboot_timeout: 0s` 和 `wifi: reboot_timeout: 0s`（範本已設好；少了會在設定檢查時擋下來）。否則 Wi-Fi 關掉、現場沒有 HA 連進來、或熱點暫時消失時，ESPHome 預設 15 分鐘後會自動重開機，LTC 會中斷。
 
 ### 設定同步：改一台，全部跟著變
 
@@ -151,7 +152,7 @@ ltc_gen:
 | `output_offset_us` | `0` | 固定延遲修正（µs），用來抵銷不同板子/接法的常數差 |
 | `start_timecode` | `00:00:00:00` | hotspot：TSF 0 時的 timecode；master：開機時的 timecode |
 | `time_id` | — | master 專用：用 `time:` 元件的當地時刻當 timecode |
-| `online_timeout` | `30min` | 混合版：開機後上線多久（`0s` = 直接進省電；但還不知道熱點名稱時會先上線一次學名稱） |
+| `online_timeout` | `30min` | 混合版：開機後上線多久（`0s` = 直接進省電；但還不知道熱點名稱時會先上線一次學名稱。換了熱點時，要先插電腦 USB 讓它上線重新學一次） |
 | `online_after_change` | `2min` | 混合版：最後一次改設定後多久進省電 |
 | `usb_keeps_online` | `true` | 混合版：插著電腦 USB 時保持上線 |
 | `settings_sync` | `true` | 是否參與 ESP-NOW 設定同步（hotspot / wifi node） |

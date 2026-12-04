@@ -20,6 +20,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install numpy   # test_compare (tools/ltc_compare.py)
       - name: project_version of the product YAMLs must match the tag
         run: |
           for f in ltc-node.yaml ltc-node-lowpower.yaml ltc-node-online.yaml; do
@@ -29,7 +32,7 @@ jobs:
           done
       - name: CHANGELOG must have a section for the tag
         run: |
-          grep -q "^## ${TAG} " CHANGELOG.md || { echo "::error::no '## ${TAG} ' section in CHANGELOG.md"; exit 1; }
+          grep -qF "## ${TAG} " CHANGELOG.md || { echo "::error::no '## ${TAG} ' section in CHANGELOG.md"; exit 1; }
       - name: ESPHOME_VERSION must match ci.yml
         run: |
           grep -q "ESPHOME_VERSION: \"${ESPHOME_VERSION}\"" .github/workflows/ci.yml || { echo "::error::ESPHOME_VERSION differs from ci.yml"; exit 1; }

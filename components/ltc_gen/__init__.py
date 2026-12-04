@@ -199,13 +199,15 @@ def _final_validate(config):
             raise cv.Invalid("ltc_gen source: espnow switches the radio by itself; remove 'wifi:'")
         if config[CONF_SOURCE] == "hotspot" and "wifi" not in full and CONF_HOTSPOT_SSID not in config:
             raise cv.Invalid("source: hotspot without wifi needs hotspot_ssid (the name of your phone's hotspot)")
-        if config[CONF_SOURCE] == "hotspot" and "wifi" in full:
-            # hybrid: wifi is switched off for low-power mode; nothing may reboot because of that
-            api = full.get("api")
-            if api is not None and api.get("reboot_timeout") and api["reboot_timeout"].total_milliseconds != 0:
-                raise cv.Invalid("hybrid ltc_gen node: set 'api: reboot_timeout: 0s' (wifi is off in low-power mode)")
-            if full["wifi"].get("reboot_timeout") and full["wifi"]["reboot_timeout"].total_milliseconds != 0:
-                raise cv.Invalid("hybrid ltc_gen node: set 'wifi: reboot_timeout: 0s' (wifi is off in low-power mode)")
+    if "wifi" in full:
+        # Hybrid nodes switch wifi off in low-power mode; online nodes and masters
+        # run on set without Home Assistant or with the hotspot coming and going.
+        # A reboot would interrupt LTC (and, for a master, make every node jump).
+        api = full.get("api")
+        if api is not None and api.get("reboot_timeout") and api["reboot_timeout"].total_milliseconds != 0:
+            raise cv.Invalid("ltc_gen with wifi: set 'api: reboot_timeout: 0s' (a reboot interrupts LTC)")
+        if full["wifi"].get("reboot_timeout") and full["wifi"]["reboot_timeout"].total_milliseconds != 0:
+            raise cv.Invalid("ltc_gen with wifi: set 'wifi: reboot_timeout: 0s' (a reboot interrupts LTC)")
     if "espnow" in full:
         raise cv.Invalid(
             "ltc_gen drives ESP-NOW directly; it cannot be combined with the 'espnow:' component."
