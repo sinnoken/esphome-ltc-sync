@@ -244,9 +244,8 @@ class LtcGen : public Component {
   enum class WinState : uint8_t { IDLE, OPEN, CLOSING } win_state_{WinState::IDLE};
   uint32_t boot_ms_{0};
   uint32_t win_end_ms_{0};
-  uint32_t first_sync_ms_{0};
   uint32_t next_win_ms_{0};
-  int sched_idx_{0};
+  ltc_core::NodeSchedule sched_;
   bool ever_synced_{false};
   bool sync_now_{false};
   bool time_anchored_{false};

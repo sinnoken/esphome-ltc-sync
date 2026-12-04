@@ -8,7 +8,8 @@ LTC_OBJS = build/ltc.o build/decoder.o build/encoder.o build/timecode.o
 all: test
 
 libltc:
-	git clone --depth 1 https://github.com/x42/libltc.git
+	# pinned so an upstream change cannot break CI (v1.3.2 = bf84b01)
+	git clone --depth 1 --branch v1.3.2 https://github.com/x42/libltc.git
 
 build:
 	mkdir -p build

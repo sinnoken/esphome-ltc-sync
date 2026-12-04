@@ -1,4 +1,5 @@
-"""ESPHome external component: synchronised SMPTE LTC generator over ESP-NOW."""
+"""ESPHome external component: SMPTE LTC generator synchronised to a phone
+hotspot's beacon TSF, an AP (source: wifi) or an ESP-NOW master."""
 
 import re
 
@@ -91,9 +92,17 @@ def _tc_to_frames(tc, rate):
     return frames
 
 
-def _validate_source(config):
+def _validate_config(config):
     if config[CONF_OUTPUT_LEVEL] == "line" and CONF_LINE_PIN not in config:
         raise cv.Invalid("output_level: line needs line_pin (the line-level resistor tap)")
+    if CONF_TIME_ID in config and config[CONF_ROLE] != "master":
+        raise cv.Invalid("time_id is only used by role: master")
+    rate = FPS[config[CONF_FPS]]
+    _h, m, s, f = config[CONF_START_TIMECODE]
+    if f >= NOMINAL[rate]:
+        raise cv.Invalid(f"start_timecode frame {f:02d} does not exist at {config[CONF_FPS]} fps")
+    if rate == 2 and s == 0 and f < 2 and m % 10 != 0:
+        raise cv.Invalid("start_timecode uses a label skipped by drop-frame (frames 00/01 of most minutes)")
     return config
 
 
@@ -177,7 +186,7 @@ CONFIG_SCHEMA = cv.All(
         }
     ).extend(cv.COMPONENT_SCHEMA),
     cv.only_on_esp32,
-    _validate_source,
+    _validate_config,
 )
 
 

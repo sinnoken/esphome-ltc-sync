@@ -8,7 +8,7 @@ on:
     inputs:
       tag:
         description: "Release tag to create"
-        default: "v0.2.0"
+        default: "vX.Y.Z"
         required: true
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
@@ -16,7 +16,27 @@ env:
 permissions:
   contents: write
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: project_version of the product YAMLs must match the tag
+        run: |
+          for f in ltc-node.yaml ltc-node-lowpower.yaml ltc-node-online.yaml; do
+            v=$(grep -E '^\s*project_version:' "$f" | head -1 | sed -E 's/.*"(.*)".*/\1/')
+            echo "$f: $v"
+            [ "$v" = "$TAG" ] || { echo "::error file=$f::project_version $v != tag $TAG"; exit 1; }
+          done
+      - name: CHANGELOG must have a section for the tag
+        run: |
+          grep -q "^## ${TAG} " CHANGELOG.md || { echo "::error::no '## ${TAG} ' section in CHANGELOG.md"; exit 1; }
+      - name: ESPHOME_VERSION must match ci.yml
+        run: |
+          grep -q "ESPHOME_VERSION: \"${ESPHOME_VERSION}\"" .github/workflows/ci.yml || { echo "::error::ESPHOME_VERSION differs from ci.yml"; exit 1; }
+      - name: host tests
+        run: cd test && make libltc && make test
   build:
+    needs: check
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -44,9 +64,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: dist }
+      - name: release notes = this tag's CHANGELOG section
+        run: awk -v t="## ${TAG} " 'index($0,t)==1{f=1;print;next} /^## /{if(f)exit} f' CHANGELOG.md > notes.md
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
           target_commitish: ${{ github.sha }}
           files: dist/**/*.bin
-          body_path: CHANGELOG.md
+          body_path: notes.md

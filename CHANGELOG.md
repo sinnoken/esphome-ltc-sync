@@ -21,6 +21,15 @@
   `online_timeout: 0s` (previously it could never sync).
 - Hybrid node: entering low power before the 1/5/15-minute calibration windows
   have run no longer cancels them.
+- Core: sync-window schedule moved into `ltc_core::NodeSchedule` with host
+  tests; new tests for BeaconPairer, SyncClock re-anchoring after a jump,
+  ESP-NOW frame edge cases and settings validation; the 24 h simulation now
+  also asserts the calibrate-once scenarios (B2 < 7.5 ms, B3 < 1 ms).
+- Schema: `start_timecode` checked against the fps (and drop-frame labels);
+  `time_id` only accepted on `role: master`.
+- CI / release: libltc pinned to v1.3.2; the Release workflow checks that the
+  YAML `project_version`, the CHANGELOG section and the ESPHome version match,
+  runs the host tests first, and uses only the tag's CHANGELOG section as notes.
 - Docs: functional-test steps per item and zero-component dev wiring
   (docs/verify.md), design notes for a planned audio reference mode
   (docs/audio-reference.md), white-background wiring diagrams.

@@ -670,6 +670,51 @@ inline int espnow_payload(const uint8_t *frame, int len, const uint8_t **body) {
 }
 
 // ---------------------------------------------------------------------------
+// Node sync-window schedule (pure logic; the glue owns the radio)
+// ---------------------------------------------------------------------------
+// Times are ms since boot. After the first successful sync, three calibration
+// windows follow at +1, +5 and +15 min (they set the ppm on a long baseline),
+// then one window every resync interval (0 = never again).
+struct NodeSchedule {
+  static const uint32_t NEVER = 0xFFFFFFFFu;
+  static uint32_t cal_offset_ms(int i) {
+    static const uint32_t k[3] = {60000, 300000, 900000};
+    return k[i];
+  }
+  int cal_idx = 0;  // next calibration window, 3 = done
+  uint32_t first_sync_ms = 0;
+
+  bool calibrating() const { return cal_idx < 3; }
+  void restart() { cal_idx = 0; }
+
+  // A window succeeded at t. online: associated through ESPHome's wifi, where
+  // a window is cheap, so sync at least every minute.
+  uint32_t after_success(uint32_t t, uint32_t resync_ms, bool online) {
+    if (cal_idx < 3) {
+      if (cal_idx == 0) first_sync_ms = t;
+      return first_sync_ms + cal_offset_ms(cal_idx++);
+    }
+    uint32_t iv = resync_ms;
+    if (online && (iv == 0 || iv > 60000)) iv = 60000;
+    return iv > 0 ? t + iv : NEVER;
+  }
+
+  // Entering low power at t while `planned` is the next window: keep pending
+  // calibration windows, keep trying when never synced.
+  uint32_t on_low_power(uint32_t t, uint32_t resync_ms, uint32_t planned, bool ever_synced) const {
+    if (!ever_synced) return t + 5000;
+    if (cal_idx < 3) return planned;
+    return resync_ms > 0 ? t + resync_ms : NEVER;
+  }
+};
+
+// Hybrid node at boot: without a known hotspot name it must go online once to
+// learn it, even when online_timeout is 0 (otherwise it could never sync).
+inline bool hybrid_starts_online(uint32_t online_timeout_ms, bool ssid_known) {
+  return online_timeout_ms > 0 || !ssid_known;
+}
+
+// ---------------------------------------------------------------------------
 // Phase controller with transport-delay compensation
 // ---------------------------------------------------------------------------
 // Frames are queued `depth` frames ahead of the one being transmitted, so a

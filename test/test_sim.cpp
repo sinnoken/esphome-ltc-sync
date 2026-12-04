@@ -223,14 +223,23 @@ int main() {
          r1.c1, r1.c2, r1.learned);
   if (r1.max_err_after_cal > 1000) fails++;
 
+  // loose regression limits (ms): B1 shows the uncompensated drift and is only
+  // reported; B2 must stay well inside the 7.5 ms per-node budget, B3 near 0
+  const double limit_ms[] = {0, 7.5, 1.0};
+  int k = 0;
   for (Scenario *s : {&s2, &s3, &s4}) {
     Result r = run(*s, &r1);
+    double lim = limit_ms[k++];
+    if (lim > 0 && r.max_err_after_cal / 1000 > lim) {
+      printf("  FAIL: above %.1f ms\n", lim);
+      fails++;
+    }
     printf("%s\n  max |err| over 24 h = %.1f ms, error at 24 h = %.1f ms\n", s->name, r.max_err_after_cal / 1000,
            r.err_at_end / 1000);
     printf("  per-hour max (ms):");
     for (int h = 0; h < 24; h += 3) printf(" h%d=%.1f", h, r.max_err_h[h] / 1000);
     printf("\n");
   }
-  printf(fails ? "test_sim: %d FAILURES\n" : "test_sim: resync scenario within 1 ms\n", fails);
+  printf(fails ? "test_sim: %d FAILURES\n" : "test_sim: A within 1 ms, B2 within 7.5 ms, B3 within 1 ms\n", fails);
   return fails ? 1 : 0;
 }

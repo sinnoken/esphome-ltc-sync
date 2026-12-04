@@ -27,7 +27,6 @@ namespace ltc_gen {
 static const char *const TAG = "ltc_gen";
 static const uint8_t BROADCAST[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
 static const uint32_t PREF_MAGIC = 0x4C54434D;  // "LTCM"
-static const uint32_t CAL_OFFSETS_MS[] = {60000, 300000, 900000};
 static const uint32_t TEMP_PERIOD_MS = 5000;
 
 LtcGen *LtcGen::instance_ = nullptr;
@@ -72,7 +71,7 @@ void LtcGen::setup() {
     }
     // without a known hotspot name we must go online once to learn it,
     // even with online_timeout 0 (otherwise the node could never sync)
-    online_ = online_timeout_ms_ > 0 || hotspot_ssid_.empty();
+    online_ = ltc_core::hybrid_starts_online(online_timeout_ms_, !hotspot_ssid_.empty());
     online_until_ms_ = boot_ms_ + online_timeout_ms_;
     if (!online_) {
       // straight to low power; ESPHome's wifi may already have started
@@ -666,19 +665,10 @@ void LtcGen::node_schedule_() {
         radio_off_();
         if (!ever_synced_) {
           ever_synced_ = true;
-          sched_idx_ = 0;
+          sched_.restart();
           ESP_LOGI(TAG, "Initial sync done, free-running");
         }
-        if (sched_idx_ < 3) {
-          // calibration windows, measured from the first sync
-          if (sched_idx_ == 0) first_sync_ms_ = t;
-          next_win_ms_ = first_sync_ms_ + CAL_OFFSETS_MS[sched_idx_];
-          sched_idx_++;
-        } else {
-          uint32_t iv = resync_ms_;
-          if (wifi_phase_() && (iv == 0 || iv > 60000)) iv = 60000;  // online: cheap, sync every minute
-          next_win_ms_ = iv > 0 ? t + iv : UINT32_MAX;
-        }
+        next_win_ms_ = sched_.after_success(t, resync_ms_, wifi_phase_());
       } else if (source_ == Source::HOTSPOT && !hs_channel_known_) {
         // hotspot not found: rescan on the next window
         radio_off_();
@@ -753,14 +743,7 @@ void LtcGen::go_low_power_() {
   online_ = false;
   wifi::global_wifi_component->disable();
   // resync on the normal low-power schedule from now on
-  uint32_t t = millis() - boot_ms_;
-  if (!ever_synced_) {
-    next_win_ms_ = t + 5000;  // never synced yet: keep trying
-  } else if (sched_idx_ < 3) {
-    // calibration windows (1/5/15 min after the first sync) still pending: keep them
-  } else {
-    next_win_ms_ = resync_ms_ > 0 ? t + resync_ms_ : UINT32_MAX;
-  }
+  next_win_ms_ = sched_.on_low_power(millis() - boot_ms_, resync_ms_, next_win_ms_, ever_synced_);
 #endif
 }
 
