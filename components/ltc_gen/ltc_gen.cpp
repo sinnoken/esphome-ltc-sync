@@ -60,7 +60,19 @@ void LtcGen::setup() {
   own_wifi_ = false;
   hybrid_ = role_ == Role::NODE && source_ == Source::HOTSPOT;
   if (hybrid_) {
-    online_ = online_timeout_ms_ > 0;
+    // hotspot name: YAML wins; otherwise the one learned while online (kept in flash)
+    ssid_configured_ = !hotspot_ssid_.empty();
+    ssid_pref_ = global_preferences->make_preference<SsidPref>(fnv1_hash("ltc_gen_ssid"));
+    if (!ssid_configured_) {
+      SsidPref sp{};
+      if (ssid_pref_.load(&sp)) {
+        sp.ssid[32] = 0;
+        hotspot_ssid_ = sp.ssid;
+      }
+    }
+    // without a known hotspot name we must go online once to learn it,
+    // even with online_timeout 0 (otherwise the node could never sync)
+    online_ = online_timeout_ms_ > 0 || hotspot_ssid_.empty();
     online_until_ms_ = boot_ms_ + online_timeout_ms_;
     if (!online_) {
       // straight to low power; ESPHome's wifi may already have started
@@ -729,14 +741,26 @@ void LtcGen::power_manager_() {
 
 void LtcGen::go_low_power_() {
 #ifdef USE_WIFI
-  if (hotspot_ssid_.empty()) hotspot_ssid_ = learned_ssid_;
+  if (!ssid_configured_ && !learned_ssid_.empty() && learned_ssid_ != hotspot_ssid_) {
+    hotspot_ssid_ = learned_ssid_;
+    SsidPref sp{};
+    strncpy(sp.ssid, hotspot_ssid_.c_str(), sizeof(sp.ssid) - 1);
+    ssid_pref_.save(&sp);
+  }
   keep_bssid_ = hs_bssid_known_;  // same hotspot session as while online
   ESP_LOGI(TAG, "Entering low-power mode (hotspot '%s', channel %u)", hotspot_ssid_.c_str(), channel_);
   espnow_online_stop_();
   online_ = false;
   wifi::global_wifi_component->disable();
   // resync on the normal low-power schedule from now on
-  next_win_ms_ = (millis() - boot_ms_) + (resync_ms_ > 0 ? resync_ms_ : UINT32_MAX / 2);
+  uint32_t t = millis() - boot_ms_;
+  if (!ever_synced_) {
+    next_win_ms_ = t + 5000;  // never synced yet: keep trying
+  } else if (sched_idx_ < 3) {
+    // calibration windows (1/5/15 min after the first sync) still pending: keep them
+  } else {
+    next_win_ms_ = resync_ms_ > 0 ? t + resync_ms_ : UINT32_MAX;
+  }
 #endif
 }
 

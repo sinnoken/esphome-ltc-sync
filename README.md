@@ -2,9 +2,16 @@
 
 用 ESP32 + ESPHome 做的**無線同步 SMPTE LTC timecode 產生器**。每台相機（和錄音機）各掛一顆，用手機熱點或一顆 ESP32 master 當時間基準，校正後**關掉無線電自己跑**，靠電池就能撐一整天以上。
 
-> ⚠️ 狀態：純省電版、混合版（不含 HA API 的組態）、ESP-NOW node 與 master 都能編譯（ESP-IDF 5.5.6 / ESPHome 2026.10）；含 API 的完整混合版與 online 版只通過設定檢查（建置環境連不到 Espressif / PlatformIO 套件庫），核心演算法有主機端測試與 24 小時閉迴路模擬，但**還沒有在實機上驗證過**。請先照 [docs/verify.md](docs/verify.md) 用兩顆 node 實測，再拿去正式拍攝。
+> ⚠️ 狀態：所有 YAML 都在 GitHub CI 完整編譯（ESP-IDF 5.5.6 / ESPHome 2026.10.2）；核心演算法有主機端測試與 24 小時閉迴路模擬，但**還沒有在實機上驗證過**。請先照 [docs/verify.md](docs/verify.md) 做功能測試，再拿去正式拍攝。進度見 [PROGRESS.md](PROGRESS.md)。
 
 ![LTC 同步架構：手機熱點 beacon → 各 node（RMT 產生 LTC）→ 相機 mic in / 錄音機空軌 → 後製用 LTC 自動對齊](docs/img/architecture.png)
+
+## 快速開始
+
+1. **準備**：XIAO ESP32C3（建議 3 塊：兩塊當 node 互相比對、一塊備用）、LiPo 電池；開發期功能測試不用任何電阻電容，見 [docs/verify.md 的免元件接線](docs/verify.md#開發期的免元件接線只做功能測試)。正式接相機時再照 [docs/hardware.md](docs/hardware.md) 加電阻分壓與隔直電容（220 kΩ、4.7 kΩ、1 kΩ、22 nF、1 µF、3.5 mm 插座）。
+2. **燒錄**：到 [GitHub Releases](https://github.com/sinnoken/esphome-ltc-sync/releases) 下載 `ltc-node-vX.Y.Z.factory.bin`（混合版），用 [web.esphome.io](https://web.esphome.io) 燒進去；或自己編譯（見下方「燒錄」）。預編的純省電版熱點名稱寫死為 `My iPhone`，要改名就自己編。
+3. **開熱點**：手機熱點設成 2.4 GHz，node 開機後約 15 秒鎖定（LED 亮）。
+4. **功能測試**：照 [PROGRESS.md 階段 1](PROGRESS.md) 與 [docs/verify.md](docs/verify.md) 逐項確認。
 
 ## 特色
 
@@ -51,7 +58,7 @@ repo 根目錄有三份「產品 YAML」，可調的東西都集中在最上面�
 
 | 檔案 | 行為 | 電流（估計） |
 |---|---|---|
-| [`ltc-node.yaml`](ltc-node.yaml) | **預設，混合版**：開機上線 30 分鐘（HA、網頁、OTA），之後自動進省電模式 | 上線時較高，省電時約 16 mA |
+| [`ltc-node.yaml`](ltc-node.yaml) | **預設，混合版**：開機上線 30 分鐘（HA、網頁、OTA），之後自動進省電模式 | 上線時較高，省電時約 16 mA（自己跑約 15 mA + 對時視窗與 LED） |
 | [`ltc-node-lowpower.yaml`](ltc-node-lowpower.yaml) | 純省電：完全不連 Wi-Fi，只在對時視窗被動收 beacon | 約 16 mA |
 | [`ltc-node-online.yaml`](ltc-node-online.yaml) | 一直上線（像插座一樣） | 約 2 倍以上 |
 
@@ -69,7 +76,7 @@ repo 根目錄有三份「產品 YAML」，可調的東西都集中在最上面�
 
 - Wi-Fi 請設定成**手機熱點**（2.4 GHz），所有 node 連同一個。上線時就在熱點的頻道上收 beacon，省電時收的也是同一個熱點，兩種模式用同一個時間基準，LTC 輸出全程不中斷。
 - 第一次設定 Wi-Fi：像 Athom 插座一樣，用 ESPHome 的 improv（USB）或 node 自己開的設定熱點 `ltc-node-xxxxxx`（captive portal）。
-- OTA 進行中、插著電腦 USB 時不會進省電模式。要偵測「接上充電器」（沒有資料線也算），可以把 XIAO 的 5V 腳經 100 kΩ/100 kΩ 分壓接到 GPIO3，YAML 裡已經有註解掉的範例。
+- OTA 進行中、插著電腦 USB 時不會進省電模式。要偵測「接上充電器」（沒有資料線也算），可以把 XIAO 的 5V 腳經 100 kΩ/100 kΩ 分壓接到 GPIO10（D10），YAML 裡已經有註解掉的範例。
 - 需要 `api: reboot_timeout: 0s` 和 `wifi: reboot_timeout: 0s`（範本已設好；少了會在設定檢查時擋下來），否則 Wi-Fi 關掉後會被自動重開機。
 
 ### 設定同步：改一台，全部跟著變
@@ -84,7 +91,7 @@ repo 根目錄有三份「產品 YAML」，可調的東西都集中在最上面�
 | 開機上線時間 | Online Time After Power-on |
 
 - 上線中的 node 每秒用 ESP-NOW 在熱點頻道廣播一次設定；省電中的 node 在對時視窗被動收下，**仍然只收不發**。
-- 每次修改版本號加 1，最新的版本勝出；設定存在 flash，重開機後還在。YAML 裡的值只是第一次開機的預設值；要回到 YAML 的值，按「Reset Synced Settings」後重開機。
+- 每次修改版本號加 1，最新的版本勝出；設定存在 flash，重開機後還在。YAML 裡的值只是第一次開機的預設值；要回到 YAML 的值，按「Reset Synced Settings」後重開機。注意：只要組內還有其他上線中的 node 在廣播較新的設定，重開機後又會被同步回去，所以要嘛全組一起重置，要嘛先讓其他 node 離線。
 - 不要在拍攝途中改 fps 或 jam：各台套用的時間點最多差一個對時間隔。
 - 至少要有一台在上線狀態才能發出設定（剛開機的 30 分鐘內，或插上 USB 的那台）。
 
@@ -133,7 +140,7 @@ ltc_gen:
 | `output_level` | `mic` | `mic` 或 `line`，每台各自記在 flash，不同步 |
 | `role` | `node` | `node` 或 `master` |
 | `source` | `hotspot` | node 的時間來源：`hotspot` / `espnow` / `wifi`（需要 `wifi:` 元件，讀已連線 AP 的 TSF） |
-| `hotspot_ssid` | — | `source: hotspot` 時必填 |
+| `hotspot_ssid` | — | 純省電版必填；混合版可省略，上線時自動學到已連線熱點的名稱並存進 flash（YAML 有設定則以 YAML 為準） |
 | `channel` | 自動 | hotspot：留空則掃描；espnow：須與 master 相同（預設 1） |
 | `fps` | `30` | `24`、`25`、`29.97df`、`30`（espnow 模式由 master 決定） |
 | `initial_window` | `12s` | 開機第一次對時的收聽長度（≥ 9 s，用來估 ppm） |
@@ -144,7 +151,7 @@ ltc_gen:
 | `output_offset_us` | `0` | 固定延遲修正（µs），用來抵銷不同板子/接法的常數差 |
 | `start_timecode` | `00:00:00:00` | hotspot：TSF 0 時的 timecode；master：開機時的 timecode |
 | `time_id` | — | master 專用：用 `time:` 元件的當地時刻當 timecode |
-| `online_timeout` | `30min` | 混合版：開機後上線多久（`0s` = 直接進省電） |
+| `online_timeout` | `30min` | 混合版：開機後上線多久（`0s` = 直接進省電；但還不知道熱點名稱時會先上線一次學名稱） |
 | `online_after_change` | `2min` | 混合版：最後一次改設定後多久進省電 |
 | `usb_keeps_online` | `true` | 混合版：插著電腦 USB 時保持上線 |
 | `settings_sync` | `true` | 是否參與 ESP-NOW 設定同步（hotspot / wifi node） |
@@ -161,11 +168,13 @@ Lambda API：`set_fps("25")`、`set_output_level("line")`、`jam()`、`sync_now(
 
 ## 文件
 
-- [docs/hardware.md](docs/hardware.md)：板子、電池、接線與電平
+- [docs/hardware.md](docs/hardware.md)：板子、電池、接線與電平（麵包板 / 洞洞板）
+- [docs/verify.md](docs/verify.md)：功能測試逐項步驟、免元件接線、`ltc_compare.py`
 - [docs/accuracy.md](docs/accuracy.md)：原理、誤差來源、模擬假設與結果
-- [docs/verify.md](docs/verify.md)：上線前的實測步驟（`ltc_compare.py`）
+- [docs/audio-reference.md](docs/audio-reference.md)：音訊參考軌模式（規劃中，只有設計）
 - [hardware/README.md](hardware/README.md)：底板 PCB（JLCPCB 下單檔）與 3D 列印外殼（選用，功能測試後再決定）
 - [PROGRESS.md](PROGRESS.md)：目前進度、功能測試清單、待辦與設計決策
+- [CHANGELOG.md](CHANGELOG.md)：版本紀錄
 
 ## 開發
 

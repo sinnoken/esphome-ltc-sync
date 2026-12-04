@@ -35,7 +35,7 @@ substitutions:
   # Hardware (Seeed XIAO ESP32C3 on the carrier PCB, hardware/README.md)
   ltc_pin: GPIO5                # D3: mic-level tap (220k)
   line_pin: GPIO6               # D4: line-level tap (4.7k), see docs/hardware.md
-  led_pin: GPIO20               # D7, "locked" LED (carrier PCB v0.3, hardware/pcb)
+  led_pin: GPIO20               # D7, "locked" LED (carrier PCB, hardware/pcb)
   # Network
   wifi_power_save: light
   timezone: ""

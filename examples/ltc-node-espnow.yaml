@@ -21,14 +21,14 @@ external_components:
   - source:
       type: local
       path: ../components
-    # or, once pushed to GitHub:
-    # source: github://sinnoken/esphome-ltc-sync
+    # or: source: github://sinnoken/esphome-ltc-sync
 
 ltc_gen:
   id: ltc
   role: node
-  pin: GPIO5              # XIAO D3: LTC out -> attenuator -> camera mic/line input
-  # pps_pin: GPIO3        # XIAO D1: optional: 1 frame wide pulse every second, for scope checks
+  pin: GPIO5              # XIAO D3: LTC mic tap (220 kΩ), see docs/hardware.md
+  line_pin: GPIO6         # XIAO D4: LTC line tap (4.7 kΩ), switch with output_level
+  # pps_pin: GPIO4        # XIAO D2 (free): optional 1-frame pulse every second, for scope checks
   source: espnow          # time reference = an ESP32 running ltc-master.yaml
   channel: 1              # must match the master
   fps: "25"               # used until the master's beacons arrive, then the master decides
@@ -57,8 +57,8 @@ ltc_gen:
   temperature:
     name: "${name} temperature"
 
-# Optional status LED on XIAO D2 / GPIO4 (on = locked)
+# Optional status LED on XIAO D7 / GPIO20 (on = locked), same as the templates
 output:
   - platform: gpio
-    pin: GPIO4
+    pin: GPIO20
     id: lock_led

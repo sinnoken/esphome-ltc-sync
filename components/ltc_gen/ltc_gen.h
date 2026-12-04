@@ -272,6 +272,11 @@ class LtcGen : public Component {
   uint32_t after_change_ms_{120000};
   bool usb_keeps_online_{true};
   std::string learned_ssid_;
+  bool ssid_configured_{false};  // hotspot_ssid set in YAML (wins over the learned one)
+  struct SsidPref {
+    char ssid[33];
+  };
+  ESPPreferenceObject ssid_pref_;
   wifi_ps_type_t saved_ps_{WIFI_PS_NONE};
   // settings sync
   bool settings_enabled_() const { return settings_sync_ && role_ == Role::NODE && source_ != Source::ESPNOW; }
