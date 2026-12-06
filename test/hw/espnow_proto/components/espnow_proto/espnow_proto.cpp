@@ -17,6 +17,13 @@
 // measured like R5 on the copy-0 transmissions (hardware RX stamp vs TX send
 // callback, straight line removed). TX reports the airtime share
 // (sum of request-to-callback time / wall time).
+//
+// suite 4 (test A4): time-diverse redundancy against bursts, 11M only. Modes:
+// none, red1, red2, red3 (each packet also carries packet n-1 / n-2 / n-3) and
+// red1+3 (carries n-1 and n-3). Latency cost: the largest offset x packet
+// interval. Loss models are time-based here: none, random 5 %, and bursts with
+// a mean length of 20 ms or 60 ms (exponential lengths and gaps, about 5 % of
+// the time lost); a transmission is lost if it arrives inside a burst.
 #include "espnow_proto.h"
 #include "esphome/core/log.h"
 #include <algorithm>
@@ -41,7 +48,10 @@ static const int64_t RTX_GAP_US = 3000;
 
 struct Profile { const char *name; uint16_t bytes; uint32_t interval_us; };
 static const Profile PROFILES[] = {{"SBC-bp20", 644, 18667}, {"Opus-96k", 240, 20000}};
-static const char *const MODES[] = {"none", "rtx2", "red1"};
+static const char *const MODES[] = {"none", "rtx2", "red1", "red2", "red3", "red1+3"};
+// redundant offsets per mode
+static const uint8_t MODE_OFF[6][2] = {{0, 0}, {0, 0}, {1, 0}, {2, 0}, {3, 0}, {1, 3}};
+static int g_suite = 3;
 struct Rate { wifi_phy_mode_t mode; wifi_phy_rate_t rate; const char *name; };
 static const Rate RATES[] = {{WIFI_PHY_MODE_11B, WIFI_PHY_RATE_1M_L, "1M"}, {WIFI_PHY_MODE_11B, WIFI_PHY_RATE_11M_L, "11M"}};
 struct Case { uint8_t profile, mode, rate; };
@@ -49,12 +59,19 @@ static Case CASES[12];
 static int N_CASES = 0;
 static void build_cases() {
   N_CASES = 0;
+  if (g_suite == 4) {
+    static const uint8_t m4[5] = {0, 2, 3, 4, 5};
+    for (uint8_t p = 0; p < 2; p++)
+      for (uint8_t m : m4) CASES[N_CASES++] = {p, m, 1};
+    return;
+  }
   for (uint8_t r = 0; r < 2; r++)
     for (uint8_t p = 0; p < 2; p++)
       for (uint8_t m = 0; m < 3; m++) CASES[N_CASES++] = {p, m, r};
 }
+static int n_red(const Case &c) { return (MODE_OFF[c.mode][0] != 0) + (MODE_OFF[c.mode][1] != 0); }
 static uint16_t case_size(const Case &c) {
-  return sizeof(ProtoPkt) + PROFILES[c.profile].bytes * (c.mode == 2 ? 2 : 1);
+  return sizeof(ProtoPkt) + PROFILES[c.profile].bytes * (1 + n_red(c));
 }
 
 // ------------------------------------------------------------------ TX
@@ -106,7 +123,9 @@ void EspnowProto::tx_task_() {
         next += pf.interval_us;
         ProtoPkt p = {};
         p.magic = MAGIC; p.round = round; p.case_id = (uint8_t) ci; p.seq = seq;
-        p.nframes = c.mode == 2 ? 2 : 1;
+        p.nframes = 1 + n_red(c);
+        p.off[0] = MODE_OFF[c.mode][0];
+        p.off[1] = MODE_OFF[c.mode][1];
         p.prev_req = prev_req; p.prev_cb = prev_cb;
         p.copy = 0;
         memcpy(buf, &p, sizeof(p));
@@ -136,15 +155,33 @@ void EspnowProto::tx_task_() {
 
 // ------------------------------------------------------------------ RX
 static const int NINJ = 4;
-static const char *const INJ_NAME[NINJ] = {"none", "rnd5", "rnd20", "burst"};
+static const char *const INJ_NAME3[NINJ] = {"none", "rnd5", "rnd20", "burst"};
+static const char *const INJ_NAME4[NINJ] = {"none", "rnd5", "burst20ms", "burst60ms"};
+static const char *const *INJ_NAME = INJ_NAME3;
 static const int MAXF = 1024;
 struct Inj {
   uint32_t rng;
   bool bad;
+  int64_t t_switch;  // suite 4 bursts: time of the next state change
   uint32_t kept;
   uint8_t got[MAXF / 8];
 };
 static inline uint32_t xs(uint32_t &s) { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; }
+static double expo(Inj &j, double mean_us) {
+  double u = ((xs(j.rng) >> 8) + 1) / 16777217.0;
+  return -log(u) * mean_us;
+}
+static bool inj_drop_time(int k, Inj &j, int64_t now) {
+  if (k == 0) return false;
+  if (k == 1) return xs(j.rng) % 10000 < 500;
+  double burst = k == 2 ? 20000.0 : 60000.0, gap = burst * 19.0;  // about 5 % of the time in bursts
+  if (j.t_switch == 0) j.t_switch = now + (int64_t) expo(j, gap);
+  while (now >= j.t_switch) {
+    j.bad = !j.bad;
+    j.t_switch += (int64_t) expo(j, j.bad ? burst : gap);
+  }
+  return j.bad;
+}
 static bool inj_drop(int k, Inj &j) {
   uint32_t r = xs(j.rng) % 10000;
   switch (k) {
@@ -204,11 +241,12 @@ void EspnowProto::recv_cb_(const esp_now_recv_info_t *info, const uint8_t *data,
   if (p.seq > st.seq_max) st.seq_max = p.seq;
   for (int k = 0; k < NINJ; k++) {
     Inj &j = st.inj[k];
-    if (inj_drop(k, j)) continue;
+    if (g_suite == 4 ? inj_drop_time(k, j, now) : inj_drop(k, j)) continue;
     j.kept++;
     for (int f = 0; f < p.nframes; f++) {
-      if (p.seq < (uint32_t) f) continue;
-      uint32_t idx = p.seq - f;
+      uint32_t o = f == 0 ? 0 : (p.off[f - 1] ? p.off[f - 1] : 1);
+      if (p.seq < o) continue;
+      uint32_t idx = p.seq - o;
       if (idx < MAXF) j.got[idx >> 3] |= (uint8_t) (1u << (idx & 7));
     }
   }
@@ -236,10 +274,11 @@ static void report(const RxState &st) {
   int o = 0;
   for (int k = 0; k < NINJ; k++) {
     uint32_t miss = 0;
-    for (uint32_t i = st.seq_min; i <= st.seq_max && i < MAXF; i++)
+    for (uint32_t i = st.seq_min + 3; i + 3 <= st.seq_max && i < MAXF; i++)  // skip edges (partial redundancy)
       if (!(st.inj[k].got[i >> 3] & (1u << (i & 7)))) miss++;
+    uint32_t ncount = npk > 6 ? npk - 6 : 1;
     o += snprintf(lost + o, sizeof(lost) - o, "%s%s %u (%.2f%%)", k ? ", " : "", INJ_NAME[k], (unsigned) miss,
-                  npk ? 100.0 * miss / npk : 0.0);
+                  100.0 * miss / ncount);
   }
   // sync fit
   double sd = 0, pp = 0, p99 = 0;
@@ -260,6 +299,8 @@ static void report(const RxState &st) {
     std::sort(r, r + n);
     sd = sqrt(ss / n); pp = mxe - mn; p99 = r[std::min(n - 1, (int) (n * 0.99))];
   }
+  uint32_t maxoff = std::max(MODE_OFF[c.mode][0], MODE_OFF[c.mode][1]);
+  ESP_LOGI(TAG, "RXP case=%u added latency %.1f ms", st.case_id, maxoff * pf.interval_us / 1000.0);
   ESP_LOGI(TAG, "RXP round=%u case=%u %s %s %s size=%u | received %u of %u transmissions (air loss %.2f%%) | unrecovered packets of %u: %s | sync hw std %.1f us, p99 %.1f us, p-p %.1f us (n=%d)",
            st.round, st.case_id, pf.name, MODES[c.mode], RATES[c.rate].name, case_size(c), (unsigned) st.rx_tx,
            (unsigned) exp_tx, exp_tx ? 100.0 * (1.0 - (double) st.rx_tx / exp_tx) : 0.0, (unsigned) npk, lost, sd, p99, pp, n);
@@ -281,6 +322,8 @@ void EspnowProto::loop() {
 
 // ------------------------------------------------------------------ setup
 void EspnowProto::setup() {
+  g_suite = suite_;
+  if (g_suite == 4) INJ_NAME = INJ_NAME4;
   build_cases();
   esp_netif_init();
   esp_err_t err = esp_event_loop_create_default();

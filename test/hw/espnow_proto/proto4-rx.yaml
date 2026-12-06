@@ -1,0 +1,18 @@
+# ESP-NOW audio protection sweep, receiver (board B) (docs/functional-tests.md, test A4).
+# Not a product config.
+esphome:
+  name: proto4-rx
+esp32:
+  board: seeed_xiao_esp32c3
+  framework:
+    type: esp-idf
+logger:
+  level: INFO
+external_components:
+  - source:
+      type: local
+      path: components
+espnow_proto:
+  role: rx
+  channel: 1
+  suite: 4
