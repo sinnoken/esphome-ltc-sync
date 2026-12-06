@@ -2,17 +2,17 @@
 
 用 ESP32 + ESPHome 做的**無線同步 SMPTE LTC timecode 產生器**。每台相機（和錄音機）各掛一顆，用手機熱點或一顆 ESP32 master 當時間基準，校正後**關掉無線電自己跑**，靠電池就能撐一整天以上。
 
-> ⚠️ 狀態：所有 YAML 都在 GitHub CI 完整編譯（ESP-IDF 5.5.6 / ESPHome 2026.10.2）；核心演算法有主機端測試與 24 小時閉迴路模擬，但**還沒有在實機上驗證過**。請先照 [docs/verify.md](docs/verify.md) 做功能測試，再拿去正式拍攝。進度見 [PROGRESS.md](PROGRESS.md)。
+> ⚠️ 狀態：所有 YAML 都在 GitHub CI 完整編譯（ESP-IDF 5.5.6 / ESPHome 2026.10.2）；核心演算法有主機端測試與 24 小時閉迴路模擬，但**還沒有在實機上驗證過**。請先照 [docs/functional-tests.md](docs/functional-tests.md) 做功能測試，再拿去正式拍攝。進度見 [PROGRESS.md](PROGRESS.md)。
 
 ![LTC 同步架構：手機熱點 beacon → 各 node（RMT 產生 LTC）→ 相機 mic in / 錄音機空軌 → 後製用 LTC 自動對齊](docs/img/architecture.png)
 
 ## 快速開始
 
-1. **準備**：XIAO ESP32C3（建議 3 塊：兩塊當 node 互相比對、一塊備用）、LiPo 電池；開發期功能測試不用任何電阻電容，見 [docs/verify.md 的免元件接線](docs/verify.md#開發期的免元件接線只做功能測試)。正式接相機時再照 [docs/hardware.md](docs/hardware.md) 加電阻分壓與隔直電容（220 kΩ、4.7 kΩ、1 kΩ、22 nF、1 µF、3.5 mm 插座）。
+1. **準備**：XIAO ESP32C3（建議 3 塊：兩塊當 node 互相比對、一塊備用；**一定要接隨附的 U.FL 天線**，板上沒有天線）、LiPo 電池；開發期功能測試不用任何電阻電容，見 [docs/verify.md 的免元件接線](docs/verify.md#開發期的免元件接線只做功能測試)。正式接相機時再照 [docs/hardware.md](docs/hardware.md) 加電阻分壓與隔直電容（220 kΩ、4.7 kΩ、1 kΩ、22 nF、1 µF、3.5 mm 插座）。
 2. **燒錄**：到 [GitHub Releases](https://github.com/sinnoken/esphome-ltc-sync/releases) 下載 `ltc-node-vX.Y.Z.factory.bin`（混合版），用 [web.esphome.io](https://web.esphome.io) 燒進去；或自己編譯（見下方「燒錄」）。預編的純省電版熱點名稱寫死為 `My iPhone`，要改名就自己編。
 3. **設定 Wi-Fi（混合版第一次）**：用 [web.esphome.io](https://web.esphome.io) 的 improv（USB），或連 node 自己開的設定熱點 `ltc-node-xxxxxx`，把 Wi-Fi 設成你的手機熱點。純省電版不需要這步。
 4. **開熱點**：手機熱點設成 2.4 GHz，node 開機後約 15 秒鎖定（LED 亮）。
-5. **功能測試**：照 [PROGRESS.md 階段 1](PROGRESS.md) 與 [docs/verify.md](docs/verify.md) 逐項確認。
+5. **功能測試**：照 [docs/functional-tests.md](docs/functional-tests.md) 逐項確認（進度見 [PROGRESS.md 階段 1](PROGRESS.md)）。
 
 ## 特色
 
@@ -170,7 +170,8 @@ Lambda API：`set_fps("25")`、`set_output_level("line")`、`jam()`、`sync_now(
 ## 文件
 
 - [docs/hardware.md](docs/hardware.md)：板子、電池、接線與電平（麵包板 / 洞洞板）
-- [docs/verify.md](docs/verify.md)：功能測試逐項步驟、免元件接線、`ltc_compare.py`
+- [docs/functional-tests.md](docs/functional-tests.md)：功能測試的準備、逐項步驟與實測紀錄
+- [docs/verify.md](docs/verify.md)：量測方法（免元件接線、`ltc_compare.py` 兩顆比對、序列埠 log）
 - [docs/accuracy.md](docs/accuracy.md)：原理、誤差來源、模擬假設與結果
 - [docs/audio-reference.md](docs/audio-reference.md)：音訊參考軌模式（規劃中，只有設計）
 - [hardware/README.md](hardware/README.md)：底板 PCB（JLCPCB 下單檔）與 3D 列印外殼（選用，功能測試後再決定）

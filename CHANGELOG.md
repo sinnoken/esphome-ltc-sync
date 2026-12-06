@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- First hardware tests (2026-12-06, two XIAO ESP32C3): hotspot sync and
+  ESP-NOW sync work; ESP-NOW bandwidth baseline recorded. Functional tests,
+  setup notes (the XIAO ESP32C3 needs its U.FL antenna) and results are
+  collected in docs/functional-tests.md; docs/verify.md keeps the measuring
+  methods.
+- `test/hw/espnow_bench`: ESP-NOW broadcast bandwidth test (rates, payload
+  sizes, paced streams, chip temperature); `tools/serial_log.py` records
+  several boards' serial logs at once.
 - Software-switchable output level: second resistor tap on `line_pin`
   (GPIO6 / D4), `output_level: mic | line`, "Output Level" select in HA.
   Per node, saved in flash, not synced. New divider values (220 k / 4.7 k /

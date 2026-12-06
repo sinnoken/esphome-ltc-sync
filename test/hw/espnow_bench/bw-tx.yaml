@@ -1,0 +1,17 @@
+# ESP-NOW bandwidth test, sender (docs/functional-tests.md, test R2).
+# Not a product config. Board A. Build: esphome run bw-tx.yaml
+esphome:
+  name: bw-tx
+esp32:
+  board: seeed_xiao_esp32c3
+  framework:
+    type: esp-idf
+logger:
+  level: INFO
+external_components:
+  - source:
+      type: local
+      path: components
+espnow_bench:
+  role: tx
+  channel: 1

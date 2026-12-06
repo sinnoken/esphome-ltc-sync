@@ -1,0 +1,17 @@
+# ESP-NOW bandwidth test, receiver (docs/functional-tests.md, test R2).
+# Not a product config. Board B. Summarise: python3 bwsum.py log_B.txt
+esphome:
+  name: bw-rx
+esp32:
+  board: seeed_xiao_esp32c3
+  framework:
+    type: esp-idf
+logger:
+  level: INFO
+external_components:
+  - source:
+      type: local
+      path: components
+espnow_bench:
+  role: rx
+  channel: 1

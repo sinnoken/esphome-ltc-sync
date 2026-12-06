@@ -6,7 +6,7 @@
 
 | 用途 | 建議 | 備註 |
 |---|---|---|
-| node | **Seeed XIAO ESP32C3** | 內建 LiPo 充電、附 U.FL 外接天線、有溫度感測器 |
+| node | **Seeed XIAO ESP32C3** | 內建 LiPo 充電、附 U.FL 外接天線（**板上沒有天線，一定要接**）、有溫度感測器 |
 | node（替代） | XIAO ESP32C6 / XIAO ESP32S3 | 都有溫度感測器；同樣只用 2.4 GHz |
 | master（ESP-NOW 模式） | 任何 ESP32（例：M5StickC Plus2） | 一直開著無線電，請接 USB 或行動電源 |
 

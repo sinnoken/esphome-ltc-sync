@@ -15,7 +15,7 @@ esp32:
     type: esp-idf
 
 logger:
-  level: DEBUG   # sensor values are printed on the USB serial log (no wifi on nodes)
+  level: DEBUG   # sensors are not logged at DEBUG since ESPHome 2026.10; see docs/functional-tests.md
 
 external_components:
   - source:
@@ -38,8 +38,9 @@ ltc_gen:
   temperature_compensation: true
   persist_temperature_model: true
   output_offset_us: 0
-  # Entities are only visible on the serial log here (no wifi), but the
-  # locked binary sensor can drive an LED, see below.
+  # No wifi here, so entities have no frontend; add logger.log in on_value to
+  # see them on the serial log (docs/functional-tests.md). The locked binary
+  # sensor can drive an LED, see below.
   locked:
     name: "${name} locked"
     on_press:
