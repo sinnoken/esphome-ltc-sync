@@ -62,7 +62,7 @@
 | 8 | 麥克風直通雜訊 | ⬜（統一量測） |
 | R1 | ESP-NOW 對時 | ✅ 2026-12-06 |
 | R2 | ESP-NOW 頻寬基準 | ✅ 2026-12-06（基準已記錄） |
-| R3 | 參考中斷與恢復 | ✅ 2026-12-06（ESP-NOW；熱點版未測） |
+| R3 | 參考中斷與恢復 | ✅ 2026-12-06（ESP-NOW 與熱點版；熱點版找到並修正一個 bug） |
 | R4 | 溫度補償功能（讀值、存、讀回） | ✅ 2026-12-06 |
 | R5 | ESP-NOW 時間戳（兩段式與硬體接收時間） | ✅ 2026-12-06 |
 | A1 | 編解碼在 C3 上跑不跑得動（實驗 1） | ✅ 2026-12-06（主觀音質不測） |
@@ -82,7 +82,7 @@
   - 純省電版：「Hotspot '…' on channel …」→「Initial sync done, free-running」。
   - 混合版（上線中，已連上熱點）：直接出現「Initial sync done, free-running」（沿用 Wi-Fi 連線的頻道，不會印 Hotspot 那行）。
   - 兩者 LED 都會亮。
-- 通過：開機後約 30 秒內鎖定（LT-2）。
+- 通過：開機後約 30 秒內鎖定（LT-2）。v0.3.0 提早結束對時視窗後，開機到「Initial sync done」實測 26 秒（19:33:42 → 19:34:08），原本 29.3 秒。
 - 失敗時常見 log：「Hotspot '…' not found (2.4 GHz? hotspot screen open?)」、「No beacons from hotspot '…' yet」；混合版連不上時是 Wi-Fi 的「No matching network found」或「Probe Request Unsuccessful」（熱點沒開、不在 2.4 GHz，或沒接天線）。
 
 ### 3. 兩顆同步
@@ -107,6 +107,8 @@
 - 模擬改設定（不需要 HA）：兩顆都用本機測試設定（ltc-node.yaml 加熱點帳密與 logger.log 行）。A 在開機 6 分鐘後用 `id(ltc).set_fps("30")` 模擬 HA 改 fps；B 設 `online_timeout` 3 分鐘、`resync_interval` 2 分鐘、`usb_keeps_online: false`，插著 USB 也會進省電。
 - 時間注意：省電中的 node 在開機後前 15 分鐘只會在 1 / 5 / 15 分鐘的校正視窗醒來，所以 B 不是下一個 `resync_interval` 就套用，而是等到下一個校正視窗；15 分鐘之後才是一個對時間隔。
 - 通過：B 套用新的 fps（省電中的最慢一個對時間隔內，開機 15 分鐘內則是下一個校正視窗）；兩顆重開機後設定仍在（「Restored synced settings rev N」）。設定改完會立即寫入 flash，直接斷電再開也應保留。
+
+> 注意：被同步的項目（fps、對時間隔、上線時間）以同步來的值為準，會蓋掉各 node YAML 裡的值。2026-12-06 B 因此用了 A 的 30 分鐘上線時間而不是自己的 3 分鐘；測試前要在本機測試設定關掉 `settings_sync`（或按「Reset Synced Settings」）。
 
 ### 6. OTA
 
@@ -144,9 +146,9 @@
 ### R3. 參考中斷與恢復
 
 - 步驟（ESP-NOW）：R1 鎖定後拔掉 master 的電源 1 分鐘以上再接回（master 重開機會換 session）。
-- 步驟（熱點）：第 2 項鎖定後關掉手機熱點 1 分鐘以上再打開（BSSID、頻道可能改變）。
+- 步驟（熱點）：第 2 項鎖定後關掉手機熱點至少 2–3 分鐘再打開（BSSID、頻道可能改變）。做兩輪：一輪兩顆都上線；一輪一顆上線、一顆在省電（混合版進省電後會記得上線時學到的 BSSID，這輪才測得到那條路徑）。
 - 預期：中斷期間 node 印對時失敗（「Sync window failed, retrying in 60 s」或等待 master / 熱點的訊息），LTC 持續輸出；參考回來後在下一次對時窗重新鎖定。
-- 通過：不用重開 node 就自己接回來。
+- 通過：不用重開 node 就自己接回來。熱點重開後 TSF 重新計時，會看到很大的對時誤差並跳號（已知限制），但各台跳的量相同，仍然對齊。
 - 測試方法的坑：用 esptool 讓 master 回來不會啟動應用程式。`--after no-reset` 會讓 C3 停在 ROM 下載模式（不發送）；`--before no-reset --after hard-reset` 也沒有真的開機。要重啟 C3 請拔插電源，或開啟序列埠（會重設 C3）。master 沒真的開機前，node 的重試會一直失敗，這不是 node 的問題。
 
 ### R4. 溫度補償功能
@@ -432,14 +434,13 @@ SBC red1+3 會是 1964 B，超過 ESP-NOW v2 的 1470 B 上限，送不出去（
 
 環境：A = master（ltc-master.yaml 改成 XIAO，`pin: GPIO5`），B = ltc-node-espnow.yaml 加 logger.log 行；先清除 flash；main `2994d9a`。
 
-**R3（✅，ESP-NOW；熱點版未測）**
+**R3（✅，ESP-NOW；熱點版見下方 2026-12-06 晚）**
 
 - B 首次鎖定 16:30:17，1、5 分鐘校正成功。
 - 16:44:17 讓 master 停止發送（esptool `--after no-reset` 把 C3 留在 ROM 下載模式）。16:45:18 的 15 分鐘校正失敗：「Sync window failed, retrying in 60 s」，之後每約 60 秒重試（16:46、16:47、16:48、16:49、16:50、16:51），LTC 持續輸出（free-run）。
 - 方法的坑：用 esptool（`--before no-reset --after hard-reset`）讓 master 回來沒有啟動應用程式；約 16:52:30 開啟序列埠（重設 C3）後 master 才真的開機。在那之前的重試失敗是因為 master 還沒發送。
 - 16:52:42 的下一次重試重新鎖定（master 真的回來後一個重試間隔內），node 沒重開。
 - master 重開機後回報的對時誤差為 -1315509888 µs（約 -1315 s）：master 的時間軸從 start_timecode 重新開始，node 跟著新時間軸，timecode 跳號。和已知限制「熱點重開會讓 timecode 跳號」同類，已加入已知限制。
-- 熱點版的 R3 還沒做。
 
 **R4（⬜，不是失敗）**
 
@@ -477,3 +478,27 @@ SBC red1+3 會是 1964 B，超過 ESP-NOW v2 的 1470 B 上限，送不出去（
 - 18:42:51 A：「Settings changed locally -> rev 1, broadcasting」。
 - 18:52:21 B（省電中，在 15 分鐘校正視窗）：「Adopting settings rev 1 from D4EEC858 (fps 30)」。延遲約 9.5 分鐘，是因為開機後前 15 分鐘省電中的 node 只在 1 / 5 / 15 分鐘校正視窗醒來；之後是一個對時間隔。
 - 18:56:50 兩顆都重設（序列埠重開）：都印出「Restored synced settings rev 1 (fps 30)」、「Frame rate: 30」，接著「Initial sync done」。
+
+### 2026-12-06（晚，後段）：R3 熱點版、v0.3.0 韌體檢查（兩塊 XIAO ESP32C3，接天線，手機熱點「wide」）
+
+**R3 熱點版 第 1 輪：兩顆都上線（✅）**
+
+- 混合版（main 69c787f 前後的韌體加本機測試設定）。19:06:50 關熱點（「Auth Leave」），兩顆約每 30 秒重試 Wi-Fi、每 60 秒重試對時，LTC 持續輸出。
+- 熱點重開後 BSSID 換了（2A:29:40:E4:D6:F9 → 82:07:62:34:A1:6B），頻道 6 → 1；兩顆 19:12:17–19 重連並重新對時，沒有重開機。
+- 對時誤差顯示 -14919 s：熱點的 TSF 重新計時，timecode 跳號（已知限制）；兩顆跳的量相同，仍然對齊。
+
+**R3 熱點版 第 2 輪：B 在省電（找到 bug，修正後 ✅）**
+
+- 用 25fd591 的第一次嘗試失敗：混合版進省電後仍用上線時學到的 BSSID 過濾 beacon（`keep_bssid_`）；手機熱點重開後 BSSID 是新的隨機值，B 雖然找到熱點（「Hotspot 'wide' on channel 1, RSSI -50」），每個視窗都失敗（「Sync window failed, retrying in 60 s」），而且不上線就永遠無法重新對時。
+- 7934855 修正：視窗失敗或找不到熱點時忘掉 BSSID，改回用 SSID 比對。
+- 用 7934855 重測：B 19:47:25 進省電；關熱點，19:49:54「Sync window failed」；熱點回來後 19:50:56「Hotspot 'wide' on channel 1」，同一個視窗就重新對時（狀態「free-run (0 min since sync)」，timecode 跳到 00:00:16），約 30 秒內再次鎖定。
+
+**v0.3.0 韌體檢查（25fd591 / 7934855）**
+
+- 「locked」（LED、HA Locked）在實機上從來沒變 true：原本要求相位誤差 < 100 µs 連續 60 幀，但實測相位誤差 RMS 約 122 µs（RMT 中斷裡取的幀結束時間戳會散開；R5 也看到 120–140 µs）。7934855 改成 0.5 ms 鎖定 / 2 ms 失鎖（仍比 15 ms 小 30 倍），之後統計行顯示「locked yes」。中斷抖動本身留到階段 3（每幀路徑放 IRAM）。
+- `log_stats: 30s` 輸出例：「stats: online, low power in 2 min | tc 00:05:03:04 | locked yes | ppm -2.138 | sync err 0 us | phase rms ... | 41.5 C | model not yet (1 pts, 0.0 C spread)」。
+- 提早結束對時視窗後，開機到「Initial sync done」26 秒（19:33:42 → 19:34:08），原本 29.3 秒。
+
+**設計備註：同步來的設定優先於 YAML**
+
+- B 用了 A 同步來的 30 分鐘上線時間，而不是自己 YAML 的 3 分鐘，直到本機測試設定關掉 `settings_sync` 才照 YAML。這是設計（見 README「設定同步」）；測試時要讓 node 用自己的 YAML 值，先關 `settings_sync` 或按「Reset Synced Settings」。
