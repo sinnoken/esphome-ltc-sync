@@ -5,3 +5,7 @@ examples/secrets.yaml
 __pycache__/
 *.wav
 .esphome/
+
+# private test configs (Wi-Fi credentials) and serial logs, see docs/functional-tests.md
+local/
+log_*.txt
