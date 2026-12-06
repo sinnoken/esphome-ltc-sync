@@ -188,6 +188,7 @@ XIAO ESP32C3、160 MHz、Wi-Fi 關閉、2 聲道，CPU 是耗時佔真實時間�
 
 - 低碼率（例如 Opus 兩軌 32–48 kbps、20 ms 一包約 80–120 bytes）：維持預設 1 Mbps 即可，空中時間約一成以內，距離最好。
 - 高碼率（SBC 約 200–350 kbps、aptX、PCM）：要用 ESP-NOW v2 並把速率調到 6 Mbps 以上（`esp_now_set_peer_rate_config`），空中時間才壓得下來，代價是距離變短。
+- A3 實測傾向 11M 加冗餘（SBC red1 約 14 %、Opus red1 約 10 % 空中時間）；1M 下加保護的 SBC 要佔 70–80 %。見 [functional-tests.md A3](functional-tests.md)。
 - 固定頻道；廣播、不加密、不配對。
 - **距離不做量測**：射頻距離取決於天線，結果大致可預期；現場不夠就換實體天線（XIAO ESP32C3 附 U.FL 外接天線），不靠調參數解決。
 
@@ -247,6 +248,12 @@ XIAO ESP32C3、160 MHz、Wi-Fi 關閉、2 聲道，CPU 是耗時佔真實時間�
 
 ### 實驗 3：閉環參數掃描（統一量測）
 
+> 無線電部分已在 [functional-tests.md A3](functional-tests.md) 先做（不含類比量測）：
+> - 同步不受串流與保護影響（約 5 µs）。
+> - 重送與冗餘都能把隨機掉包 5 % 降到 1 % 以下、20 % 降到 3–7 %，但對連續掉包無效（需時間分散）。
+> - 11M 下 SBC 加冗餘約 14 %、Opus 約 10 % 空中時間；1M 加保護的 SBC 要 70–80 %。
+> - 方向：11M 加冗餘；下一步測時間分散與延遲 D。
+
 ```
 電腦 ──USB 下指令──► master ──ESP-NOW──► node ──類比輸出──► 錄音介面 line-in ──► 電腦分析
   └──────────────USB 讀 node 統計（掉包、CPU、記憶體）◄──────────────┘
@@ -294,6 +301,7 @@ node 接相機照常錄影，把影片檔複製到電腦，抽出音軌分析 SN
 - [ ] 解碼音訊輸出到 Mac 聆聽 / 感知品質評估
 - [x] Opus 掉包測試重做（掉包時不送資料）：64 kbps 掉 5% 用 PLC，漏 589 / 多 618 個邊緣，PLC 只聽起來合理、不帶時間，見 [functional-tests.md A2](functional-tests.md)
 - [ ] SBC 自行掉包補償或改用冗餘
+- [ ] 對連續掉包的時間分散保護（晚一點的重送、夾帶更早的封包、交錯）與延遲 D 的取捨
 - [x] ESP-NOW 接收硬體時間戳（`rx_ctrl.timestamp`）的精度與時間基準：對發送回呼時刻的抖動約 4–8 µs，但不是 esp_timer 時基，見 [functional-tests.md R5](functional-tests.md)
 - [x] master 發射完成時刻能否取得到 µs 等級（兩段式修正的前提）：可以，同一測試中回呼時刻與硬體接收戳相差抖動 ≤ 42 µs，見 [functional-tests.md R5](functional-tests.md)
   - 實作限制：送出回呼不會指出是哪一筆，所以 master 一次只能有一筆在送（等上一筆的回呼回來才送下一筆，也是 Espressif 的建議），兩段式補送的時刻才對得上封包；盲目重送的副本也要照這個順序送，並定好用哪一份的發射時刻。驗證見 [functional-tests.md R5](functional-tests.md)。
