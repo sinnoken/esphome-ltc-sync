@@ -58,6 +58,7 @@ struct Event {
 struct ModelPref {
   uint32_t magic;
   double c0, c1, c2;
+  double lo, hi;  // temperature range the slope terms were learned over
 };
 
 class LtcGen : public Component {
@@ -229,6 +230,9 @@ class LtcGen : public Component {
   bool synced_{false};
   int64_t last_anchor_local_{0};
   double model_c_[3] = {0, 0, 0};
+  double model_range_[2] = {0, 0};
+  int model_points_{0};
+  double model_spread_{0};
   bool model_learned_{false};
   int window_result_{0};  // 0 pending, 1 ok, -1 failed
   ltc_core::Rate shared_rate_{ltc_core::Rate::FPS_30};

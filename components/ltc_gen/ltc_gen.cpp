@@ -26,7 +26,7 @@ namespace ltc_gen {
 
 static const char *const TAG = "ltc_gen";
 static const uint8_t BROADCAST[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
-static const uint32_t PREF_MAGIC = 0x4C54434D;  // "LTCM"
+static const uint32_t PREF_MAGIC = 0x4C54434E;  // "LTCN": v2 with the learned range
 static const uint32_t TEMP_PERIOD_MS = 5000;
 
 LtcGen *LtcGen::instance_ = nullptr;
@@ -120,8 +120,9 @@ void LtcGen::setup() {
     pref_ = global_preferences->make_preference<ModelPref>(fnv1_hash("ltc_gen_temp_model"));
     ModelPref p;
     if (pref_.load(&p) && p.magic == PREF_MAGIC) {
-      engine_.clock().model().set_coeffs(p.c0, p.c1, p.c2);
-      ESP_LOGI(TAG, "Loaded temperature model c0=%.3f c1=%.4f c2=%.5f", p.c0, p.c1, p.c2);
+      engine_.clock().model().set_coeffs(p.c0, p.c1, p.c2, p.lo, p.hi);
+      ESP_LOGI(TAG, "Loaded temperature model c0=%.3f c1=%.4f c2=%.5f (learned %.1f..%.1f C)", p.c0, p.c1, p.c2,
+               p.lo, p.hi);
     }
   }
 
@@ -503,8 +504,11 @@ void LtcGen::task_() {
     const ltc_core::Stats &st = engine_.stats();
     int64_t now = esp_timer_get_time();
     int64_t max_age = resync_ms_ > 0 ? 3LL * resync_ms_ * 1000LL + 60000000LL : INT64_MAX;
-    double c0, c1, c2;
+    double c0, c1, c2, lo, hi;
     engine_.clock().model().get_coeffs(&c0, &c1, &c2);
+    engine_.clock().model().get_range(&lo, &hi);
+    int npts = engine_.clock().model().points();
+    double spread = engine_.clock().model().temp_spread();
     portENTER_CRITICAL(&lock_);
     stats_ = st;
     synced_ = engine_.clock().synced(now, max_age);
@@ -513,6 +517,10 @@ void LtcGen::task_() {
     model_c_[1] = c1;
     model_c_[2] = c2;
     model_learned_ = engine_.clock().model().learned_temperature_terms();
+    model_range_[0] = lo;
+    model_range_[1] = hi;
+    model_points_ = npts;
+    model_spread_ = spread;
     portEXIT_CRITICAL(&lock_);
   }
 }
@@ -1106,10 +1114,18 @@ void LtcGen::publish_() {
 void LtcGen::save_model_() {
   portENTER_CRITICAL(&lock_);
   bool learned = model_learned_;
-  ModelPref p = {PREF_MAGIC, model_c_[0], model_c_[1], model_c_[2]};
+  ModelPref p = {PREF_MAGIC, model_c_[0], model_c_[1], model_c_[2], model_range_[0], model_range_[1]};
+  int npts = model_points_;
+  double spread = model_spread_;
   portEXIT_CRITICAL(&lock_);
-  if (!learned) return;
-  if (pref_.save(&p)) ESP_LOGI(TAG, "Saved temperature model c0=%.3f c1=%.4f c2=%.5f", p.c0, p.c1, p.c2);
+  if (!learned) {
+    ESP_LOGI(TAG, "Temperature model not learned yet (%d points, %.1f C spread; needs 3 points over 2 C): not saved",
+             npts, spread);
+    return;
+  }
+  if (pref_.save(&p))
+    ESP_LOGI(TAG, "Saved temperature model c0=%.3f c1=%.4f c2=%.5f (learned %.1f..%.1f C)", p.c0, p.c1, p.c2, p.lo,
+             p.hi);
 }
 
 }  // namespace ltc_gen

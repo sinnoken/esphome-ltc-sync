@@ -189,14 +189,22 @@ class TempRateModel {
     c1_ = 0;
     c2_ = 0;
     have_ = false;
+    lo_ = hi_ = NAN;
   }
-  // Load slope terms learned on a previous day (c0 is re-learned).
-  void set_coeffs(double c0, double c1, double c2) {
+  // Load slope terms learned on a previous day (c0 is re-learned). lo / hi:
+  // the temperature range they were learned over (NaN = unknown, no clamp).
+  void set_coeffs(double c0, double c1, double c2, double lo = NAN, double hi = NAN) {
     c0_ = c0;
     c1_ = c1;
     c2_ = c2;
+    lo_ = lo;
+    hi_ = hi;
     have_ = true;
     loaded_ = true;
+  }
+  void get_range(double *lo, double *hi) const {
+    *lo = lo_;
+    *hi = hi_;
   }
   void get_coeffs(double *c0, double *c1, double *c2) const {
     *c0 = c0_;
@@ -230,6 +238,12 @@ class TempRateModel {
   double ppm_at(double temp) const {
     if (std::isnan(temp)) temp = last_temp_;
     if (std::isnan(temp)) return c0_;
+    // Outside the learned range the curve is not trusted (a parabola fitted
+    // over 10 °C can be far off 20 °C away): hold the value at the edge.
+    if (!std::isnan(lo_) && !std::isnan(hi_) && hi_ > lo_) {
+      if (temp < lo_ - range_margin) temp = lo_ - range_margin;
+      if (temp > hi_ + range_margin) temp = hi_ + range_margin;
+    }
     double d = temp - T_REF;
     return c0_ + c1_ * d + c2_ * d * d;
   }
@@ -237,6 +251,7 @@ class TempRateModel {
   double min_spread_linear = 2.0;     // °C
   double min_spread_quadratic = 8.0;  // °C
   double age_factor = 0.98;
+  double range_margin = 2.0;          // °C beyond the learned range still follows the curve
 
  private:
   struct P {
@@ -255,10 +270,25 @@ class TempRateModel {
       }
     }
     double spread = temp_spread();
+    bool fitted = false;
     if (nt >= 6 && spread >= min_spread_quadratic && solve_(3)) {
-      learned_ = true;
+      fitted = true;
     } else if (nt >= 3 && spread >= min_spread_linear && solve_(2)) {
+      fitted = true;
+    }
+    if (fitted) {
       learned_ = true;
+      // range of the points the curve was fitted on (widened by a loaded range)
+      double lo = 1e9, hi = -1e9;
+      for (int i = 0; i < n_; i++) {
+        if (std::isnan(pt_[i].t)) continue;
+        lo = std::min(lo, pt_[i].t);
+        hi = std::max(hi, pt_[i].t);
+      }
+      if (!std::isnan(lo_)) lo = std::min(lo, lo_);
+      if (!std::isnan(hi_)) hi = std::max(hi, hi_);
+      lo_ = lo;
+      hi_ = hi;
     } else {
       // offset only, keep slope terms
       double num = 0, den = 0;
@@ -315,6 +345,7 @@ class TempRateModel {
   int n_ = 0, head_ = 0;
   double c0_ = 0, c1_ = 0, c2_ = 0;
   double last_temp_ = NAN;
+  double lo_ = NAN, hi_ = NAN;
   bool have_ = false, loaded_ = false, learned_ = false;
 };
 
@@ -348,10 +379,13 @@ class SyncClock {
     t_cnt_ = 0;
     temp_now_ = NAN;
     bool keep = model_.has_temperature_terms() && keep_model_on_reset;
-    double c0, c1, c2;
+    double c0, c1, c2, lo, hi;
     model_.get_coeffs(&c0, &c1, &c2);
+    model_.get_range(&lo, &hi);
     model_.reset();
-    if (keep) model_.set_coeffs(c0, c1, c2);
+    if (keep) model_.set_coeffs(c0, c1, c2, lo, hi);
+    t_first_ = t_ema_ = NAN;
+    skipped_points_ = 0;
   }
 
   TempRateModel &model() { return model_; }
@@ -374,6 +408,9 @@ class SyncClock {
     temp_now_ = temp_c;
     t_sum_ += temp_c;
     t_cnt_++;
+    // smoothed temperature, to tell a real change over the interval from sensor noise
+    t_ema_ = std::isnan(t_ema_) ? temp_c : t_ema_ + 0.3 * (temp_c - t_ema_);
+    if (std::isnan(t_first_)) t_first_ = t_ema_;
     if (reference_ || !have_anchor_) return;
     rebase_(local_us);
     cur_ppm_ = model_.ppm_at(temp_c);
@@ -418,7 +455,14 @@ class SyncClock {
             double w = (base_s / 600.0) * (base_s / 600.0);
             if (w > 4) w = 4;
             if (rate_uncertain_) w = 1;
-            model_.add(tmean, ppm, w);
+            // The sensor is on the die; the crystal next to it lags behind.
+            // While the temperature moves fast the two disagree, so such an
+            // interval would teach the model a wrong slope: skip it.
+            double swing = (std::isnan(t_first_) || std::isnan(t_ema_)) ? 0 : std::fabs(t_ema_ - t_first_);
+            if (swing <= max_temp_swing)
+              model_.add(tmean, ppm, w);
+            else
+              skipped_points_++;
             rate_uncertain_ = false;
           }
         }
@@ -426,6 +470,7 @@ class SyncClock {
     }
     t_sum_ = 0;
     t_cnt_ = 0;
+    t_first_ = t_ema_;
     c_local_ = lc;
     c_net_ = nc;
     a_local_ = lc;
@@ -463,6 +508,8 @@ class SyncClock {
   double jump_us = 50000;              // 50 ms
   double initial_weight = 0.01;
   bool keep_model_on_reset = true;
+  double max_temp_swing = 3.0;  // °C between two anchors; more -> the point is not used
+  int skipped_points() const { return skipped_points_; }
 
  private:
   void rebase_(int64_t local_us) {
@@ -545,6 +592,8 @@ class SyncClock {
   double t_sum_ = 0;
   int t_cnt_ = 0;
   double temp_now_ = NAN;
+  double t_first_ = NAN, t_ema_ = NAN;  // smoothed temperature at the last anchor / now
+  int skipped_points_ = 0;
 };
 
 // ---------------------------------------------------------------------------

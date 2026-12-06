@@ -137,6 +137,61 @@ static void test_temp_model() {
   CHECK(std::fabs(n.ppm_at(35.0) - (12.5 - 2.0 + 1.0)) < 1e-6, "slope kept");
 }
 
+// Outside the learned range (+ margin) the curve is held at the edge value.
+static void test_temp_model_range() {
+  TempRateModel m;
+  m.reset();
+  for (int i = 0; i <= 10; i++) {  // learned 30..40 °C
+    double T = 30 + i, d = T - 25;
+    m.add(T, 2 + 0.3 * d - 0.01 * d * d, 1.0);
+  }
+  CHECK(m.learned_temperature_terms(), "learned");
+  double lo, hi;
+  m.get_range(&lo, &hi);
+  CHECK(lo == 30 && hi == 40, "range %.1f..%.1f", lo, hi);
+  CHECK(std::fabs(m.ppm_at(35) - (2 + 3 - 1)) < 1e-6, "inside the range");
+  CHECK(std::fabs(m.ppm_at(0) - m.ppm_at(28)) < 1e-9, "below the range: held at lo - margin");
+  CHECK(std::fabs(m.ppm_at(80) - m.ppm_at(42)) < 1e-9, "above the range: held at hi + margin");
+  // a loaded model keeps its range
+  double c0, c1, c2;
+  m.get_coeffs(&c0, &c1, &c2);
+  TempRateModel n;
+  n.set_coeffs(c0, c1, c2, lo, hi);
+  CHECK(std::fabs(n.ppm_at(0) - m.ppm_at(0)) < 1e-9, "loaded range clamps the same");
+  TempRateModel u;
+  u.set_coeffs(c0, c1, c2);  // range unknown: no clamp
+  CHECK(std::fabs(u.ppm_at(0) - m.ppm_at(0)) > 1.0, "unknown range: curve used as is");
+}
+
+// An interval in which the die temperature moved more than max_temp_swing
+// does not feed the model (the crystal lags the die sensor).
+static void test_sync_clock_temp_swing() {
+  for (int fast = 0; fast < 2; fast++) {
+    SyncClock c;
+    c.set_reference(false);
+    const double ppm = 5.0;
+    int64_t L = 0;
+    double temp = 30;
+    // three windows 10 min apart; with `fast` the temperature jumps 10 °C
+    // between the first and second window
+    for (int w = 0; w < 3; w++) {
+      if (w == 1 && fast) temp = 40;
+      for (int k = 0; k < 20; k++) c.update_temperature(L + k * 1000000LL, temp);
+      c.begin_window();
+      for (int i = 0; i < 100; i++) {
+        int64_t l = L + i * 100000LL;
+        c.add_sample(l, (int64_t) llround(l * (1 + ppm * 1e-6)));
+      }
+      CHECK(c.end_window(), "window %d", w);
+      L += 600000000LL;
+    }
+    if (fast)
+      CHECK(c.skipped_points() >= 1, "fast change skipped (%d)", c.skipped_points());
+    else
+      CHECK(c.skipped_points() == 0, "steady temperature used (%d)", c.skipped_points());
+  }
+}
+
 static void test_settings() {
   CHECK(sizeof(SettingsPacket) == 36, "settings packet size %d", (int) sizeof(SettingsPacket));
   SettingsPacket a = {}, b = {};
@@ -259,6 +314,8 @@ int main() {
   test_frame_vs_libltc();
   test_biphase();
   test_temp_model();
+  test_temp_model_range();
+  test_sync_clock_temp_swing();
   printf(failures ? "test_core: %d FAILURES\n" : "test_core: all passed\n", failures);
   return failures ? 1 : 0;
 }
