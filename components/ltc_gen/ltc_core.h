@@ -510,6 +510,9 @@ class SyncClock {
   bool keep_model_on_reset = true;
   double max_temp_swing = 3.0;  // °C between two anchors; more -> the point is not used
   int skipped_points() const { return skipped_points_; }
+  // The next window has to measure the rate on its own (see end_window()).
+  bool needs_rate_span() const { return (!have_anchor_ || rate_uncertain_) && !model_.have(); }
+  int64_t window_span_us() const { return n_ > 1 ? loc_[n_ - 1] - loc_[0] : 0; }
 
  private:
   void rebase_(int64_t local_us) {
@@ -759,6 +762,17 @@ struct NodeSchedule {
 
 // Hybrid node at boot: without a known hotspot name it must go online once to
 // learn it, even when online_timeout is 0 (otherwise it could never sync).
+// A sync window may close before its planned end once it has enough samples:
+// regular windows after 12 samples (about 1.2 s of 10 Hz beacons), but never
+// before 1.5 s so that one settings broadcast (1 s period) is always heard; a
+// window that must measure the rate from scratch (no anchor, no model) needs
+// 20 samples over 8.5 s. Saves radio time and shortens the first lock.
+inline bool window_can_end_early(int samples, int64_t span_us, uint32_t elapsed_ms, bool needs_rate_span) {
+  if (elapsed_ms < 1500) return false;
+  if (needs_rate_span) return samples >= 20 && span_us >= 8500000;
+  return samples >= 12;
+}
+
 inline bool hybrid_starts_online(uint32_t online_timeout_ms, bool ssid_known) {
   return online_timeout_ms > 0 || !ssid_known;
 }

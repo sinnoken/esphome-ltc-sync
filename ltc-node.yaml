@@ -21,7 +21,7 @@ substitutions:
   friendly_name: "LTC Node"
   device_description: "Wireless SMPTE LTC timecode generator"
   project_name: "esphome-ltc-sync.ltc-node"
-  project_version: "v0.2.0"
+  project_version: "v0.3.0"
   ltc_source: "github://sinnoken/esphome-ltc-sync@main"
   # Power
   online_timeout: "30min"       # stay online this long after power-on

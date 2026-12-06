@@ -38,6 +38,7 @@ CONF_LINE_PIN = "line_pin"
 CONF_OUTPUT_LEVEL = "output_level"
 CONF_INITIAL_WINDOW = "initial_window"
 CONF_WINDOW = "window"
+CONF_LOG_STATS = "log_stats"
 CONF_RESYNC_INTERVAL = "resync_interval"
 CONF_TEMPERATURE_COMPENSATION = "temperature_compensation"
 CONF_PERSIST_MODEL = "persist_temperature_model"
@@ -139,6 +140,8 @@ CONFIG_SCHEMA = cv.All(
                 cv.positive_time_period_milliseconds,
                 cv.Range(min=cv.TimePeriod(seconds=1)),
             ),
+            # one INFO line with the sensor values every N (serial log); 0s = off
+            cv.Optional(CONF_LOG_STATS, default="0s"): cv.positive_time_period_milliseconds,
             # 0s = calibrate at boot (+ 1, 5, 15 min) and then free-run forever
             # default: 10min (hotspot / espnow), 1min (wifi: the radio is on anyway)
             cv.Optional(CONF_RESYNC_INTERVAL): cv.positive_time_period_milliseconds,
@@ -262,6 +265,7 @@ async def to_code(config):
         cg.add(var.set_channel(config[CONF_CHANNEL]))
     cg.add(var.set_initial_window(config[CONF_INITIAL_WINDOW].total_milliseconds))
     cg.add(var.set_window(config[CONF_WINDOW].total_milliseconds))
+    cg.add(var.set_log_stats(config[CONF_LOG_STATS].total_milliseconds))
     if CONF_RESYNC_INTERVAL in config:
         resync = config[CONF_RESYNC_INTERVAL].total_milliseconds
     else:

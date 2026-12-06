@@ -84,6 +84,7 @@ class LtcGen : public Component {
   }
   void set_initial_window(uint32_t ms) { initial_window_ms_ = ms; }
   void set_window(uint32_t ms) { window_ms_ = ms; }
+  void set_log_stats(uint32_t ms) { log_stats_ms_ = ms; }
   void set_resync_interval(uint32_t ms) { resync_ms_ = ms; }
   void set_temperature_compensation(bool v) { temp_comp_ = v; }
   void set_persist_model(bool v) { persist_model_ = v; }
@@ -168,6 +169,9 @@ class LtcGen : public Component {
   void master_timebase_();
   void read_temperature_();
   void publish_();
+  std::string state_text_(const ltc_core::Stats &st, bool synced, int64_t anchor);
+  void log_stats_(const ltc_core::Stats &st, bool synced, int64_t anchor);
+  void note_window_progress_();
   void save_model_();
 
   // config
@@ -188,6 +192,13 @@ class LtcGen : public Component {
   uint8_t channel_{1};
   uint32_t initial_window_ms_{12000};
   uint32_t window_ms_{3000};
+  uint32_t log_stats_ms_{0};
+  uint32_t last_stats_ms_{0};
+  // window progress, written by the real-time task
+  int win_samples_{0};
+  int64_t win_span_us_{0};
+  bool win_needs_span_{true};
+  uint32_t win_start_ms_{0};
   uint32_t resync_ms_{600000};
   bool temp_comp_{true};
   bool persist_model_{true};

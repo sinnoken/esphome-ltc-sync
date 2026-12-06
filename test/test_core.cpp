@@ -137,6 +137,15 @@ static void test_temp_model() {
   CHECK(std::fabs(n.ppm_at(35.0) - (12.5 - 2.0 + 1.0)) < 1e-6, "slope kept");
 }
 
+static void test_window_early_end() {
+  CHECK(!window_can_end_early(30, 3000000, 1000, false), "never before 1.5 s (settings broadcast)");
+  CHECK(window_can_end_early(12, 1200000, 1500, false), "12 samples after 1.5 s");
+  CHECK(!window_can_end_early(11, 1100000, 2500, false), "too few samples");
+  CHECK(!window_can_end_early(40, 8000000, 9000, true), "rate window needs 8.5 s of span");
+  CHECK(!window_can_end_early(19, 9000000, 9000, true), "rate window needs 20 samples");
+  CHECK(window_can_end_early(20, 8500000, 8600, true), "rate window complete");
+}
+
 // Outside the learned range (+ margin) the curve is held at the edge value.
 static void test_temp_model_range() {
   TempRateModel m;
@@ -315,6 +324,7 @@ int main() {
   test_biphase();
   test_temp_model();
   test_temp_model_range();
+  test_window_early_end();
   test_sync_clock_temp_swing();
   printf(failures ? "test_core: %d FAILURES\n" : "test_core: all passed\n", failures);
   return failures ? 1 : 0;

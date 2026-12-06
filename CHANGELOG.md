@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## v0.3.0 (2026-12-06) — functional tests on hardware (LTC recording comparison still pending)
+
+- Sync windows end early once they have enough samples: regular windows after
+  12 samples (never before 1.5 s, so one settings broadcast is always heard),
+  the first window after 20 samples over 8.5 s. Shorter first lock and less
+  radio time per resync. Host test added.
+- `log_stats:` option: one INFO line with state, timecode, ppm, sync error,
+  phase error, temperature and model on the serial log every N (ESPHome
+  2026.10 no longer logs sensor values).
 - Temperature model: the curve is held at the learned range (+2 °C) instead of extrapolating; intervals in which the smoothed die temperature moved more than 3 °C are not used for learning; the saved model now includes the range (preference v2, old saves are ignored and re-learned once); the 30-minute save logs why it was skipped. Host tests added; the 24 h simulation is unchanged.
 - `test/hw/heat`: gentle radio heater and R4 test node (temperature model save / load).
 - `test/hw/espnow_proto`: ESP-NOW audio protection sweep (codec-shaped streams, repeat / redundancy, injected random and burst loss, airtime and sync); suite 4 tests time-diverse redundancy against time-based bursts; protosum.py summarises the logs.

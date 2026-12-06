@@ -2,7 +2,7 @@
 
 用 ESP32 + ESPHome 做的**無線同步 SMPTE LTC timecode 產生器**。每台相機（和錄音機）各掛一顆，用手機熱點或一顆 ESP32 master 當時間基準，校正後**關掉無線電自己跑**，靠電池就能撐一整天以上。
 
-> ⚠️ 狀態：所有 YAML 都在 GitHub CI 完整編譯（ESP-IDF 5.5.6 / ESPHome 2026.10.2）；核心演算法有主機端測試與 24 小時閉迴路模擬，但**還沒有在實機上驗證過**。請先照 [docs/functional-tests.md](docs/functional-tests.md) 做功能測試，再拿去正式拍攝。進度見 [PROGRESS.md](PROGRESS.md)。
+> ⚠️ 狀態：所有 YAML 都在 GitHub CI 完整編譯（ESP-IDF 5.5.6 / ESPHome 2026.10.2）；核心演算法有主機端測試與 24 小時閉迴路模擬。2026-12-06 起在兩塊 XIAO ESP32C3 上做功能測試：熱點與 ESP-NOW 對時、斷線恢復、設定同步、溫度模型存讀都已通過；**LTC 錄音比對（多台實際同步誤差）還沒做**。XIAO ESP32C3 一定要接 U.FL 天線。請先照 [docs/functional-tests.md](docs/functional-tests.md) 做功能測試，再拿去正式拍攝。進度見 [PROGRESS.md](PROGRESS.md)。
 
 ![LTC 同步架構：手機熱點 beacon → 各 node（RMT 產生 LTC）→ 相機 mic in / 錄音機空軌 → 後製用 LTC 自動對齊](docs/img/architecture.png)
 
@@ -144,8 +144,8 @@ ltc_gen:
 | `hotspot_ssid` | — | 純省電版必填；混合版可省略，上線時自動學到已連線熱點的名稱並存進 flash（YAML 有設定則以 YAML 為準） |
 | `channel` | 自動 | hotspot：留空則掃描；espnow：須與 master 相同（預設 1） |
 | `fps` | `30` | `24`、`25`、`29.97df`、`30`（espnow 模式由 master 決定） |
-| `initial_window` | `12s` | 開機第一次對時的收聽長度（≥ 9 s，用來估 ppm） |
-| `window` | `3s` | 之後每次對時的收聽長度 |
+| `initial_window` | `12s` | 開機第一次對時的最長收聽時間（≥ 9 s，用來估 ppm）；收到 20 筆、跨 8.5 s 就提早結束 |
+| `window` | `3s` | 之後每次對時的最長收聽時間；收到 12 筆（且至少 1.5 s，確保聽到一次設定廣播）就提早結束 |
 | `resync_interval` | `10min`（`wifi` 為 `1min`） | 定期對時間隔；`0s` = 只在開機後 0/1/5/15 分鐘校正，之後完全自己跑 |
 | `temperature_compensation` | `true` | 用內建溫度感測器做 ppm 補償（原版 ESP32 無此硬體，自動略過） |
 | `persist_temperature_model` | `true` | 把學到的溫度曲線存進 flash |
@@ -158,6 +158,7 @@ ltc_gen:
 | `settings_sync` | `true` | 是否參與 ESP-NOW 設定同步（hotspot / wifi node） |
 | `sync_group` | `ltc` | 同一組的 node 才互相同步設定 |
 | `pps_pin` | — | 每秒輸出一個 1 幀寬的脈衝，給示波器驗證用 |
+| `log_stats` | `0s`（關） | 每隔這段時間在序列埠印一行狀態、timecode、ppm、對時誤差、溫度與溫度模型（ESPHome 2026.10 起感測器數值不會印在 log 上） |
 | `invert` | `false` | 反相輸出 |
 | `timecode` / `sync_state` | — | text sensor |
 | `locked` | — | binary sensor（可驅動 LED） |

@@ -185,6 +185,7 @@ void LtcGen::dump_config() {
   if (role_ == Role::NODE) {
     ESP_LOGCONFIG(TAG, "  Initial window: %" PRIu32 " ms, window: %" PRIu32 " ms, resync: %" PRIu32 " ms",
                   initial_window_ms_, window_ms_, resync_ms_);
+    if (log_stats_ms_ > 0) ESP_LOGCONFIG(TAG, "  Stats log: every %u s", (unsigned) (log_stats_ms_ / 1000));
     ESP_LOGCONFIG(TAG, "  Temperature compensation: %s", YESNO(temp_comp_));
   }
   ESP_LOGCONFIG(TAG, "  Output offset: %" PRId32 " us", output_offset_us_);
@@ -438,7 +439,10 @@ void LtcGen::task_() {
           break;
         case Event::BEACON: {
           int64_t lo, ne;
-          if (pairer_.on_beacon(e.beacon, e.local_us, &lo, &ne)) engine_.clock().add_sample(lo, ne);
+          if (pairer_.on_beacon(e.beacon, e.local_us, &lo, &ne)) {
+            engine_.clock().add_sample(lo, ne);
+            note_window_progress_();
+          }
           if (source_ == Source::ESPNOW && pairer_.have_info()) {
             int64_t o = pairer_.origin() + output_offset_us_;
             if (pairer_.rate() != engine_.rate() || o != engine_.origin()) engine_.set_timebase(pairer_.rate(), o);
@@ -447,10 +451,18 @@ void LtcGen::task_() {
         }
         case Event::TSF_SAMPLE:
           engine_.clock().add_sample(e.local_us, e.aux);
+          note_window_progress_();
           break;
-        case Event::WINDOW_BEGIN:
+        case Event::WINDOW_BEGIN: {
           engine_.clock().begin_window();
+          bool need = engine_.clock().needs_rate_span();
+          portENTER_CRITICAL(&lock_);
+          win_samples_ = 0;
+          win_span_us_ = 0;
+          win_needs_span_ = need;
+          portEXIT_CRITICAL(&lock_);
           break;
+        }
         case Event::WINDOW_END: {
           bool ok = engine_.clock().end_window();
           portENTER_CRITICAL(&lock_);
@@ -650,11 +662,18 @@ void LtcGen::node_schedule_() {
         e.type = Event::WINDOW_BEGIN;
         post_(e);
         win_end_ms_ = t + (ever_synced_ ? window_ms_ : initial_window_ms_);
+        win_start_ms_ = t;
         win_state_ = WinState::OPEN;
       }
       break;
-    case WinState::OPEN:
-      if (t >= win_end_ms_) {
+    case WinState::OPEN: {
+      portENTER_CRITICAL(&lock_);
+      int n = win_samples_;
+      int64_t span = win_span_us_;
+      bool need = win_needs_span_;
+      portEXIT_CRITICAL(&lock_);
+      bool early = ltc_core::window_can_end_early(n, span, t - win_start_ms_, need);
+      if (t >= win_end_ms_ || early) {
         portENTER_CRITICAL(&lock_);
         window_result_ = 0;
         portEXIT_CRITICAL(&lock_);
@@ -664,6 +683,7 @@ void LtcGen::node_schedule_() {
         win_state_ = WinState::CLOSING;
       }
       break;
+    }
     case WinState::CLOSING: {
       portENTER_CRITICAL(&lock_);
       int r = window_result_;
@@ -1085,30 +1105,67 @@ void LtcGen::publish_() {
     timecode_sensor_->publish_state(b);
   }
   if (source_sensor_ != nullptr) {
-    std::string s;
-    if (role_ == Role::MASTER)
-      s = "master";
-    else if (!st.clock_valid)
-      s = source_ == Source::ESPNOW ? "waiting for master" : (source_ == Source::WIFI ? "waiting for wifi" : "waiting for hotspot");
-    else if (source_ == Source::WIFI)
-      s = synced ? "online (beacon sync)" : "wifi lost, free-run";
-    else if (hybrid_ && online_)
-      s = synced ? "online, low power in " + to_string((int) ((int32_t) (online_until_ms_ - millis()) / 60000 + 1)) + " min"
-                 : "online, waiting for sync";
-    else if (radio_on_flag_)
-      s = "syncing";
-    else {
-      int64_t mins = (esp_timer_get_time() - anchor) / 60000000LL;
-      s = "free-run (" + to_string((int) mins) + " min since sync)";
-    }
+    std::string s = state_text_(st, synced, anchor);
     if (source_sensor_->get_state() != s) source_sensor_->publish_state(s);
   }
 #endif
 #ifdef USE_BINARY_SENSOR
   if (locked_sensor_ != nullptr) locked_sensor_->publish_state(st.locked && synced);
 #endif
+  if (log_stats_ms_ > 0 && millis() - last_stats_ms_ >= log_stats_ms_) {
+    last_stats_ms_ = millis();
+    log_stats_(st, synced, anchor);
+  }
   (void) synced;
   (void) anchor;
+}
+
+std::string LtcGen::state_text_(const ltc_core::Stats &st, bool synced, int64_t anchor) {
+  std::string s;
+  if (role_ == Role::MASTER)
+    s = "master";
+  else if (!st.clock_valid)
+    s = source_ == Source::ESPNOW ? "waiting for master" : (source_ == Source::WIFI ? "waiting for wifi" : "waiting for hotspot");
+  else if (source_ == Source::WIFI)
+    s = synced ? "online (beacon sync)" : "wifi lost, free-run";
+  else if (hybrid_ && online_)
+    s = synced ? "online, low power in " + to_string((int) ((int32_t) (online_until_ms_ - millis()) / 60000 + 1)) + " min"
+               : "online, waiting for sync";
+  else if (radio_on_flag_)
+    s = "syncing";
+  else {
+    int64_t mins = (esp_timer_get_time() - anchor) / 60000000LL;
+    s = "free-run (" + to_string((int) mins) + " min since sync)";
+  }
+  return s;
+}
+
+// One line with what the sensors show, for the serial log (ESPHome does not
+// log sensor values at DEBUG any more). Enabled with `log_stats:`.
+void LtcGen::log_stats_(const ltc_core::Stats &st, bool synced, int64_t anchor) {
+  char tc[16];
+  ltc_core::format_timecode(st.tc, tc, sizeof tc);
+  portENTER_CRITICAL(&lock_);
+  bool learned = model_learned_;
+  int npts = model_points_;
+  double spread = model_spread_;
+  portEXIT_CRITICAL(&lock_);
+  if (role_ == Role::MASTER) {
+    ESP_LOGI(TAG, "stats: master, tc %s", tc);
+    return;
+  }
+  ESP_LOGI(TAG, "stats: %s | tc %s | locked %s | ppm %.3f | sync err %.0f us | phase rms %.1f us | %.1f C | model %s (%d pts, %.1f C spread)",
+           state_text_(st, synced, anchor).c_str(), tc, (st.locked && synced) ? "yes" : "no", st.ppm,
+           st.sync_residual_us, st.rms_err_us, last_temp_, learned ? "learned" : "not yet", npts, spread);
+}
+
+void LtcGen::note_window_progress_() {
+  int n = engine_.clock().window_samples();
+  int64_t span = engine_.clock().window_span_us();
+  portENTER_CRITICAL(&lock_);
+  win_samples_ = n;
+  win_span_us_ = span;
+  portEXIT_CRITICAL(&lock_);
 }
 
 void LtcGen::save_model_() {
