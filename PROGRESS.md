@@ -1,6 +1,6 @@
 # 專案進度
 
-最後更新：2026-12-05
+最後更新：2026-12-06
 
 ## 目標與原則
 
@@ -69,7 +69,8 @@
 硬體用 XIAO ESP32C3 加洞洞板或麵包板（[docs/hardware.md](docs/hardware.md)）；開發期可用免元件接線。每項的操作步驟、預期 log 與通過條件見 [docs/verify.md「功能測試逐項」](docs/verify.md)。結果記在每一項下面：日期、硬體、手機型號、數據或 log 摘要。
 
 - [ ] **1. LTC 輸出**：單顆 node 的 LTC 接錄音機，確認 timecode 與 fps 正確（Resolve 或 `ltc_compare.py`）。
-- [ ] **2. 熱點對時**：序列埠 log 出現「Initial sync done, free-running」（純省電版之前還有「Hotspot '…' on channel」），LED 亮。
+- [x] **2. 熱點對時**：序列埠 log 出現「Initial sync done, free-running」（純省電版之前還有「Hotspot '…' on channel」），LED 亮。
+  - 2026-12-06，兩顆 XIAO ESP32C3（免元件接線，USB 供電），混合版 main（8333154，Mac 本機編譯、YAML 加熱點帳密），手機熱點（型號未記錄）：兩顆都連上熱點，開機約 29 s 後各自印出「Initial sync done, free-running」（兩顆相差約 24 ms，是 USB log 的時間，不代表輸出對齊）。LED 未接，未確認。第一次測試時熱點不在 2.4 GHz 可見範圍，log 為 `Probe Request Unsuccessful`；熱點開好後正常。
 - [ ] **3. 兩顆同步**：兩顆接立體聲左右聲道錄 ≥ 30 分鐘，用 `ltc_compare.py` 記下 offset 範圍與 trend。
 - [ ] **4. 混合版切換**：上線 → 省電 → 插 USB 回到上線，LTC 全程不中斷（可與第 3 項同時錄）。
 - [ ] **5. 設定同步**：在上線的 node 改 fps，省電中的 node 下次對時後跟著換。
