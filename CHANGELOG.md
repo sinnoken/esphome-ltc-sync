@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Temperature model: the curve is held at the learned range (+2 °C) instead of extrapolating; intervals in which the smoothed die temperature moved more than 3 °C are not used for learning; the saved model now includes the range (preference v2, old saves are ignored and re-learned once); the 30-minute save logs why it was skipped. Host tests added; the 24 h simulation is unchanged.
 - `test/hw/heat`: gentle radio heater and R4 test node (temperature model save / load).
 - `test/hw/espnow_proto`: ESP-NOW audio protection sweep (codec-shaped streams, repeat / redundancy, injected random and burst loss, airtime and sync); suite 4 tests time-diverse redundancy against time-based bursts; protosum.py summarises the logs.
 - `test/hw/codec_bench`: codec bench on the C3 (SBC, Opus, LC3, IMA-ADPCM: CPU, memory, frame size, waveform SNR, frame loss); `ltc_left` runs our own LTC through the codecs and checks every transition.

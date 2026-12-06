@@ -53,10 +53,10 @@
 | 編號 | 項目 | 狀態 |
 |---|---|---|
 | 1 | LTC 輸出 | ⬜ |
-| 2 | 熱點對時 | ✅ 2026-12-06（當時沒接天線，接上後再確認一次） |
+| 2 | 熱點對時 | ✅ 2026-12-06（接天線後重確認，LED 未接） |
 | 3 | 兩顆同步 | ⬜ |
 | 4 | 混合版切換 | ⬜ |
-| 5 | 設定同步 | ⬜ |
+| 5 | 設定同步 | ✅ 2026-12-06 |
 | 6 | OTA | 略過（ESPHome 內建；實際使用時順便確認） |
 | 7 | 輸出電平 | ⬜（電壓屬統一量測） |
 | 8 | 麥克風直通雜訊 | ⬜（統一量測） |
@@ -104,7 +104,9 @@
 - 步驟：兩顆都上線，在 A 的 HA 改 Frame Rate；再讓 B 進省電，在 A 改一次，等 B 下一次對時。
 - 預期 log：A「Settings changed locally -> rev N, broadcasting」，B「Adopting settings rev N from …」。
 - 供電：B 要進省電，同第 3 項。
-- 通過：B 套用新的 fps（省電中的最慢一個對時間隔內）；兩顆重開機後設定仍在（「Restored synced settings rev N」）。設定改完會立即寫入 flash，直接斷電再開也應保留。
+- 模擬改設定（不需要 HA）：兩顆都用本機測試設定（ltc-node.yaml 加熱點帳密與 logger.log 行）。A 在開機 6 分鐘後用 `id(ltc).set_fps("30")` 模擬 HA 改 fps；B 設 `online_timeout` 3 分鐘、`resync_interval` 2 分鐘、`usb_keeps_online: false`，插著 USB 也會進省電。
+- 時間注意：省電中的 node 在開機後前 15 分鐘只會在 1 / 5 / 15 分鐘的校正視窗醒來，所以 B 不是下一個 `resync_interval` 就套用，而是等到下一個校正視窗；15 分鐘之後才是一個對時間隔。
+- 通過：B 套用新的 fps（省電中的最慢一個對時間隔內，開機 15 分鐘內則是下一個校正視窗）；兩顆重開機後設定仍在（「Restored synced settings rev N」）。設定改完會立即寫入 flash，直接斷電再開也應保留。
 
 ### 6. OTA
 
@@ -156,6 +158,7 @@
 - 加熱器：開機後 480 s 到 890 s，每 100 ms 發送 10 ms，只在晶片低於 min(開始時溫度 + 8 °C, 60 °C) 時發送；15 分鐘校正前就關掉。node 在對時視窗之間會停 Wi-Fi，所以加熱器自己啟動 Wi-Fi。
 - 安全規則：加熱器一定要限制在開始溫度 + 8 °C 和 60 °C 以內，絕不能連續發送（裸板 XIAO C3 約 90 秒就從 32 °C 升到 80 °C 以上）。
 - 通過：會存、會讀回。補償效果好不好屬於階段 2。
+- 注意（432f905 之後）：溫度模型現在會剔除平滑後晶片溫度變化超過 3 °C 的區間，所以上述加熱器升溫那一段會被略過；模型仍會從穩定的高溫 / 低溫區間學到溫度項，但 R4 流程還沒用新韌體重跑。新存檔格式（preference v2）含學過的溫度範圍，舊存檔會被忽略並重新學一次；30 分鐘存檔被略過時會印出原因。
 
 ### R5. ESP-NOW 時間戳
 
@@ -456,3 +459,21 @@ SBC red1+3 會是 1964 B，超過 ESP-NOW v2 的 1470 B 上限，送不出去（
 - 最終加熱器（test/hw/heat/heat.h）：開機後 480–890 s，每 100 ms 發送 10 ms，只在晶片低於 min(開始時溫度 + 8 °C, 60 °C) 時發送；開始溫度 33.5 °C，上限 41.5 °C；讀值約 39–46 °C（突發時有一筆 64.5 °C 讀值，判斷為感測器雜訊）；15 分鐘校正前關閉。
 - 時間軸：首次鎖定 17:36:54；加熱 17:44:42–17:51:32；15 分鐘校正 17:51:55 成功；18:06:42（開機 30 分鐘）「Saved temperature model c0=-5.203 c1=0.3613 c2=-0.00381」；18:14:42 重新開啟序列埠重設 node →「Loaded temperature model c0=-5.203 c1=0.3613 c2=-0.00381」（完全一致），接著「Initial sync done」。
 - 結果：會存、會讀回，通過。
+
+### 2026-12-06（晚）：第 2 項重確認、第 5 項設定同步（兩塊 XIAO ESP32C3，接天線）
+
+環境：兩塊都接天線，韌體 main `432f905`（含溫度模型小改）；本機測試設定 = ltc-node.yaml（混合版）加熱點帳密與 logger.log 行；先清除 flash。手機熱點「wide」，頻道 6。A 在開機 6 分鐘後用 `id(ltc).set_fps("30")` 模擬 HA 改 fps；B 設 `online_timeout` 3 分鐘、`resync_interval` 2 分鐘、`usb_keeps_online: false`（插著 USB 也進省電）。
+
+**第 2 項 熱點對時，接天線後重確認（✅，LED 未接）**
+
+- RSSI：A -56 dBm、B -50 dBm（沒接天線時 -80 到 -88 dBm）。
+- 兩顆都在開機後 29.3 秒印出「Initial sync done, free-running」（18:36:51 → 18:37:20），剛好在 LT-2（≤ 30 s）內，但很貼近上限（Wi-Fi 連線加 12 秒初始視窗）。
+- 接天線後 20 分鐘沒有再出現「ltc_gen took a long time」警告（只有連線時一次 ESPHome 自己 Wi-Fi 元件的「wifi took a long time 544 ms」）。所以先前 79–258 ms 的主迴圈卡頓是沒接天線的重連迴圈造成的，不需要改程式。
+- LED 還沒接，未檢查。
+
+**第 5 項 設定同步（✅）**
+
+- 18:39:51 B 進省電：「Entering low-power mode (hotspot 'wide', channel 6)」。
+- 18:42:51 A：「Settings changed locally -> rev 1, broadcasting」。
+- 18:52:21 B（省電中，在 15 分鐘校正視窗）：「Adopting settings rev 1 from D4EEC858 (fps 30)」。延遲約 9.5 分鐘，是因為開機後前 15 分鐘省電中的 node 只在 1 / 5 / 15 分鐘校正視窗醒來；之後是一個對時間隔。
+- 18:56:50 兩顆都重設（序列埠重開）：都印出「Restored synced settings rev 1 (fps 30)」、「Frame rate: 30」，接著「Initial sync done」。
