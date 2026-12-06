@@ -279,7 +279,7 @@ node 接相機照常錄影，把影片檔複製到電腦，抽出音軌分析 SN
 
 ## 待確認
 
-- [x] C3 上所選編碼解碼的記憶體與 CPU（不含 Wi-Fi）：SBC / ADPCM / Opus 可行，LC3 不行，見 [functional-tests.md A1](functional-tests.md)；`esp_audio_codec` 各解碼器在 C3 上都能編譯並執行
+- [x] C3 上所選編碼解碼的記憶體與 CPU（不含 Wi-Fi）：SBC / ADPCM / Opus 可行，LC3 不行，見 [functional-tests.md A1](functional-tests.md)（只測了這四種）
 - [ ] Wi-Fi 接收開著時的解碼負擔（含 ESPHome、RMT）
 - [ ] 解碼音訊輸出到 Mac 聆聽 / 感知品質評估
 - [ ] Opus 掉包測試重做（掉包時不送資料）
