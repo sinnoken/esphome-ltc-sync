@@ -48,11 +48,27 @@ C3 沒有 APLL，I2S 時脈不能做 ppm 級微調，所以速度差改在輸出
 | IMA-ADPCM | 16 kHz 約 128 kbps | 幾乎 0 | 2.43%、0.11 KB | 自己寫或官方庫 | 最後退路 |
 | 16-bit PCM | 16 kHz 約 512 kbps | 0 | 0 | 不用編解碼 | 頻寬夠、要最簡單時 |
 
-- 數字來自 `esp_audio_codec` 在 ESP32-S3 上的表格（除 MP3 / FLAC 外都以正弦波測試），C3 要自己量。
+- 數字來自 `esp_audio_codec` 在 ESP32-S3 上的表格（除 MP3 / FLAC 外都以正弦波測試），C3 要自己量；實測見下方「C3 實測」。
 - 兩軌是**兩個獨立節目**，不是立體聲聲場：SBC 用 dual channel 模式（不用 joint stereo），Opus 用 multistream 或關掉聯合立體聲。
 - 碼率較高的選項（SBC 高品質、aptX、PCM）要用 ESP-NOW v2（ESP-IDF 5.4 起，最多 1470 bytes）並把速率調到 6 Mbps；夾帶前一幀冗餘也要算進封包大小。
 - **比較時以「對別人的干擾」為主要條件之一**：ESP-NOW 固定佔一個約 20 MHz 寬的頻道（2.4 GHz 頻段只有約 83 MHz、三個不重疊頻道 1 / 6 / 11），寬度無法縮小；能調的只有**空中時間佔比**（碼率、PHY 速率、每包開銷）和**發射功率**（master 靠近相機時調低）。現場常有 2.4 GHz 無線麥克風，正式收音被擠掉比參考軌斷音嚴重。
 - AAC 延遲長（一幀約 21 ms）、記憶體大；aptX Adaptive / LL、LDAC、LHDC 是專有的，都不考慮。
+
+### C3 實測（2026-12-06）
+
+XIAO ESP32C3、160 MHz、Wi-Fi 關閉、2 聲道，CPU 是耗時佔真實時間的比例。完整表格與條件見 [functional-tests.md A1](functional-tests.md)。
+
+| 編碼 | 設定 | 編碼 CPU | 解碼 CPU | 記憶體 | 結論 |
+|---|---|---|---|---|---|
+| SBC | 48k，bitpool 12–32，2.7 ms 幀 | 8–10% | 8.5–10% | 4 KB | 輕鬆 |
+| IMA-ADPCM | 16–48k | 1.8–5.3% | 1.4–4.2% | 0.2 KB | 輕鬆 |
+| Opus | 48k，20 ms，32–96 kbps | 36–42% | 24–26% | 56 KB | 可行；10 ms 幀約貴 1.4 倍 |
+| LC3 | 48k / 32k，10 ms / 7.5 ms | 133–182% | 41–77% | 24–34 KB | **C3 不能用**（編碼比即時慢） |
+
+- LC3 在 C3 上捨棄（大概是沒有浮點單元）；候選剩 SBC、Opus、ADPCM（PCM 視頻寬）。
+- Espressif 的 SBC 解碼器只有 mSBC（16 kHz 單聲道）有 PLC；兩聲道音樂用的標準 SBC 沒有，掉包要自己補償，或改用冗餘 / 重送。
+- 波形 SNR 只能比較同一編碼的設定；Opus、LC3 的 SNR 低不代表難聽，音質要靠聆聽。
+- 以上沒開 Wi-Fi，Wi-Fi 接收開著時的負擔還沒量。
 
 ### 解碼負擔（決定規格的主要限制）
 
@@ -67,7 +83,7 @@ C3 沒有 APLL，I2S 時脈不能做 ppm 級微調，所以速度差改在輸出
 - 粗估（未實測）：時脈少 1/3、沒有 DSP 與浮點，C3 上 48 kHz 立體聲 CELT 大約是 S3 數字的 2–3 倍，約 10–50%（看用哪個函式庫）。
 - 音訊模式本來就因無線電常開而耗電，CPU 跑 160 MHz 即可，不必沿用省電模式的 80 MHz。
 - 降低負擔的方法（由大到小）：降低解碼輸出取樣率（直接解成 24 / 16 kHz）、20 ms 長幀（每秒呼叫次數少）、人聲內容用 SILK、最後退回 ADPCM（幾乎不吃 CPU）。
-- 實際數字由「實驗計畫」的實驗 1（解碼跑分）決定。
+- 實測結果見上方「C3 實測（2026-12-06）」：Opus 48 kHz 20 ms 解碼約 24–26%，落在粗估範圍內；Wi-Fi 開著時的負擔還要再量（實驗計畫的實驗 1）。
 
 ## 每台 node 的輸出模式（軟體切換，全部被動元件）
 
@@ -263,7 +279,11 @@ node 接相機照常錄影，把影片檔複製到電腦，抽出音軌分析 SN
 
 ## 待確認
 
-- [ ] C3 上 Wi-Fi 常開 + ESPHome + 所選編碼解碼的記憶體與 CPU（實驗 1；也要確認 `esp_audio_codec` 各解碼器是否提供 C3 版本）
+- [x] C3 上所選編碼解碼的記憶體與 CPU（不含 Wi-Fi）：SBC / ADPCM / Opus 可行，LC3 不行，見 [functional-tests.md A1](functional-tests.md)；`esp_audio_codec` 各解碼器在 C3 上都能編譯並執行
+- [ ] Wi-Fi 接收開著時的解碼負擔（含 ESPHome、RMT）
+- [ ] 解碼音訊輸出到 Mac 聆聽 / 感知品質評估
+- [ ] Opus 掉包測試重做（掉包時不送資料）
+- [ ] SBC 自行掉包補償或改用冗餘
 - [x] ESP-NOW 接收硬體時間戳（`rx_ctrl.timestamp`）的精度與時間基準：對發送回呼時刻的抖動約 4–8 µs，但不是 esp_timer 時基，見 [functional-tests.md R5](functional-tests.md)
 - [x] master 發射完成時刻能否取得到 µs 等級（兩段式修正的前提）：可以，同一測試中回呼時刻與硬體接收戳相差抖動 ≤ 42 µs，見 [functional-tests.md R5](functional-tests.md)
   - 實作限制：送出回呼不會指出是哪一筆，所以 master 一次只能有一筆在送（等上一筆的回呼回來才送下一筆，也是 Espressif 的建議），兩段式補送的時刻才對得上封包；盲目重送的副本也要照這個順序送，並定好用哪一份的發射時刻。驗證見 [functional-tests.md R5](functional-tests.md)。

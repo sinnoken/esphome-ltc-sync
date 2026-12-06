@@ -1,0 +1,18 @@
+# Codec bench on one XIAO ESP32C3 (docs/functional-tests.md, test A1).
+# Not a product config. Prints one "RESULT" line per configuration, then
+# "codec bench done". Needs the Espressif component registry (esp_audio_codec).
+esphome:
+  name: codec-bench
+esp32:
+  board: seeed_xiao_esp32c3
+  cpu_frequency: 160MHZ
+  framework:
+    type: esp-idf
+logger:
+  level: INFO
+external_components:
+  - source:
+      type: local
+      path: components
+codec_bench:
+  seconds: 3
