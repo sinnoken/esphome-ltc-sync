@@ -70,6 +70,16 @@ XIAO ESP32C3、160 MHz、Wi-Fi 關閉、2 聲道，CPU 是耗時佔真實時間�
 - 波形 SNR 只能比較同一編碼的設定；Opus、LC3 的 SNR 低不代表難聽，音質要靠聆聽。
 - 以上沒開 Wi-Fi，Wi-Fi 接收開著時的負擔還沒量。
 
+### 時間細節（2026-12-06，A2）
+
+把自家 25 fps LTC 方波放在 L 聲道過編解碼，比對每個邊緣的時間（壓力測試，不是產品路徑：音訊模式的 LTC 由 RMT 本地產生，不經過編解碼）。細節見 [functional-tests.md A2](functional-tests.md)。
+
+- SBC 從 bitpool 20（48 kHz 雙聲道，276 kbps）起邊緣誤差約 ±1 µs，幾乎透明；bitpool 12 約多 8 µs 散布。
+- Opus 要約 96 kbps（48 kHz、20 ms）才乾淨（3 秒 1 個多餘邊緣）；64 kbps 有少數，32 kbps 崩掉。低碼率感知編碼不保留尖銳暫態。
+- ADPCM 邊緣全保留（±10 µs 等級）。
+- 任何掉包都毀掉該幀的時間細節，有 PLC 也一樣；參考軌要完整就要冗餘或重送，PLC 只為聽感。
+- 邊緣誤差都遠低於 15 ms 預算，這項測的是暫態保真度，不是同步。
+
 ### 解碼負擔（決定規格的主要限制）
 
 以 Opus 為例（最重的候選之一）；公開數據都是 ESP32-S3（240 MHz、雙核、有浮點與 DSP 指令），C3（160 MHz 單核 RISC-V、只能跑定點）要自己實測：
@@ -282,7 +292,7 @@ node 接相機照常錄影，把影片檔複製到電腦，抽出音軌分析 SN
 - [x] C3 上所選編碼解碼的記憶體與 CPU（不含 Wi-Fi）：SBC / ADPCM / Opus 可行，LC3 不行，見 [functional-tests.md A1](functional-tests.md)（只測了這四種）
 - [ ] Wi-Fi 接收開著時的解碼負擔（含 ESPHome、RMT）
 - [ ] 解碼音訊輸出到 Mac 聆聽 / 感知品質評估
-- [ ] Opus 掉包測試重做（掉包時不送資料）
+- [x] Opus 掉包測試重做（掉包時不送資料）：64 kbps 掉 5% 用 PLC，漏 589 / 多 618 個邊緣，PLC 只聽起來合理、不帶時間，見 [functional-tests.md A2](functional-tests.md)
 - [ ] SBC 自行掉包補償或改用冗餘
 - [x] ESP-NOW 接收硬體時間戳（`rx_ctrl.timestamp`）的精度與時間基準：對發送回呼時刻的抖動約 4–8 µs，但不是 esp_timer 時基，見 [functional-tests.md R5](functional-tests.md)
 - [x] master 發射完成時刻能否取得到 µs 等級（兩段式修正的前提）：可以，同一測試中回呼時刻與硬體接收戳相差抖動 ≤ 42 µs，見 [functional-tests.md R5](functional-tests.md)

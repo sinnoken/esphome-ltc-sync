@@ -17,7 +17,13 @@
 //
 // Test signal (16-bit, both channels with a little deterministic white noise so
 // that the delay search has a single peak):
-//   L: tones 220 / 1000 / 3150 / 7000 / 12000 Hz (those below 0.45 fs)
+//   L: tones 220 / 1000 / 3150 / 7000 / 12000 Hz (those below 0.45 fs), or with
+//      `ltc_left: true` our own 25 fps LTC (ltc_core.h encoder, square wave at
+//      half scale, no noise). Then every transition of the decoded L channel is
+//      found (zero crossing with hysteresis, interpolated) and compared with the
+//      transition times of the source: edge error (constant codec delay removed),
+//      missed and extra transitions. That tells whether the track still carries
+//      usable timing after the codec and after frame loss.
 //   R: one tone stepping every 0.25 s through 300 / 800 / 2000 / 5000 / 9000 / 14000 Hz
 #include "codec_bench.h"
 #include "esphome/core/log.h"
@@ -43,6 +49,7 @@
 #include "esp_opus_enc.h"
 #include "esp_sbc_dec.h"
 #include "esp_sbc_enc.h"
+#include "ltc_core.h"
 
 namespace esphome {
 namespace codec_bench {
@@ -64,8 +71,16 @@ struct Sig {
   uint32_t incL[5]; int nL;
   uint32_t incR[6]; bool okR[6];
   uint32_t seg;
-  void init(uint32_t fs) {
+  bool ltc = false;
+  uint32_t bit_len = 0, frame_len = 0;
+  mutable int64_t cached_frame = -1;
+  mutable ltc_core::Frame fr;
+  void init(uint32_t fs, bool use_ltc) {
     sr = fs;
+    ltc = use_ltc;
+    bit_len = fs / 2000;  // 25 fps x 80 bits
+    frame_len = bit_len * 80;
+    cached_frame = -1;
     static const uint32_t fl[5] = {220, 1000, 3150, 7000, 12000};
     static const uint32_t fr[6] = {300, 800, 2000, 5000, 9000, 14000};
     nL = 0;
@@ -77,7 +92,32 @@ struct Sig {
     }
     seg = fs / 4;
   }
+  const ltc_core::Frame &frame_at(uint32_t k) const {
+    if ((int64_t) k != cached_frame) {
+      cached_frame = k;
+      fr = ltc_core::encode_frame(ltc_core::frames_to_timecode(90000 + k, ltc_core::Rate::FPS_25),
+                                  ltc_core::Rate::FPS_25);
+    }
+    return fr;
+  }
+  // number of transitions from the start of the frame up to sample n (inclusive of the one at n)
+  inline int ltc_level(uint32_t n) const {
+    uint32_t k = n / frame_len, p = n % frame_len, b = p / bit_len, h = p % bit_len;
+    const ltc_core::Frame &f = frame_at(k);
+    int t = (int) b + 1;
+    for (uint32_t i = 0; i < b; i++) t += f.bit(i);
+    if (h >= bit_len / 2 && f.bit(b)) t++;
+    return t & 1;
+  }
+  // is there a source transition exactly at sample position e?
+  inline bool ltc_edge_at(uint32_t e) const {
+    uint32_t p = e % frame_len, h = p % bit_len;
+    if (h == 0) return true;
+    if (h != bit_len / 2) return false;
+    return frame_at(e / frame_len).bit(p / bit_len);
+  }
   inline int16_t at(uint32_t n, int ch) const {
+    if (ch == 0 && ltc) return ltc_level(n) ? 16383 : -16384;
     int32_t s = ((int32_t) (hash32(n * 2 + ch) >> 16) - 32768) / 20;  // about -26 dBFS noise
     if (ch == 0) {
       for (int i = 0; i < nL; i++) s += sin_at(n * incL[i]) * 4 / 33;  // 0.12 FS each
@@ -100,9 +140,48 @@ struct Cmp {
   int16_t win[2][WIN];
   int lag = -1;
   int64_t rr[2] = {0, 0}, dd[2] = {0, 0}, dr[2] = {0, 0};
+  // LTC edge check on L
+  int state = 0;            // -1 low, +1 high, 0 unknown (hysteresis)
+  int16_t prev = 0;
+  uint32_t edges = 0, extra = 0, expected = 0, first_src = 0, last_src = 0;
+  double esum = 0, esq = 0, emin = 1e9, emax = -1e9;
   void begin(const Sig *s) {
     sig = s; idx = 0; lag = -1; w0 = s->sr * 3 / 10;
     for (int c = 0; c < 2; c++) rr[c] = dd[c] = dr[c] = 0;
+    state = 0; prev = 0; edges = extra = expected = 0; first_src = last_src = 0;
+    esum = esq = 0; emin = 1e9; emax = -1e9;
+  }
+  void ltc_sample(int16_t v) {
+    const int16_t T = 4000;
+    int ns = v > T ? 1 : (v < -T ? -1 : state);
+    if (state != 0 && ns != state) {
+      // crossing of zero between the last sample on the old side and now: walk back to it
+      double x = (double) idx - lag;  // source position of this sample
+      double cross = x - 1.0 + (prev != v ? (double) prev / (double) (prev - v) : 0.5);
+      if (prev * (int32_t) v > 0) cross = x - 0.5;  // passed zero earlier (slow edge); rough
+      uint32_t half = sig->bit_len / 2;
+      double q = cross / half;
+      uint32_t e = (uint32_t) llround(q) * half;
+      double err = cross - e;
+      if (sig->ltc_edge_at(e) && fabs(err) < half / 2.0) {
+        if (edges == 0) first_src = e;
+        last_src = e;
+        edges++;
+        esum += err; esq += err * err;
+        if (err < emin) emin = err;
+        if (err > emax) emax = err;
+      } else {
+        extra++;
+      }
+    }
+    if (ns != 0) state = ns;
+    prev = v;
+  }
+  uint32_t count_expected() const {
+    uint32_t n = 0, half = sig->bit_len / 2;
+    if (edges == 0) return 0;
+    for (uint32_t e = first_src; e <= last_src; e += half) n += sig->ltc_edge_at(e);
+    return n;
   }
   void find_lag() {
     // L channel; the R tone steps make it ambiguous less often, but L has 5 tones + noise
@@ -130,6 +209,7 @@ struct Cmp {
         if (idx + 1 == w0 + WIN) find_lag();
         continue;
       }
+      if (sig->ltc) ltc_sample(pcm[2 * i]);
       for (int c = 0; c < 2; c++) {
         int32_t d = pcm[2 * i + c], r = sig->at(idx - lag, c);
         rr[c] += (int64_t) r * r; dd[c] += (int64_t) d * d; dr[c] += (int64_t) d * r;
@@ -302,7 +382,7 @@ void CodecBench::run_() {
   static Sig sig;
   for (int ci = 0; ci < N_CONFS; ci++) {
     const Conf &c = CONFS[ci];
-    sig.init(c.sr);
+    sig.init(c.sr, ltc_left_);
     char param[32];
     esp_audio_enc_handle_t enc = nullptr;
     esp_audio_dec_handle_t dec = nullptr;
@@ -357,9 +437,11 @@ void CodecBench::run_() {
           continue;
         }
         raw.frame_recover = ESP_AUDIO_DEC_RECOVERY_PLC;
+        raw.len = 0;  // nothing arrived
       }
       int guard = 0;
-      while (raw.len > 0 && guard++ < 8) {
+      bool plc_call = raw.frame_recover == ESP_AUDIO_DEC_RECOVERY_PLC;
+      while ((raw.len > 0 || plc_call) && guard++ < 8) {
         int64_t t2 = esp_timer_get_time();
         er = esp_audio_dec_process(dec, &raw, &dfr);
         int64_t t3 = esp_timer_get_time();
@@ -374,7 +456,7 @@ void CodecBench::run_() {
         if (dfr.decoded_size) g_cmp.push((int16_t *) dout, dfr.decoded_size / 4);
         raw.buffer += raw.consumed;
         raw.len -= raw.consumed;
-        if (raw.frame_recover == ESP_AUDIO_DEC_RECOVERY_PLC) break;
+        if (plc_call) break;
       }
       size_t hf = heap_caps_get_free_size(MALLOC_CAP_8BIT);
       if (hf < hmin) hmin = hf;
@@ -392,6 +474,16 @@ void CodecBench::run_() {
              100.0 * t_enc / (secs * 1e6), (long long) m_enc, 100.0 * t_dec / (secs * 1e6), (long long) m_dec,
              (unsigned) (h0 - h1), (unsigned) hmin, (unsigned) stack_free, g_cmp.lag, g_cmp.snr(0), g_cmp.snr(1),
              (unsigned) lost, (unsigned) dec_err);
+    if (ltc_left_) {
+      uint32_t exp = g_cmp.count_expected();
+      double n_e = g_cmp.edges ? g_cmp.edges : 1, mean = g_cmp.esum / n_e;
+      double sd = sqrt(std::max(0.0, g_cmp.esq / n_e - mean * mean));
+      double us = 1e6 / c.sr;
+      ESP_LOGI(TAG, "LTC   %s sr=%u %s loss=%d%% | edges %u of %u (missed %u), extra %u | edge error: delay residual %.1f us, std %.1f us, range %.1f..%.1f us",
+               kind_name(c.kind), (unsigned) c.sr, param, c.loss, (unsigned) g_cmp.edges, (unsigned) exp,
+               (unsigned) (exp > g_cmp.edges ? exp - g_cmp.edges : 0), (unsigned) g_cmp.extra, mean * us, sd * us,
+               (g_cmp.emin - mean) * us, (g_cmp.emax - mean) * us);
+    }
     free(pcm); free(bits); free(dout);
     esp_audio_enc_close(enc);
     esp_audio_dec_close(dec);

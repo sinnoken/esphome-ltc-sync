@@ -9,3 +9,4 @@ __pycache__/
 # private test configs (Wi-Fi credentials) and serial logs, see docs/functional-tests.md
 local/
 log_*.txt
+test/hw/codec_bench/components/codec_bench/ltc_core.h

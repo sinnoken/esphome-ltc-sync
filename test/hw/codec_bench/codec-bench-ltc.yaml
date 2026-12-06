@@ -1,0 +1,18 @@
+# Codec bench with our own LTC on the left channel (docs/functional-tests.md, A2).
+# Not a product config. Prints a RESULT and an LTC line per configuration.
+esphome:
+  name: codec-bench
+esp32:
+  board: seeed_xiao_esp32c3
+  cpu_frequency: 160MHZ
+  framework:
+    type: esp-idf
+logger:
+  level: INFO
+external_components:
+  - source:
+      type: local
+      path: components
+codec_bench:
+  seconds: 3
+  ltc_left: true

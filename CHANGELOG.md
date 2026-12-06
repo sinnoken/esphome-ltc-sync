@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `test/hw/codec_bench`: codec bench on the C3 (SBC, Opus, LC3, IMA-ADPCM: CPU, memory, frame size, waveform SNR, frame loss).
+- `test/hw/codec_bench`: codec bench on the C3 (SBC, Opus, LC3, IMA-ADPCM: CPU, memory, frame size, waveform SNR, frame loss); `ltc_left` runs our own LTC through the codecs and checks every transition.
 - First hardware tests (2026-12-06, two XIAO ESP32C3): hotspot sync and
   ESP-NOW sync work; ESP-NOW bandwidth baseline recorded. Functional tests,
   setup notes (the XIAO ESP32C3 needs its U.FL antenna) and results are

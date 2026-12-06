@@ -83,6 +83,7 @@
 - [ ] **R4. 溫度補償功能**：跑 30 分鐘出現「Saved temperature model」，重開機出現「Loaded temperature model」。
 - [x] **R5. ESP-NOW 時間戳**：2026-12-06，硬體接收時間對發送回呼的抖動約 4–8 µs（峰對峰 ≤ 42 µs），灌滿流量也不變差；軟體時間戳較差（偶有約 200 µs）但仍遠低於 15 ms；rx_ctrl.timestamp 不是 esp_timer 時基，需持續換算。詳見 functional-tests.md。
 - [x] **A1. 編解碼跑分**：2026-12-06，C3 160 MHz：SBC 編解碼各約 10%、ADPCM 約 5%、Opus 48 kHz 編碼約 36–42% / 解碼約 24–26%（56 KB）；LC3 編碼比即時慢（130–180%），C3 不採用。品質聆聽待做。詳見 functional-tests.md。
+- [x] **A2. 編解碼的時間細節（LTC 壓力測試）**：2026-12-06，SBC bitpool ≥ 20 邊緣誤差約 ±1 µs；Opus 要約 96 kbps 才乾淨；ADPCM 全保留；掉包（含 PLC）會毀掉該幀的時間細節，參考軌要靠冗餘或重送。詳見 functional-tests.md。
 
 ### 階段 2：量測基準（現行設定，作為之後優化的比較基準）
 
