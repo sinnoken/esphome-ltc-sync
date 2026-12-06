@@ -10,3 +10,6 @@ __pycache__/
 local/
 log_*.txt
 test/hw/codec_bench/components/codec_bench/ltc_core.h
+
+# repo-local toolchain (tools/setup_env.sh)
+.tools/

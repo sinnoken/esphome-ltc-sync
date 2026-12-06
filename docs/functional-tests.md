@@ -19,6 +19,7 @@
 
 ### 編譯與燒錄
 
+- 工具裝在 repo 裡的 `.tools/`（不進 repo，刪掉資料夾就移除乾淨）：`tools/setup_env.sh` 建立 Python 環境（ESPHome 版本自動跟 CI 一致），每次開終端機先 `source tools/env.sh`；第一次編譯時 ESPHome 會把 ESP-IDF 與工具鏈（約 3 GB）下載到 `.tools/idf`。
 - 用和 CI 相同的 ESPHome 版本（`.github/workflows/ci.yml` 的 `ESPHOME_VERSION`）。根目錄 YAML 用本機元件：`esphome -s ltc_source components run ltc-node.yaml`。
 - **熱點帳密不要進 repo。** 本機測試檔放在 repo 裡的 `local/`（已在 `.gitignore`）：把 `ltc-node.yaml` 複製成 `local/hotspot-test.yaml`，在 `wifi:` 下加 `ssid` / `password`，編譯時用 `esphome -s ltc_source ../components run local/hotspot-test.yaml`。`tools/serial_log.py` 的 log 檔（`log_*.txt`）也不會進 repo。
 - 網路擋 github.com 時（ESP-IDF 框架和工具都從 GitHub Release 下載）：
