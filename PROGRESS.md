@@ -80,7 +80,7 @@
 - [x] **R1. ESP-NOW 對時**：2026-12-06，XIAO C3 當 master、另一塊當 node；接上天線後每個 3 秒對時窗收到 30／30 筆 beacon，鎖定並完成 1、5 分鐘校正。（沒接天線時收到 0 筆。）
 - [x] **R2. ESP-NOW 頻寬基準**：2026-12-06，`test/hw/espnow_bench`，RSSI 約 -31 dBm：1M 灌滿 541 kbps（250 B）/ 778 kbps（1470 B），11M 1.9 / 5.3 Mbps，24M 2.9 / 9.2 Mbps，MCS7 3.1 / 14.2 Mbps；DSSS 掉包約 0–0.1 %，OFDM 約 0.5–1.2 %（近距離，原因待查）。完整表格見 functional-tests.md。
 - [x] **R3. 參考中斷與恢復**：2026-12-06（ESP-NOW）：master 停 8 分鐘期間 node 每 60 s 重試、LTC 持續；master 真正開機後下一次重試就接回；timecode 跟著 master 的新時間軸跳號；熱點版未測。
-- [ ] **R4. 溫度補償功能**：跑 30 分鐘出現「Saved temperature model」，重開機出現「Loaded temperature model」。（2026-12-06 第一次未存：溫度項尚未學到，需重跑）
+- [x] **R4. 溫度補償功能**：跑 30 分鐘出現「Saved temperature model」，重開機出現「Loaded temperature model」。✅ 2026-12-06：加熱器讓晶片升約 6–8 °C 後學到溫度項，30 分鐘時存檔，重開後讀回相同係數
 - [x] **R5. ESP-NOW 時間戳**：2026-12-06，硬體接收時間對發送回呼的抖動約 4–8 µs（峰對峰 ≤ 42 µs），灌滿流量也不變差；軟體時間戳較差（偶有約 200 µs）但仍遠低於 15 ms；rx_ctrl.timestamp 不是 esp_timer 時基，需持續換算。詳見 functional-tests.md。
 - [x] **A1. 編解碼跑分**：2026-12-06，C3 160 MHz：SBC 編解碼各約 10%、ADPCM 約 5%、Opus 48 kHz 編碼約 36–42% / 解碼約 24–26%（56 KB）；LC3 編碼比即時慢（130–180%），C3 不採用。主觀音質不測。詳見 functional-tests.md。
 - [x] **A2. 編解碼的時間細節（LTC 壓力測試）**：2026-12-06，SBC bitpool ≥ 20 邊緣誤差約 ±1 µs；Opus 要約 96 kbps 才乾淨；ADPCM 全保留；掉包（含 PLC）會毀掉該幀的時間細節，參考軌要靠冗餘或重送。詳見 functional-tests.md。
@@ -164,6 +164,7 @@
 
 ## 調查紀錄
 
+- **無線電連續發送會讓裸板過熱（2026-12-06，R4）**：無線電連續發送會讓裸板 XIAO C3 在約 90 秒內從 32 °C 升到 80 °C 以上（R4 第一次加熱）；測試用負載一定要有溫度上限。這也表示音訊模式（無線電常開、接收為主）要留意晶片溫度，外殼設計要考慮散熱。
 - **寫 flash 時 LTC 可能短暫缺口（未驗證的推論）**：寫 flash 時 cache 會關閉，不在 IRAM 的中斷會延後；`rmt_done_cb_` 目前不在 IRAM，被延後時下一筆 RMT 交易會晚開始、幀結束時間戳偏晚。拍攝中會發生的是每 30 分鐘一次的溫度模型儲存（設定變更的立即寫入只在架設時）。功能測試第 3 項會對照「Saved temperature model」的時間點檢查；有問題再把階段 3 的「每幀路徑放 IRAM」提前。
 - **ESPHome 啟用的周邊（2026-11-16，靜態檢查產生的程式碼）**：省電版只啟用 logger（USB-Serial-JTAG）、preferences（最多每 5 min 寫一次）、ltc_gen、LED（GPIO）、電池 ADC（每 60 s）；ltc_gen 用 RMT、溫度感測器（常開）、Wi-Fi（視窗外 `esp_wifi_stop`）。沒有 UART / I2C / SPI / BLE。
 - **C3 輕度睡眠不可行**：輕度睡眠時周邊時脈關閉、GPIO 變高阻抗，RMT 停止、LTC 中斷，所以 CPU 必須醒著，只能降頻。

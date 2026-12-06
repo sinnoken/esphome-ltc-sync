@@ -1,0 +1,83 @@
+# R4 test node (docs/functional-tests.md R4): examples/ltc-node-espnow.yaml with resync 2 min,
+# logger.log lines and the gentle radio heater (heat.h). Not a product config.
+esphome:
+  name: ltc-node-espnow-1
+  includes:
+    - heat.h
+  on_boot:
+    priority: -100
+    then:
+      - lambda: 'heat_start(480, 890, 8.0f, 60.0f, []() -> float { return id(node_temp).get_raw_state(); });'
+
+esp32:
+  board: seeed_xiao_esp32c3
+  cpu_frequency: 80MHZ
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+
+external_components:
+  - source:
+      type: local
+      path: ../../../components
+
+ltc_gen:
+  id: ltc
+  role: node
+  pin: GPIO5
+  line_pin: GPIO6
+  source: espnow
+  channel: 1
+  fps: "25"
+  initial_window: 12s
+  window: 3s
+  resync_interval: 2min
+  temperature_compensation: true
+  persist_temperature_model: true
+  output_offset_us: 0
+  sync_state:
+    name: "sync state"
+    on_value:
+      - logger.log:
+          format: "CAL state=%s"
+          args: [x.c_str()]
+          level: INFO
+  ppm:
+    name: "ppm"
+    filters:
+      - throttle: 10s
+    on_value:
+      - logger.log:
+          format: "CAL ppm=%.3f"
+          args: [x]
+          level: INFO
+  sync_error:
+    name: "sync error"
+    filters:
+      - throttle: 10s
+    on_value:
+      - logger.log:
+          format: "CAL sync_us=%.0f"
+          args: [x]
+          level: INFO
+  phase_error:
+    name: "phase error"
+    filters:
+      - throttle: 10s
+    on_value:
+      - logger.log:
+          format: "CAL phase_us=%.1f"
+          args: [x]
+          level: INFO
+  temperature:
+    id: node_temp
+    name: "temperature"
+    filters:
+      - throttle: 10s
+    on_value:
+      - logger.log:
+          format: "CAL temp_c=%.2f"
+          args: [x]
+          level: INFO
