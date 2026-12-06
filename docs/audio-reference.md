@@ -67,7 +67,7 @@ XIAO ESP32C3、160 MHz、Wi-Fi 關閉、2 聲道，CPU 是耗時佔真實時間�
 
 - LC3 在 C3 上捨棄（大概是沒有浮點單元）；候選剩 SBC、Opus、ADPCM（PCM 視頻寬）。
 - Espressif 的 SBC 解碼器只有 mSBC（16 kHz 單聲道）有 PLC；兩聲道音樂用的標準 SBC 沒有，掉包要自己補償，或改用冗餘 / 重送。
-- 波形 SNR 只能比較同一編碼的設定；Opus、LC3 的 SNR 低不代表難聽，音質要靠聆聽。
+- 波形 SNR 只能比較同一編碼的設定；Opus、LC3 的 SNR 低不代表難聽；主觀音質不測，保真度看 A2 的 LTC 時間細節。
 - 以上沒開 Wi-Fi，Wi-Fi 接收開著時的負擔還沒量。
 
 ### 時間細節（2026-12-06，A2）
@@ -298,7 +298,7 @@ node 接相機照常錄影，把影片檔複製到電腦，抽出音軌分析 SN
 
 - [x] C3 上所選編碼解碼的記憶體與 CPU（不含 Wi-Fi）：SBC / ADPCM / Opus 可行，LC3 不行，見 [functional-tests.md A1](functional-tests.md)（只測了這四種）
 - [ ] Wi-Fi 接收開著時的解碼負擔（含 ESPHome、RMT）
-- [ ] 解碼音訊輸出到 Mac 聆聽 / 感知品質評估
+- [x] ~~解碼音訊輸出到 Mac 聆聽 / 感知品質評估~~：不做（2026-12-06 使用者決定：主觀音質不測，參考軌只要能對照）
 - [x] Opus 掉包測試重做（掉包時不送資料）：64 kbps 掉 5% 用 PLC，漏 589 / 多 618 個邊緣，PLC 只聽起來合理、不帶時間，見 [functional-tests.md A2](functional-tests.md)
 - [ ] SBC 自行掉包補償或改用冗餘
 - [x] 對連續掉包的時間分散保護（晚一點的重送、夾帶更早的封包、交錯）與延遲 D 的取捨：A4 實測，偏移 2–3 包、D 約 60–80 ms；長於約 60 ms 的連續掉包仍會漏，靠 PLC 或靜音
