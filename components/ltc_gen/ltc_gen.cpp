@@ -700,6 +700,7 @@ void LtcGen::node_schedule_() {
       } else if (source_ == Source::HOTSPOT && !hs_channel_known_) {
         // hotspot not found: rescan on the next window
         radio_off_();
+        forget_bssid_();
         next_win_ms_ = t + (ever_synced_ ? 60000 : 5000);
         win_state_ = WinState::IDLE;
         break;
@@ -721,6 +722,7 @@ void LtcGen::node_schedule_() {
       } else {
         radio_off_();
         hs_channel_known_ = false;  // the hotspot may have moved channel
+        forget_bssid_();            // ... and a restarted phone hotspot has a new BSSID
         next_win_ms_ = t + 60000;   // retry in a minute
         ESP_LOGW(TAG, "Sync window failed, retrying in 60 s");
       }
@@ -773,6 +775,14 @@ void LtcGen::go_low_power_() {
   // resync on the normal low-power schedule from now on
   next_win_ms_ = sched_.on_low_power(millis() - boot_ms_, resync_ms_, next_win_ms_, ever_synced_);
 #endif
+}
+
+// A phone hotspot that was switched off and on comes back with a new random
+// BSSID (and often another channel). The BSSID learned while online is only
+// trusted until the first failed window; then match by SSID again.
+void LtcGen::forget_bssid_() {
+  keep_bssid_ = false;
+  hs_bssid_known_ = false;
 }
 
 void LtcGen::go_online_(uint32_t until_ms) {

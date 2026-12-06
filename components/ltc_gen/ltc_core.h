@@ -977,8 +977,11 @@ class Engine {
     return stats_;
   }
 
-  double lock_us = 100.0;
-  double unlock_us = 1000.0;
+  // On hardware the frame-done time stamp (taken in the RMT ISR) scatters by
+  // ~120 us RMS (2026-12-06), so 100 us never locked. 0.5 ms is still 30x
+  // inside the 15 ms budget.
+  double lock_us = 500.0;
+  double unlock_us = 2000.0;
   int lock_frames = 60;
 
  private:

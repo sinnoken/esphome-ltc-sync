@@ -172,6 +172,7 @@ class LtcGen : public Component {
   std::string state_text_(const ltc_core::Stats &st, bool synced, int64_t anchor);
   void log_stats_(const ltc_core::Stats &st, bool synced, int64_t anchor);
   void note_window_progress_();
+  void forget_bssid_();
   void save_model_();
 
   // config

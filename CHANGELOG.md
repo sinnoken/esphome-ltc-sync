@@ -8,6 +8,14 @@
   12 samples (never before 1.5 s, so one settings broadcast is always heard),
   the first window after 20 samples over 8.5 s. Shorter first lock and less
   radio time per resync. Host test added.
+- Fix (found in R3, hotspot variant): a hybrid node that went to low power kept
+  filtering beacons by the BSSID learned while online; a phone hotspot that is
+  switched off and on comes back with a new random BSSID, so the node never
+  re-synced until it went online again. The BSSID is now forgotten after the
+  first failed window (match by SSID again).
+- Fix: "locked" (LED, HA) needed 60 frames within 100 us, but on hardware the
+  frame-done time stamp scatters by ~120 us RMS, so it never locked. Now
+  0.5 ms to lock, 2 ms to unlock (still far inside the 15 ms budget).
 - `log_stats:` option: one INFO line with state, timecode, ppm, sync error,
   phase error, temperature and model on the serial log every N (ESPHome
   2026.10 no longer logs sensor values).
