@@ -264,8 +264,10 @@ node 接相機照常錄影，把影片檔複製到電腦，抽出音軌分析 SN
 ## 待確認
 
 - [ ] C3 上 Wi-Fi 常開 + ESPHome + 所選編碼解碼的記憶體與 CPU（實驗 1；也要確認 `esp_audio_codec` 各解碼器是否提供 C3 版本）
-- [ ] ESP-NOW 接收硬體時間戳（`rx_ctrl.timestamp`）的精度與時間基準
-- [ ] master 發射完成時刻能否取得到 µs 等級（兩段式修正的前提）
+- [x] ESP-NOW 接收硬體時間戳（`rx_ctrl.timestamp`）的精度與時間基準：對發送回呼時刻的抖動約 4–8 µs，但不是 esp_timer 時基，見 [functional-tests.md R5](functional-tests.md)
+- [x] master 發射完成時刻能否取得到 µs 等級（兩段式修正的前提）：可以，同一測試中回呼時刻與硬體接收戳相差抖動 ≤ 42 µs，見 [functional-tests.md R5](functional-tests.md)
+  - 實作限制：送出回呼不會指出是哪一筆，所以 master 一次只能有一筆在送（等上一筆的回呼回來才送下一筆，也是 Espressif 的建議），兩段式補送的時刻才對得上封包；盲目重送的副本也要照這個順序送，並定好用哪一份的發射時刻。驗證見 [functional-tests.md R5](functional-tests.md)。
+- [ ] `rx_ctrl.timestamp` 和 esp_timer 的換算要持續更新並偵測偏移跳動（R5 看到階段之間跳約 1.5 ms，原因待查）
 - [ ] 電路：電源嗡聲（封包頻率 50 Hz 及諧波）、LTC 對 R 軌串音、兩級 RC 濾波後的底噪與準位；C3 PDM 能否雙聲道輸出
 - [ ] 選定編碼的「兩軌獨立」做法：SBC dual channel 模式、Opus multistream 是否可用
 - [ ] 音訊模式下 LTC 的相位抖動是否仍在預算內（RMT 與 I2S 中斷共存）

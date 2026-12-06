@@ -7,6 +7,7 @@
   setup notes (the XIAO ESP32C3 needs its U.FL antenna) and results are
   collected in docs/functional-tests.md; docs/verify.md keeps the measuring
   methods.
+- `test/hw/espnow_ts`: ESP-NOW timestamp check (two-step TX callback time vs hardware and software RX stamps under load).
 - `test/hw/espnow_bench`: ESP-NOW broadcast bandwidth test (rates, payload
   sizes, paced streams, chip temperature); `tools/serial_log.py` records
   several boards' serial logs at once.

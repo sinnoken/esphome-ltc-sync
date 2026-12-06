@@ -1,0 +1,17 @@
+# ESP-NOW timestamp check, receiver (board B) (docs/functional-tests.md, test R5).
+# Not a product config.
+esphome:
+  name: ts-rx
+esp32:
+  board: seeed_xiao_esp32c3
+  framework:
+    type: esp-idf
+logger:
+  level: INFO
+external_components:
+  - source:
+      type: local
+      path: components
+espnow_ts:
+  role: rx
+  channel: 1
