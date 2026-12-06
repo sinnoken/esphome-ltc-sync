@@ -79,8 +79,8 @@
 - [ ] **8. 麥克風直通雜訊**：麥克風接好不出聲，比較 node 關機 / 自己跑 / 對時中三段的右聲道底噪。
 - [x] **R1. ESP-NOW 對時**：2026-12-06，XIAO C3 當 master、另一塊當 node；接上天線後每個 3 秒對時窗收到 30／30 筆 beacon，鎖定並完成 1、5 分鐘校正。（沒接天線時收到 0 筆。）
 - [x] **R2. ESP-NOW 頻寬基準**：2026-12-06，`test/hw/espnow_bench`，RSSI 約 -31 dBm：1M 灌滿 541 kbps（250 B）/ 778 kbps（1470 B），11M 1.9 / 5.3 Mbps，24M 2.9 / 9.2 Mbps，MCS7 3.1 / 14.2 Mbps；DSSS 掉包約 0–0.1 %，OFDM 約 0.5–1.2 %（近距離，原因待查）。完整表格見 functional-tests.md。
-- [ ] **R3. 參考中斷與恢復**：關掉熱點 / master 再打開，node 不重開就自己接回來。
-- [ ] **R4. 溫度補償功能**：跑 30 分鐘出現「Saved temperature model」，重開機出現「Loaded temperature model」。
+- [x] **R3. 參考中斷與恢復**：2026-12-06（ESP-NOW）：master 停 8 分鐘期間 node 每 60 s 重試、LTC 持續；master 真正開機後下一次重試就接回；timecode 跟著 master 的新時間軸跳號；熱點版未測。
+- [ ] **R4. 溫度補償功能**：跑 30 分鐘出現「Saved temperature model」，重開機出現「Loaded temperature model」。（2026-12-06 第一次未存：溫度項尚未學到，需重跑）
 - [x] **R5. ESP-NOW 時間戳**：2026-12-06，硬體接收時間對發送回呼的抖動約 4–8 µs（峰對峰 ≤ 42 µs），灌滿流量也不變差；軟體時間戳較差（偶有約 200 µs）但仍遠低於 15 ms；rx_ctrl.timestamp 不是 esp_timer 時基，需持續換算。詳見 functional-tests.md。
 - [x] **A1. 編解碼跑分**：2026-12-06，C3 160 MHz：SBC 編解碼各約 10%、ADPCM 約 5%、Opus 48 kHz 編碼約 36–42% / 解碼約 24–26%（56 KB）；LC3 編碼比即時慢（130–180%），C3 不採用。主觀音質不測。詳見 functional-tests.md。
 - [x] **A2. 編解碼的時間細節（LTC 壓力測試）**：2026-12-06，SBC bitpool ≥ 20 邊緣誤差約 ±1 µs；Opus 要約 96 kbps 才乾淨；ADPCM 全保留；掉包（含 PLC）會毀掉該幀的時間細節，參考軌要靠冗餘或重送。詳見 functional-tests.md。
@@ -172,10 +172,12 @@
 - **晶片溫度跟著無線電走（2026-12-06，參考值）**：混合版上線（Wi-Fi 常開、反覆重連）60–76 °C 且跳動大；ESP-NOW node（無線電大多關）降到約 35 °C；頻寬測試接收端持續收時 41→55 °C、發送端 59–70 °C。溫度補償只在無線電關閉時取樣（現有設計），上線模式的讀值不進模型是否足夠，留到階段 2 驗。
 - **OFDM 速率近距離掉包（2026-12-06，未下結論）**：ESP-NOW 廣播在 -31 dBm 時，1M / 11M 掉包約 0–0.1 %，24M / MCS7 約 0.5–1.2 %（連 100 筆/秒都會）。可能是接收飽和，需在不同距離重跑 R2。
 - **Wi-Fi 重連時主迴圈卡頓**：沒接天線、熱點反覆斷線時出現「ltc_gen took a long time for an operation（79–258 ms）」。LTC 由 RMT 送出不受影響；接天線後是否仍出現待觀察，必要時讓 ltc_gen 在 Wi-Fi 斷線時不去切換省電設定。
+- **溫度模型沒學到時 30 分鐘存檔靜默略過（2026-12-06，R4）**：`save_model_()` 只在 TempRateModel 學到溫度項（至少 3 個對時點、溫度散布至少 2 °C）後才存，否則不印任何 log，測試時分不出是沒觸發還是被略過。建議（未實作）：略過時印一行 log，說明原因。
 
 ## 已知限制
 
 - 所有 node 必須用同一個 2.4 GHz 熱點；熱點重開會讓 timecode 跳號。
+- master 重開機也會讓 timecode 跳號（master 從 start_timecode 重新開始）。
 - iPhone 熱點在沒有裝置連線時可能隱藏，Android 要關掉自動關閉熱點。
 - 純省電版的熱點名稱是編譯時決定的；混合版可以在上線時學到熱點名稱。
 - 一般 USB 充電器（沒有資料連線）要接分壓到 GPIO10 才偵測得到。
