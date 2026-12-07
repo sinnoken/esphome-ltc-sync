@@ -54,6 +54,7 @@ CONF_HOTSPOT_SSID = "hotspot_ssid"
 CONF_ONLINE_TIMEOUT = "online_timeout"
 CONF_ONLINE_AFTER_CHANGE = "online_after_change"
 CONF_USB_KEEPS_ONLINE = "usb_keeps_online"
+CONF_ALWAYS_ONLINE = "always_online"
 CONF_SYNC_GROUP = "sync_group"
 CONF_SETTINGS_SYNC = "settings_sync"
 CONF_LOCKED = "locked"
@@ -127,6 +128,8 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_ONLINE_AFTER_CHANGE, default="2min"): cv.positive_time_period_milliseconds,
             # stay online while plugged into a computer (USB data connection)
             cv.Optional(CONF_USB_KEEPS_ONLINE, default=True): cv.boolean,
+            # hybrid: never go to low power (first-boot default; HA switch saves per node)
+            cv.Optional(CONF_ALWAYS_ONLINE, default=False): cv.boolean,
             # nodes with the same sync_group share fps / jam / intervals over ESP-NOW
             cv.Optional(CONF_SETTINGS_SYNC, default=True): cv.boolean,
             cv.Optional(CONF_SYNC_GROUP, default="ltc"): cv.string_strict,
@@ -257,6 +260,7 @@ async def to_code(config):
     cg.add(var.set_online_timeout(config[CONF_ONLINE_TIMEOUT].total_milliseconds))
     cg.add(var.set_after_change(config[CONF_ONLINE_AFTER_CHANGE].total_milliseconds))
     cg.add(var.set_usb_keeps_online(config[CONF_USB_KEEPS_ONLINE]))
+    cg.add(var.set_always_online_default(config[CONF_ALWAYS_ONLINE]))
     cg.add(var.set_settings_sync(config[CONF_SETTINGS_SYNC]))
     cg.add(var.set_sync_group(config[CONF_SYNC_GROUP]))
     if CONF_HOTSPOT_SSID in config:

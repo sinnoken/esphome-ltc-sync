@@ -202,6 +202,17 @@ binary_sensor:
   #   on_release:
   #     - lambda: id(ltc).set_charging(false);
 
+switch:
+  - platform: template
+    name: "Always Online"          # per node, NOT synced: keeps a phone hotspot awake; ~2x power
+    icon: mdi:wifi-lock
+    entity_category: config
+    lambda: return id(ltc).get_always_online();
+    turn_on_action:
+      - lambda: id(ltc).set_always_online(true);
+    turn_off_action:
+      - lambda: id(ltc).set_always_online(false);
+
 button:
   - platform: template
     name: "Enter Low Power"

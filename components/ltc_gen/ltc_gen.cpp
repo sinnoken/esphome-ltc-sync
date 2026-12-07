@@ -69,9 +69,12 @@ void LtcGen::setup() {
         hotspot_ssid_ = sp.ssid;
       }
     }
+    always_pref_ = global_preferences->make_preference<uint8_t>(fnv1_hash("ltc_gen_always_online"));
+    uint8_t ao;
+    if (always_pref_.load(&ao) && ao <= 1) always_online_ = ao == 1;
     // without a known hotspot name we must go online once to learn it,
     // even with online_timeout 0 (otherwise the node could never sync)
-    online_ = ltc_core::hybrid_starts_online(online_timeout_ms_, !hotspot_ssid_.empty());
+    online_ = always_online_ || ltc_core::hybrid_starts_online(online_timeout_ms_, !hotspot_ssid_.empty());
     online_until_ms_ = boot_ms_ + online_timeout_ms_;
     if (!online_) {
       // straight to low power; ESPHome's wifi may already have started
@@ -192,6 +195,7 @@ void LtcGen::dump_config() {
   if (hybrid_)
     ESP_LOGCONFIG(TAG, "  Hybrid: online %" PRIu32 " s after boot, %" PRIu32 " s after a change; USB host keeps online: %s",
                   online_timeout_ms_ / 1000, after_change_ms_ / 1000, YESNO(usb_keeps_online_));
+    ESP_LOGCONFIG(TAG, "  Always online: %s", YESNO(always_online_));
 }
 
 // ---------------------------------------------------------------------------
@@ -745,7 +749,7 @@ bool LtcGen::usb_host_connected_() {
 
 void LtcGen::power_manager_() {
   uint32_t now = millis();
-  bool hold = charging_ || ota_active_ || usb_host_connected_();
+  bool hold = charging_ || ota_active_ || always_online_ || usb_host_connected_();
   if (online_) {
     if (hold) {
       if ((int32_t) (online_until_ms_ - (now + 60000)) < 0) online_until_ms_ = now + 60000;
@@ -798,7 +802,19 @@ void LtcGen::go_online_(uint32_t until_ms) {
 }
 
 void LtcGen::enter_low_power() {
-  if (hybrid_ && online_) online_until_ms_ = millis();
+  if (!hybrid_) return;
+  if (always_online_) set_always_online(false);  // the button means "now", so it also ends always-online
+  if (online_) online_until_ms_ = millis();
+}
+
+void LtcGen::set_always_online(bool v) {
+  if (!hybrid_) return;
+  if (v == always_online_) return;
+  always_online_ = v;
+  uint8_t b = v ? 1 : 0;
+  if (always_pref_.save(&b)) global_preferences->sync();
+  ESP_LOGI(TAG, "Always online: %s", v ? "on (stays connected to the hotspot)" : "off");
+  if (!v && online_) online_until_ms_ = millis() + after_change_ms_;  // low power after the usual grace time
 }
 
 void LtcGen::go_online() {
@@ -1138,6 +1154,8 @@ std::string LtcGen::state_text_(const ltc_core::Stats &st, bool synced, int64_t 
     s = source_ == Source::ESPNOW ? "waiting for master" : (source_ == Source::WIFI ? "waiting for wifi" : "waiting for hotspot");
   else if (source_ == Source::WIFI)
     s = synced ? "online (beacon sync)" : "wifi lost, free-run";
+  else if (hybrid_ && online_ && always_online_)
+    s = synced ? "online (always)" : "online, waiting for sync";
   else if (hybrid_ && online_)
     s = synced ? "online, low power in " + to_string((int) ((int32_t) (online_until_ms_ - millis()) / 60000 + 1)) + " min"
                : "online, waiting for sync";

@@ -133,6 +133,11 @@ class LtcGen : public Component {
   void set_online_timeout(uint32_t ms) { online_timeout_ms_ = ms; }
   void set_after_change(uint32_t ms) { after_change_ms_ = ms; }
   void set_usb_keeps_online(bool v) { usb_keeps_online_ = v; }
+  // Hybrid: stay online all the time (keeps an iPhone hotspot from hiding, as
+  // the phone sees a connected device). Per node, saved in flash, not synced.
+  void set_always_online_default(bool v) { always_online_ = v; }
+  void set_always_online(bool v);
+  bool get_always_online() const { return always_online_; }
   // Output level (per node, saved in flash): "mic" or "line" (needs line_pin).
   // Switching rebuilds the RMT channel: a short LTC gap, do it while setting up.
   bool set_output_level(const std::string &level);
@@ -286,6 +291,8 @@ class LtcGen : public Component {
   uint32_t online_timeout_ms_{1800000};
   uint32_t after_change_ms_{120000};
   bool usb_keeps_online_{true};
+  bool always_online_{false};
+  ESPPreferenceObject always_pref_;
   std::string learned_ssid_;
   bool ssid_configured_{false};  // hotspot_ssid set in YAML (wins over the learned one)
   struct SsidPref {
