@@ -34,6 +34,8 @@ enum class Source : uint8_t { HOTSPOT = 0, ESPNOW = 1, WIFI = 2, AUTO = 3 };
 //                 while USB / charging / OTA hold it online)
 //   ALWAYS_ONLINE never low power (keeps a phone hotspot awake; ~2x power)
 enum class PowerMode : uint8_t { HYBRID = 0, LOW_POWER = 1, ALWAYS_ONLINE = 2 };
+// Locked LED: always on while locked (~4 mA), or a short blink every 2 s.
+enum class LedMode : uint8_t { STEADY = 0, BLINK = 1 };
 // BOARD: wiring (GPIO numbers); a build / settings-file value like BUILD.
 enum class Scope : uint8_t { BUILD, SYNCED, NODE, BOARD };
 
@@ -65,6 +67,16 @@ struct Config {
   // settings sync
   bool settings_sync = true;
   std::string sync_group = "ltc";
+  // hybrid: online after boot, but low power after this long if no client
+  // (Home Assistant API) connected; 0 = stay online for online_timeout
+  uint32_t online_idle_ms = 300000;
+  // timecode = time of day: an online receiver with a valid clock (SNTP / HA)
+  // sets the group's origin to it (synced; re-anchored when off by > 2 frames)
+  bool time_of_day = false;
+  // board features
+  LedMode led_mode = LedMode::BLINK;
+  float low_battery_warning_v = 3.5f;  // 0 = off
+  float low_battery_cutoff_v = 3.3f;   // below this: stop LTC, deep sleep; 0 = off
   // diagnostics
   uint32_t log_stats_ms = 0;
 };
@@ -164,6 +176,12 @@ inline const char *validate(const Config &c) {
   if (c.hotspot_ssid.size() > 32) return "hotspot_ssid is longer than 32 bytes";
   if (c.output_level > 1) return "output_level must be mic or line";
   if ((uint8_t) c.power_mode > 2) return "power_mode must be hybrid, low_power or always_online";
+  if ((uint8_t) c.led_mode > 1) return "led_mode must be steady or blink";
+  auto volt_ok = [](float v) { return v == 0.0f || (v >= 2.5f && v <= 4.5f); };
+  if (!volt_ok(c.low_battery_warning_v) || !volt_ok(c.low_battery_cutoff_v))
+    return "low battery voltages must be 0 (off) or 2.5..4.5 V";
+  if (c.low_battery_cutoff_v > 0 && c.low_battery_warning_v > 0 && c.low_battery_warning_v < c.low_battery_cutoff_v)
+    return "low_battery_warning must be at least low_battery_cutoff";
   if (c.output_level == 1 && !c.has_line_pin) return "output_level: line needs line_pin";
   if ((uint8_t) c.rate > 3) return "fps must be 24, 25, 29.97df or 30";
   if (c.start_frames < 0 || (uint64_t) c.start_frames >= ltc_core::frames_per_day(c.rate))

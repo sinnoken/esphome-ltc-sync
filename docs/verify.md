@@ -19,6 +19,7 @@
 - **絕對不要接相機的 mic 輸入或任何有 plug-in power 的輸入**：2–5 V 的偏壓會灌進 GPIO。
 - 兩顆板子從同一台電腦或同一個 USB hub 供電，地線才是共用的。⚠️ 混合版插著電腦 USB 會一直保持上線（`usb_keeps_online`），要測省電模式時見 [functional-tests.md](functional-tests.md) 第 3–5 項的供電說明。
 - 沒接電池分壓（220 kΩ / 220 kΩ）時，Battery Voltage 的讀值是浮接的，沒有意義。
+- 鎖定 LED 預設是閃燈（每 2 秒閃一下），不是恆亮；要恆亮設 `led_mode: steady`。
 - 只測一顆時接 Tip 就好。音訊參考軌模式的功能測試，用 PDM / SDM 腳取代 GPIO5。
 
 ## 兩顆比對步驟
@@ -80,5 +81,14 @@
 | `base, own clock` | 基地台（`role: base`），自己當時鐘（從沒看過熱點，或沒有熱點名稱） |
 | `base, hotspot timeline` | 基地台，時鐘已校到熱點的時間軸，用熱點時間廣播 |
 | `base, hotspot lost, free-run` | 基地台，熱點消失，沿著熱點時間軸自己跑（不跳號） |
+
+HA 實體「Low Battery」（`low_battery:`，二元感測器）：電池低於 `low_battery_warning`（預設 3.5 V）時為 on，需要 `battery_pin`。相關 log（尚未實機測試）：
+
+| log | 意思 |
+|---|---|
+| `Low battery: X V` | 低於警告電壓，Low Battery 變 on（回到警告電壓加 0.1 V 以上才清除） |
+| `Battery X V below Y V: LTC off, deep sleep (charge, then power cycle)` | 連續 3 次（間隔 5 秒）低於停機電壓，LTC 與 LED 關閉，進 deep sleep；要 reset 或重新接電才會醒 |
+| `No client connected for 300 s` | 混合版開機上線後 `online_idle_timeout` 內沒有 HA 連進來，進省電 |
+| `Timecode anchored to time of day (was off by N ms)` | `time_of_day`：起點與當天時刻差超過 2 幀，已重新對 |
 
 `source: auto` 與基地台備援已實作、尚未實機測試，上面這幾個字串還沒在實機上確認。基地台的 `log_stats` 行是「stats: <上面的狀態>, tc …」。

@@ -50,6 +50,10 @@ class Host {
   // Master: the system clock holds the time of day (SNTP / home assistant);
   // the timecode is then anchored to it.
   virtual bool time_valid() const { return false; }
+  // a client (Home Assistant API) is connected: keeps a hybrid node online
+  virtual bool client_connected() const { return false; }
+  // last chance before deep sleep (low battery): save state, close connections
+  virtual void before_deep_sleep() {}
 };
 
 // Everything the real-time task receives goes through one queue so it can
@@ -71,6 +75,7 @@ struct Snapshot {
   float temperature;  // NAN if unknown
   float battery_v;    // NAN if no battery_pin / not read yet
   uint32_t battery_readings;  // counts up with every new battery value
+  bool low_battery;           // below low_battery_warning
   std::string state;  // Sync State text
 };
 
@@ -164,6 +169,9 @@ class LtcDevice {
   void battery_init_();
   void read_battery_();
   void update_led_();
+  void battery_check_(float v);
+  void low_battery_shutdown_();
+  void tod_check_();  // timecode = time of day on the hotspot timeline (synced origin)
 
   // config
   ltc_params::Config cfg_;
@@ -218,6 +226,10 @@ class LtcDevice {
   uint32_t last_battery_ms_{0};
   uint32_t last_led_ms_{0};
   int led_state_{-1};
+  bool low_battery_{false};
+  uint8_t low_count_{0};      // consecutive readings below the cutoff
+  uint32_t last_tod_ms_{0};
+  bool client_seen_{false};   // a client connected during this online period
 
   // shared between task / callbacks / loop (guarded by lock_)
   portMUX_TYPE lock_ = portMUX_INITIALIZER_UNLOCKED;

@@ -5,6 +5,7 @@
 #   ltc-node-idf-<chip>-<tag>.bin               native ESP-IDF, merged image, flash at offset 0x0
 #   ltc-node-idf-<chip>-<tag>.app.bin           native ESP-IDF, app partition only
 #   manifest-esphome.json, manifest-idf.json    ESP Web Tools manifests
+# Official (non-pre) releases also publish the web flasher to GitHub Pages (job `pages`).
 # Function, role, power mode and pins are settings, so a firmware file depends only on the chip.
 # To add a chip (S3, classic ESP32) once hardware exists: add ONE line to each of the two
 # matrices below (build-esphome and build-idf).
@@ -124,3 +125,29 @@ jobs:
             dist/manifest-idf.json
           body_path: notes.md
           prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease }}
+  pages:   # official releases only: update the web flasher on GitHub Pages
+    needs: release
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.prerelease) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: { path: dist }
+      - name: ESP Web Tools manifests
+        run: python3 tools/release_notes.py > /dev/null
+      - run: python3 tools/build_flasher.py dist site
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: site }
+      - id: deployment
+        uses: actions/deploy-pages@v5

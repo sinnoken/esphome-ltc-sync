@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LTC node 網頁燒錄</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+  body { font-family: system-ui, -apple-system, "Noto Sans TC", sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.6; color: #222; }
+  h1 { font-size: 1.5rem; }
+  section { border: 1px solid #ccc; border-radius: 8px; padding: 1rem 1.25rem; margin: 1rem 0; }
+  h2 { font-size: 1.1rem; margin-top: 0; }
+  .warn { background: #fff4e0; border-color: #e0a030; }
+  small, .muted { color: #666; }
+</style>
+</head>
+<body>
+<h1>LTC node 網頁燒錄</h1>
+<p>版本 <strong>{{VERSION}}</strong>。用 USB 接上電腦，以 Chrome 或 Edge 開啟本頁（需要 Web Serial，Safari 與 Firefox 不支援），按下方按鈕選擇序列埠即可燒錄。目前支援晶片：{{CHIPS}}。</p>
+
+<section>
+  <h2>ESPHome 版</h2>
+  <p>接 Home Assistant、可 OTA 更新的版本。</p>
+  <esp-web-install-button manifest="manifest-esphome.json"></esp-web-install-button>
+</section>
+
+<section>
+  <h2>原生 ESP-IDF 版</h2>
+  <p>不用 ESPHome 的獨立韌體（尚未實機驗證）。</p>
+  <esp-web-install-button manifest="manifest-idf.json"></esp-web-install-button>
+</section>
+
+<section class="warn">
+  <h2>注意：完整安裝會清除已存的設定</h2>
+  <p>網頁燒錄寫入的是整包映像（從 offset 0 開始），會覆蓋存放設定的區域，已存的設定（同步設定、電源模式、角色與時間來源、溫度模型）可能被清除，燒完要重新設定。</p>
+  <p>只是更新版本時請不要用本頁：ESPHome 版用 OTA（<code>.ota.bin</code>），原生版寫 <code>.app.bin</code> 到 0x10000（設定會保留）。ESPHome 版與原生版的設定存放方式不同，兩者互換必須完整安裝並重新設定。</p>
+</section>
+
+<p class="muted">
+  <a href="{{REPO}}/releases/tag/{{VERSION}}">Release 與全部檔案（含 OTA、app-only）</a> ·
+  <a href="{{REPO}}#發版與燒錄檔依晶片分檔">燒錄說明</a> ·
+  <a href="{{REPO}}">GitHub</a>
+</p>
+</body>
+</html>

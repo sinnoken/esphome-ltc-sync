@@ -11,6 +11,9 @@
 #ifdef USE_WIFI
 #include "esphome/components/wifi/wifi_component.h"
 #endif
+#ifdef USE_API
+#include "esphome/components/api/api_server.h"
+#endif
 
 namespace esphome {
 namespace ltc_gen {
@@ -55,6 +58,15 @@ void EspHomeHost::wifi_enable() {}
 void EspHomeHost::wifi_disable() {}
 bool EspHomeHost::wifi_connected() const { return false; }
 #endif
+bool EspHomeHost::client_connected() const {
+#ifdef USE_API
+  return api::global_api_server != nullptr && api::global_api_server->is_connected();
+#else
+  return false;
+#endif
+}
+void EspHomeHost::before_deep_sleep() { App.run_safe_shutdown_hooks(); }
+
 bool EspHomeHost::time_valid() const {
 #ifdef LTC_GEN_USE_TIME
   return time != nullptr && time->now().is_valid();
@@ -123,6 +135,7 @@ void LtcGen::publish_() {
 #endif
 #ifdef USE_BINARY_SENSOR
   if (locked_sensor_ != nullptr) locked_sensor_->publish_state(s.locked);
+  if (low_battery_sensor_ != nullptr && s.battery_readings > 0) low_battery_sensor_->publish_state(s.low_battery);
 #endif
   (void) st;
 }

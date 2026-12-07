@@ -35,7 +35,7 @@
 - 電池：JST-PH 2.0 → 滑動開關 → XIAO VBAT。**開關要在 ON 才能充電。**
 - 電池電壓：VBAT ÷ 2（220k / 220k）→ GPIO3（ADC），由元件讀取（YAML `battery_pin: GPIO3`、`battery_voltage:`），HA 上顯示「Battery Voltage」。不要再另外加 `adc` sensor。
 - USB 供電偵測：5V ÷ 2（100k / 100k）→ GPIO10，混合版用來「插 USB 就保持上線」（`ltc-node.yaml` 有這段註解掉的範例，解除註解即可）。
-- 鎖定 LED：GPIO20 → 330 Ω → 紅色 LED，由元件直接驅動（YAML `led_pin: GPIO20`）。
+- 鎖定 LED：GPIO20 → 330 Ω → 紅色 LED，由元件直接驅動（YAML `led_pin: GPIO20`）。預設閃燈（`led_mode: blink`，鎖定時每 2 秒閃 60 ms，平均約 0.1 mA）；`led_mode: steady` 改成恆亮（約 4 mA）。電流是計算值，尚未實測。
 
 | XIAO | GPIO | 用途 |
 |---|---|---|

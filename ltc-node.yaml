@@ -36,6 +36,7 @@ substitutions:
   # Timecode
   fps: "25"                     # 24, 25, 29.97df, 30 (also selectable in HA)
   start_timecode: "00:00:00:00"
+  time_of_day: "false"          # true: timecode = time of day (SNTP), synced to the whole group
   output_offset_us: "0"
   output_level: mic             # mic (cameras) or line (recorders); saved per node
   # Hardware (Seeed XIAO ESP32C3 on the carrier PCB, hardware/README.md)
@@ -113,6 +114,7 @@ ltc_gen:
   role: ${role}
   source: ${source}             # hotspot: name learned while online
   time_id: sntp_time            # base: timecode = time of day once SNTP has it
+  time_of_day: ${time_of_day}   # receivers too (online ones set the group's origin)
   pin: ${ltc_pin}
   line_pin: ${line_pin}
   led_pin: ${led_pin}             # on = locked
@@ -141,6 +143,8 @@ ltc_gen:
     name: "Chip Temperature"
   battery_voltage:
     name: "Battery Voltage"
+  low_battery:
+    name: "Low Battery"           # below 3.5 V; below 3.3 V the node stops LTC and sleeps (low_battery_cutoff)
 
 select:
   - platform: template

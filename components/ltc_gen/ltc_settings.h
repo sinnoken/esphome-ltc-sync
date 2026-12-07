@@ -219,6 +219,30 @@ inline const ParamDef PARAMS[] = {
      LTC_P_GET(format_duration_ms(s.cfg.log_stats_ms)),
      LTC_P_SET(uint32_t x; if (!parse_duration_ms(v, &x)) return "log_stats: a duration like 30s, or 0";
                s.cfg.log_stats_ms = x; return nullptr;)},
+    {"online_idle_timeout", Scope::BUILD, Kind::DURATION, nullptr, 0, 86400000, false,
+     "hybrid: low power this long after boot if no client connected; 0 = off",
+     LTC_P_GET(format_duration_ms(s.cfg.online_idle_ms)),
+     LTC_P_SET(uint32_t x; if (!parse_duration_ms(v, &x)) return "online_idle_timeout: a duration like 5min, or 0";
+               s.cfg.online_idle_ms = x; return nullptr;)},
+    {"time_of_day", Scope::BUILD, Kind::BOOL, nullptr, 0, 0, false,
+     "timecode = time of day (an online node with a valid clock sets the group's origin)",
+     LTC_P_GET(s.cfg.time_of_day ? "true" : "false"),
+     LTC_P_SET(bool b; if (!parse_bool(v, &b)) return "true or false"; s.cfg.time_of_day = b; return nullptr;)},
+    {"led_mode", Scope::BUILD, Kind::CHOICE, "blink|steady", 0, 0, false, "locked LED: short blink every 2 s, or always on",
+     LTC_P_GET(s.cfg.led_mode == LedMode::STEADY ? "steady" : "blink"),
+     LTC_P_SET(if (v == "steady") s.cfg.led_mode = LedMode::STEADY; else if (v == "blink") s.cfg.led_mode = LedMode::BLINK;
+               else return "led_mode must be blink or steady"; return nullptr;)},
+    {"low_battery_warning", Scope::BUILD, Kind::FLOAT, nullptr, 0, 5, false, "warn below this battery voltage; 0 = off",
+     LTC_P_GET([&] { char b[16]; snprintf(b, sizeof b, "%.2g", s.cfg.low_battery_warning_v); return std::string(b); }()),
+     LTC_P_SET(char *end = nullptr; float f = strtof(v.c_str(), &end);
+               if (end == v.c_str() || (*end != 0 && strcmp(end, "V") != 0)) return "low_battery_warning: volts like 3.5";
+               s.cfg.low_battery_warning_v = f; return nullptr;)},
+    {"low_battery_cutoff", Scope::BUILD, Kind::FLOAT, nullptr, 0, 5, false,
+     "below this battery voltage stop LTC and deep sleep (protects the cell); 0 = off",
+     LTC_P_GET([&] { char b[16]; snprintf(b, sizeof b, "%.2g", s.cfg.low_battery_cutoff_v); return std::string(b); }()),
+     LTC_P_SET(char *end = nullptr; float f = strtof(v.c_str(), &end);
+               if (end == v.c_str() || (*end != 0 && strcmp(end, "V") != 0)) return "low_battery_cutoff: volts like 3.3";
+               s.cfg.low_battery_cutoff_v = f; return nullptr;)},
     {"pin", Scope::BOARD, Kind::INT, nullptr, 0, 48, false, "GPIO of the LTC output (mic-level tap)",
      LTC_P_GET(num(s.board.pin)),
      LTC_P_SET(int64_t x; if (!parse_int(v, 0, 48, &x)) return "pin: GPIO 0..48"; s.board.pin = (int) x; return nullptr;)},

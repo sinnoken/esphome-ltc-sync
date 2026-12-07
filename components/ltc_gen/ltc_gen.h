@@ -67,6 +67,8 @@ class EspHomeHost : public ltc_device::Host {
   void wifi_disable() override;
   bool wifi_connected() const override;
   bool time_valid() const override;
+  bool client_connected() const override;
+  void before_deep_sleep() override;
 #ifdef LTC_GEN_USE_TIME
   time::RealTimeClock *time{nullptr};
 #endif
@@ -109,6 +111,13 @@ class LtcGen : public Component {
   void set_online_timeout(uint32_t ms) { cfg_.online_timeout_ms = ms; }
   void set_after_change(uint32_t ms) { cfg_.after_change_ms = ms; }
   void set_usb_keeps_online(bool v) { cfg_.usb_keeps_online = v; }
+  void set_low_battery(float warn, float cut) {
+    cfg_.low_battery_warning_v = warn;
+    cfg_.low_battery_cutoff_v = cut;
+  }
+  void set_led_mode(uint8_t m) { cfg_.led_mode = (ltc_params::LedMode) m; }
+  void set_online_idle(uint32_t ms) { cfg_.online_idle_ms = ms; }
+  void set_time_of_day(bool v) { cfg_.time_of_day = v; }
   void set_power_mode_default(uint8_t m) { cfg_.power_mode = (ltc_params::PowerMode) m; }
 #ifdef LTC_GEN_USE_TIME
   void set_time(time::RealTimeClock *t) { host_.time = t; }
@@ -126,6 +135,7 @@ class LtcGen : public Component {
 #endif
 #ifdef USE_BINARY_SENSOR
   void set_locked_sensor(binary_sensor::BinarySensor *s) { locked_sensor_ = s; }
+  void set_low_battery_sensor(binary_sensor::BinarySensor *s) { low_battery_sensor_ = s; }
 #endif
 
   // --- runtime API (lambdas) ---
@@ -198,6 +208,7 @@ class LtcGen : public Component {
 #endif
 #ifdef USE_BINARY_SENSOR
   binary_sensor::BinarySensor *locked_sensor_{nullptr};
+  binary_sensor::BinarySensor *low_battery_sensor_{nullptr};
 #endif
 };
 

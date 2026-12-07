@@ -64,6 +64,12 @@ POWER_MODES = {"hybrid": 0, "low_power": 1, "always_online": 2}
 CONF_SYNC_GROUP = "sync_group"
 CONF_SETTINGS_SYNC = "settings_sync"
 CONF_LOCKED = "locked"
+CONF_LOW_BATTERY = "low_battery"
+CONF_LOW_BATTERY_WARNING = "low_battery_warning"
+CONF_LOW_BATTERY_CUTOFF = "low_battery_cutoff"
+CONF_LED_MODE = "led_mode"
+CONF_ONLINE_IDLE_TIMEOUT = "online_idle_timeout"
+CONF_TIME_OF_DAY = "time_of_day"
 
 # receiver / base; node / master are the older names
 ROLES = {"receiver": Role.NODE, "base": Role.MASTER, "node": Role.NODE, "master": Role.MASTER}
@@ -106,6 +112,13 @@ def _tc_to_frames(tc, rate):
 
 
 def _validate_config(config):
+    if CONF_TIME_OF_DAY in config and config[CONF_TIME_OF_DAY] and CONF_TIME_ID not in config:
+        raise cv.Invalid("time_of_day needs time_id (a time source such as sntp or homeassistant)")
+    w, c = float(config[CONF_LOW_BATTERY_WARNING]), float(config[CONF_LOW_BATTERY_CUTOFF])
+    if w > 0 and c > 0 and w < c:
+        raise cv.Invalid("low_battery_warning must be at least low_battery_cutoff")
+    if CONF_LOW_BATTERY in config and CONF_BATTERY_PIN not in config:
+        raise cv.Invalid("low_battery needs battery_pin")
     if CONF_POWER_MODE in config and CONF_ALWAYS_ONLINE in config:
         raise cv.Invalid("use power_mode only (always_online is the older form of power_mode: always_online)")
     if CONF_BATTERY_VOLTAGE in config and CONF_BATTERY_PIN not in config:
@@ -191,6 +204,23 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_LOCKED): binary_sensor.binary_sensor_schema(
                 icon="mdi:lock-clock", entity_category=ENTITY_CATEGORY_DIAGNOSTIC
             ),
+            # on while the battery is below low_battery_warning
+            cv.Optional(CONF_LOW_BATTERY): binary_sensor.binary_sensor_schema(
+                device_class="battery", entity_category=ENTITY_CATEGORY_DIAGNOSTIC
+            ),
+            # battery: warn below, and below the cutoff stop LTC and deep sleep (0 = off)
+            cv.Optional(CONF_LOW_BATTERY_WARNING, default=3.5): cv.Any(
+                cv.one_of(0, 0.0), cv.float_range(min=2.5, max=4.5)
+            ),
+            cv.Optional(CONF_LOW_BATTERY_CUTOFF, default=3.3): cv.Any(
+                cv.one_of(0, 0.0), cv.float_range(min=2.5, max=4.5)
+            ),
+            # locked LED: blink (a short flash every 2 s, ~0.1 mA) or steady (~4 mA)
+            cv.Optional(CONF_LED_MODE, default="blink"): cv.one_of("blink", "steady", lower=True),
+            # hybrid: low power this long after power-on if no Home Assistant client connected; 0s = off
+            cv.Optional(CONF_ONLINE_IDLE_TIMEOUT, default="5min"): cv.positive_time_period_milliseconds,
+            # timecode = time of day: an online node with time_id sets the group's origin
+            cv.Optional(CONF_TIME_OF_DAY, default=False): cv.boolean,
             cv.Optional(CONF_PPM): sensor.sensor_schema(
                 unit_of_measurement="ppm",
                 accuracy_decimals=3,
@@ -345,6 +375,13 @@ async def to_code(config):
     if CONF_LOCKED in config:
         s = await binary_sensor.new_binary_sensor(config[CONF_LOCKED])
         cg.add(var.set_locked_sensor(s))
+    if CONF_LOW_BATTERY in config:
+        s = await binary_sensor.new_binary_sensor(config[CONF_LOW_BATTERY])
+        cg.add(var.set_low_battery_sensor(s))
+    cg.add(var.set_low_battery(float(config[CONF_LOW_BATTERY_WARNING]), float(config[CONF_LOW_BATTERY_CUTOFF])))
+    cg.add(var.set_led_mode(1 if config[CONF_LED_MODE] == "blink" else 0))
+    cg.add(var.set_online_idle(config[CONF_ONLINE_IDLE_TIMEOUT].total_milliseconds))
+    cg.add(var.set_time_of_day(config[CONF_TIME_OF_DAY]))
     for key, setter in (
         (CONF_PPM, "set_ppm_sensor"),
         (CONF_SYNC_ERROR, "set_sync_error_sensor"),

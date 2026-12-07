@@ -7,6 +7,7 @@
 #include <time.h>
 
 #include <driver/gpio.h>
+#include <esp_sleep.h>
 #include <esp_adc/adc_cali_scheme.h>
 #include <esp_event.h>
 #include <esp_mac.h>
@@ -23,7 +24,10 @@ static const char *const TAG = "ltc_gen";
 static const uint8_t BROADCAST[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
 static const uint32_t TEMP_PERIOD_MS = 5000;
 static const uint32_t BATTERY_PERIOD_MS = 60000;
-static const uint32_t LED_PERIOD_MS = 100;
+static const uint32_t LED_PERIOD_MS = 20;
+static const uint32_t LED_BLINK_MS = 2000;   // blink mode: one flash every 2 s while locked
+static const uint32_t LED_FLASH_MS = 60;
+static const uint32_t TOD_CHECK_MS = 60000;
 static const uint32_t OFFLINE_GRACE_MS = 120000;
 static const uint32_t BASE_NO_WIFI_MS = 30000;    // base: run the radio itself after this long without Wi-Fi
 static const uint32_t BASE_PROBE_MS = 60000;      // base on its own radio: look for the hotspot this often
@@ -747,6 +751,7 @@ void LtcDevice::loop() {
   }
   if (cfg_.role == Role::NODE || base_tsf_) node_schedule_();
   if (cfg_.role == Role::MASTER) base_manager_();
+  tod_check_();
   if (hybrid_) power_manager_();
   if (settings_enabled_()) settings_loop_();
   if (cfg_.role == Role::MASTER) master_timebase_();
@@ -754,7 +759,8 @@ void LtcDevice::loop() {
     last_led_ms_ = now;
     update_led_();
   }
-  if (adc_ != nullptr && (battery_readings_ == 0 || now - last_battery_ms_ >= BATTERY_PERIOD_MS)) {
+  uint32_t bat_period = low_count_ > 0 ? 5000 : BATTERY_PERIOD_MS;  // confirm a low reading quickly
+  if (adc_ != nullptr && (battery_readings_ == 0 || now - last_battery_ms_ >= bat_period)) {
     last_battery_ms_ = now;
     read_battery_();
   }
@@ -902,6 +908,14 @@ void LtcDevice::power_manager_() {
     }
     bool can_sleep = ever_synced_ || source_ready_();
     if (host_->wifi_connected()) last_connected_ms_ = now;
+    if (host_->client_connected()) client_seen_ = true;
+    // nobody (Home Assistant) came to use the online time: save it
+    if (cfg_.online_idle_ms > 0 && !client_seen_ && now - online_since_ms_ >= cfg_.online_idle_ms &&
+        (int32_t) (now - online_until_ms_) < 0 && win_state_ == WinState::IDLE && can_sleep) {
+      ESP_LOGI(TAG, "No client connected for %u s", (unsigned) (cfg_.online_idle_ms / 1000));
+      go_low_power_();
+      return;
+    }
     // Online without a network (hotspot off / out of range) only costs power:
     // after OFFLINE_GRACE_MS without a connection, sync in low power instead.
     uint32_t since = (int32_t) (last_connected_ms_ - online_since_ms_) > 0 ? last_connected_ms_ : online_since_ms_;
@@ -949,6 +963,7 @@ void LtcDevice::go_online_(uint32_t until_ms) {
   keep_bssid_ = false;
   online_until_ms_ = until_ms;
   online_since_ms_ = now_ms_();
+  client_seen_ = false;
   host_->wifi_enable();
   next_win_ms_ = (now_ms_() - boot_ms_) + 15000;  // resync once connected
 }
@@ -1011,51 +1026,7 @@ void LtcDevice::go_online() {
 
 void LtcDevice::master_timebase_() {
   if (time_anchored_ || !host_->time_valid()) return;
-  if (base_tsf_) {
-    // on the hotspot timeline the group's origin is a synced setting: set it
-    // to the time of day once, unless the group already has one
-    portENTER_CRITICAL(&lock_);
-    bool valid = nm_valid_;
-    int64_t nl = nm_local_;
-    double nn = nm_net_, nr = nm_rate_;
-    portEXIT_CRITICAL(&lock_);
-    if (!valid) return;
-    time_anchored_ = true;
-    struct timeval tv2;
-    gettimeofday(&tv2, nullptr);
-    int64_t now_local = esp_timer_get_time();
-    struct tm lt2;
-    time_t secs2 = tv2.tv_sec;
-    localtime_r(&secs2, &lt2);
-    int64_t tod2 = ((int64_t) (lt2.tm_hour * 60 + lt2.tm_min) * 60 + lt2.tm_sec) * 1000000LL + tv2.tv_usec;
-    int64_t origin = (int64_t) llround(nn + nr * (double) (now_local - nl)) - tod2;
-    if (!settings_enabled_()) {
-      portENTER_CRITICAL(&lock_);
-      shared_origin_ = origin;
-      Rate r2 = shared_rate_;
-      portEXIT_CRITICAL(&lock_);
-      Event e2 = {};
-      e2.type = Event::TIMEBASE;
-      e2.local_us = origin + cfg_.output_offset_us;
-      e2.value = (double) (int) r2;
-      post_(e2);
-      ESP_LOGI(TAG, "Timecode anchored to time of day");
-      return;
-    }
-    // Every boot / every start of following: the hotspot's TSF epoch may have
-    // changed. The revision comes from the clock (minutes since 1970), so it is
-    // newer than whatever counter the group has, also if the base missed it.
-    ltc_core::SettingsPacket sp = settings_;
-    sp.origin = origin;
-    local_change_(sp);
-    uint32_t minutes = (uint32_t) (tv2.tv_sec / 60);
-    if (settings_.rev < minutes) {
-      settings_.rev = minutes;
-      if (store_->save(ltc_params::keys::SETTINGS, settings_)) store_->flush();
-    }
-    ESP_LOGI(TAG, "Timecode anchored to time of day (group origin, rev %" PRIu32 ")", settings_.rev);
-    return;
-  }
+  if (base_tsf_) return;  // on the hotspot timeline: tod_check_()
   struct timeval tv;
   gettimeofday(&tv, nullptr);
   int64_t net = esp_timer_get_time();
@@ -1307,6 +1278,7 @@ void LtcDevice::reset_settings() {
 }
 
 void LtcDevice::settings_changed_() {
+  client_seen_ = true;  // someone is using it
   if (hybrid_ && online_) online_until_ms_ = now_ms_() + cfg_.after_change_ms;
 }
 
@@ -1354,6 +1326,7 @@ Snapshot LtcDevice::snapshot() {
   r.temperature = last_temp_;
   r.battery_v = battery_v_;
   r.battery_readings = battery_readings_;
+  r.low_battery = low_battery_;
   r.state = state_text_(r.stats, r.synced, anchor);
   return r;
 }
@@ -1633,10 +1606,108 @@ void LtcDevice::update_led_() {
   portENTER_CRITICAL(&lock_);
   int on = (stats_.locked && synced_) ? 1 : 0;
   portEXIT_CRITICAL(&lock_);
+  if (on && cfg_.led_mode == ltc_params::LedMode::BLINK) on = (now_ms_() % LED_BLINK_MS) < LED_FLASH_MS ? 1 : 0;
   if (on != led_state_) {
     led_state_ = on;
     gpio_set_level((gpio_num_t) hw_.led_pin, on);
   }
+}
+
+// Battery: warning flag (entity), and below the cutoff for 3 readings 5 s
+// apart: stop the LTC and deep sleep, so the cell is not drained (a Li-ion
+// without protection is damaged below ~3.0 V). Not while USB / charging power
+// it, and not without a battery (reading near 0 V).
+void LtcDevice::battery_check_(float v) {
+  bool present = v > 0.5f;
+  float warn = cfg_.low_battery_warning_v, cut = cfg_.low_battery_cutoff_v;
+  if (warn > 0 && present) {
+    if (!low_battery_ && v < warn) {
+      low_battery_ = true;
+      ESP_LOGW(TAG, "Low battery: %.2f V", v);
+    } else if (low_battery_ && v > warn + 0.1f) {
+      low_battery_ = false;
+    }
+  }
+  bool powered = charging_;
+#if SOC_USB_SERIAL_JTAG_SUPPORTED
+  powered = powered || usb_serial_jtag_is_connected();
+#endif
+  if (cut > 0 && present && !powered && v < cut) {
+    if (++low_count_ >= 3) low_battery_shutdown_();
+  } else {
+    low_count_ = 0;
+  }
+}
+
+void LtcDevice::low_battery_shutdown_() {
+  ESP_LOGE(TAG, "Battery %.2f V below %.2f V: LTC off, deep sleep (charge, then power cycle)", battery_v_,
+           cfg_.low_battery_cutoff_v);
+  if (chan_ != nullptr) rmt_disable(chan_);
+  for (int p : {hw_.pin, hw_.line_pin, hw_.pps_pin, hw_.led_pin}) {
+    if (p < 0) continue;
+    gpio_reset_pin((gpio_num_t) p);
+    gpio_set_direction((gpio_num_t) p, GPIO_MODE_INPUT);  // nothing driven while asleep
+  }
+  if (store_ != nullptr) store_->flush();
+  host_->before_deep_sleep();
+  esp_wifi_stop();
+  vTaskDelay(pdMS_TO_TICKS(200));  // let the log line out
+  esp_deep_sleep_start();          // no wake-up source: sleeps until reset / power cycle
+}
+
+// Timecode = time of day. A node with a valid clock (SNTP / Home Assistant)
+// on the hotspot timeline compares the group's origin with the time of day
+// every minute and, if it is off by more than 2 frames (start, hotspot TSF
+// reset, crystal drift), sets it as a synced setting: the whole group moves
+// together, so the nodes stay aligned to each other. The revision is the
+// time in minutes, so it wins over the group's counter even if it was missed.
+void LtcDevice::tod_check_() {
+  bool base = cfg_.role == Role::MASTER && base_tsf_;
+  bool recv = cfg_.role == Role::NODE && cfg_.time_of_day && settings_enabled_() &&
+              !(cfg_.source == Source::AUTO && following_shared_ == Follow::BASE) && host_->wifi_connected();
+  if (!base && !recv) return;
+  uint32_t now_ms = now_ms_();
+  if (last_tod_ms_ != 0 && now_ms - last_tod_ms_ < TOD_CHECK_MS) return;
+  if (!host_->time_valid()) return;
+  int64_t net;
+  if (!net_now_(&net)) return;
+  last_tod_ms_ = now_ms;
+  struct timeval tv;
+  gettimeofday(&tv, nullptr);
+  struct tm lt;
+  time_t secs = tv.tv_sec;
+  localtime_r(&secs, &lt);
+  int64_t tod = ((int64_t) (lt.tm_hour * 60 + lt.tm_min) * 60 + lt.tm_sec) * 1000000LL + tv.tv_usec;
+  const int64_t DAY = 86400000000LL;
+  portENTER_CRITICAL(&lock_);
+  int64_t cur = shared_origin_;
+  Rate r = shared_rate_;
+  portEXIT_CRITICAL(&lock_);
+  int64_t diff = ((net - tod - cur) % DAY + DAY) % DAY;  // timecode wraps daily
+  if (diff > DAY / 2) diff -= DAY;
+  double frame = ltc_core::frame_period_us(r);
+  if (std::fabs((double) diff) <= 2 * frame) return;
+  int64_t origin = cur + diff;
+  if (!settings_enabled_()) {  // base without settings sync
+    portENTER_CRITICAL(&lock_);
+    shared_origin_ = origin;
+    portEXIT_CRITICAL(&lock_);
+    Event e = {};
+    e.type = Event::TIMEBASE;
+    e.local_us = origin + cfg_.output_offset_us;
+    e.value = (double) (int) r;
+    post_(e);
+  } else {
+    ltc_core::SettingsPacket sp = settings_;
+    sp.origin = origin;
+    local_change_(sp);
+    uint32_t minutes = (uint32_t) (tv.tv_sec / 60);
+    if (settings_.rev < minutes) {
+      settings_.rev = minutes;
+      if (store_->save(ltc_params::keys::SETTINGS, settings_)) store_->flush();
+    }
+  }
+  ESP_LOGI(TAG, "Timecode anchored to time of day (was off by %.0f ms)", (double) diff / 1000.0);
 }
 
 void LtcDevice::battery_init_() {
@@ -1692,6 +1763,7 @@ void LtcDevice::read_battery_() {
   if (n == 0) return;
   battery_v_ = (float) sum / n / 1000.0f * hw_.battery_divider;
   battery_readings_++;
+  battery_check_(battery_v_);
 }
 
 }  // namespace ltc_device

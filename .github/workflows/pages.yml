@@ -1,0 +1,35 @@
+# Publish the web flasher (GitHub Pages) from the LATEST official release's assets.
+# Run: Actions -> Pages -> Run workflow. The Release workflow also does this for each new
+# (non-pre) release. Pages source must be "GitHub Actions".
+name: Pages
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download the latest release's manifests and images
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p assets
+          gh release download --repo "$GITHUB_REPOSITORY" --dir assets \
+            --pattern 'manifest-*.json' --pattern '*.factory.bin' --pattern 'ltc-node-idf-*.bin'
+          ls -l assets
+      - run: python3 tools/build_flasher.py assets site
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: site }
+      - id: deployment
+        uses: actions/deploy-pages@v5

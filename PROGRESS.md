@@ -37,6 +37,8 @@
 | 原生 ESP-IDF 韌體（`firmware/idf`，Kconfig 參數、NVS） | ✅ | ✅ Mac 本機 idf.py | ✅ 時間碼解析與 Python 版比對 | ⬜ |
 | 本機 CI（`tools/local_ci.sh` + pre-push hook） | ✅ | — | ✅ Mac 上 quick / full 跑過 | — |
 | 依晶片分檔的 release、ESP Web Tools manifest、`boards/` 板子設定檔、硬體獨立發版（`hw-*`） | ✅ | ✅ v0.4.0 Release 跑成功 | ✅ `check_boards.py`；`merge-bin` 在 Mac 上確認 | 瀏覽器燒錄需要 GitHub Pages（未做）；Hardware release 尚未跑過 |
+| 低電量保護、LED 閃燈、沒人連線早點下線、時刻當 timecode（`time_of_day`） | ✅ | ✅ Mac 本機（ltc-node、ltc-master、原生） | ✅ 參數表 | ⬜ 功能測試第 17–20 項 |
+| 網頁燒錄（GitHub Pages，ESP Web Tools） | ✅ | — | ✅ `build_flasher.py` | ⬜ Pages workflow 尚未跑 |
 | 鎖定 LED、電池電壓搬進元件（`led_pin`、`battery_pin`、`battery_voltage`；原生版同樣有） | ✅ | ✅ Mac 本機 | — | ⬜ |
 | 電源模式選項 `power_mode`（hybrid / low_power / always_online，取代 lowpower、online 兩份 YAML） | ✅ | ✅ Mac 本機 | ✅ 參數表 | ⬜ 功能測試第 9 項 |
 | 原生版設定檔（NVS 裡的 JSON）與 USB 序列埠指令（show/get/set/save/export/import…） | ✅ | ✅ Mac 本機 idf.py，無警告 | ✅ 參數表、JSON、native_check | ⬜ |
@@ -150,17 +152,17 @@
   - 要實測：幀結束 ISR 時間戳的額外抖動（切頻時中斷延遲最多約 40 µs）；ESPHome 其他元件是否持有鎖。
   - 一起做：每幀路徑（RMT ISR、幀編碼）放 IRAM；溫度感測器只在讀值時 enable；評估調低 FreeRTOS tick（1000 Hz）。
   - 周邊時脈若有多開就關掉（規格書：80 MHz 閒置時全關 13 mA、全開 18 mA）。
-- [ ] **沒人用就早點下線**：混合版開機後幾分鐘內沒有 HA / 網頁連進來就直接進省電；有人改設定或 OTA 才撐滿 `online_timeout`（目前每次開機約多花十幾 mAh，估計值）。
+- [x] **沒人用就早點下線**（2026-12-07 實作，`online_idle_timeout` 預設 5 分鐘，尚未實測）：混合版開機後幾分鐘內沒有 HA / 網頁連進來就直接進省電；有人改設定或 OTA 才撐滿 `online_timeout`（目前每次開機約多花十幾 mAh，估計值）。
 - [ ] **無線電依需要開**：
   - [x] 對時視窗收到足夠 beacon 就提早結束（v0.3.0：12 筆且 ≥ 1.5 s；第一窗 20 筆跨 8.5 s）。
   - 對時間隔依「預估累積誤差」排程：用每次對時量到的漂移（加上溫度變化幅度）估計殘餘 ppm，排在每台預估誤差達到約 5 ms 之前；溫度劇變時提早對時。
-- [ ] **鎖定 LED 改成閃燈**（常亮約 4 mA，3.3 V / 330 Ω / 紅光的計算值）。
-- [ ] **低電量保護**（安全項目）：電池低於約 3.3 V 停止 LTC 輸出並進深度睡眠，之前先在 HA 發低電量警告。
+- [x] **鎖定 LED 改成閃燈**（2026-12-07 實作，`led_mode: blink` 為預設，每 2 秒閃 60 ms，尚未實測）（常亮約 4 mA，3.3 V / 330 Ω / 紅光的計算值）。
+- [x] **低電量保護**（安全項目；2026-12-07 實作，`low_battery_warning` 3.5 V / `low_battery_cutoff` 3.3 V，插 USB 或沒電池時不作用，尚未實測）：電池低於約 3.3 V 停止 LTC 輸出並進深度睡眠，之前先在 HA 發低電量警告。
 - [ ] 依實測決定 `resync_interval` 等預設值（以最差情況為準）。
 
 ### 階段 4：新功能
 
-- [ ] **熱點模式的 time-of-day timecode（free-run 慣例）**：LTC 數字要等於當天時刻。
+- [x] **熱點模式的 time-of-day timecode（free-run 慣例）**（2026-12-07 實作 `time_of_day`，改用較簡單的做法，見設計決策；尚未實測）：LTC 數字要等於當天時刻。
   - 時間來源沿用 ESPHome 的 `time:` 元件（`sntp` 或 `homeassistant`），把現有的 `time_id`（目前 master 專用）開放給 node；在 `on_time_sync` 時用 `gettimeofday()` 的 µs 值配對當下的 TSF。
   - 上線中的 node 求出 `TOD = a + b·TSF`，經 ESP-NOW 設定同步分享給所有 node（含純省電版）；各台用同一組換算值，所以彼此對齊精度仍來自 TSF。
   - 之後再取得 SNTP 時只修正速度 `b`，並指定「從某個 TSF 時刻起生效」，所有 node 在同一個 net 時刻切換。
@@ -293,3 +295,6 @@
 | 2026-12-07 | 程式審查（B1 / B2）後修正：基地台第一窗連續 3 次失敗就退回自己的時鐘（一分鐘後再試）；沒有熱點名稱的 ESPHome 基地台不接管無線電（照舊一直重連）；自己無線電上聽得到熱點時回去連 HA；`settings_sync: false` 的基地台 Jam / 對時刻改用熱點時間軸；接時間的基地台每次開始跟熱點都重新對時刻，版本號用「1970 年起的分鐘數」以確保比群組新；`auto` 接收器存學到的熱點名稱、沒名稱時不跟任何 AP、開機時熱點未開會每 3 次重掃；切換瞬間不發錯誤時間軸的廣播；關 ESP-NOW 前先停廣播計時器；跟著基地台的 `auto` 接收器 Jam 只重新對時。已知限制（接受）：基地台會沿用當接收器時存下的同步 fps 與熱點名稱；沒有熱點時每分鐘掃描約 2 秒，期間廣播暫停 | 審查發現 8 個錯誤與 6 個風險，全在新路徑上；已實測的路徑不受影響 |
 | 2026-12-07 | 刪除遠端分支 `audio-broadcast`，先封存成 tag `archive/audio-broadcast`（cf4125c） | 只有一份 2026-12-03 的規劃文件（經典 ESP32 + APLL），已被 `docs/audio-reference.md`（C3 實測、預設值、實驗計畫）取代；使用者同意 |
 | 2026-12-07 | 原生版的定位是產品化、不綁 Home Assistant（自訂設定介面、量產灌設定、加密 / 安全開機、給音訊參考軌更多資源），不是省電：兩種韌體的對時與輸出是同一份程式，省電模式時耗電相近。動態降頻暫緩 | 使用者判斷效益不高；light sleep 因 LTC 連續輸出不可行 |
+| 2026-12-07 | 時刻當 timecode 改用「重新錨定起點」：上線中、有有效時鐘的節點每分鐘比對群組起點與當天時刻，差超過 2 幀就把起點當同步設定發出（版本號用 1970 年起的分鐘數），全組一起移動；取代原本 TOD = a + b·TSF 的線性換算設計 | 實作簡單、沿用既有設定同步；漂移（約 ±20 ppm）造成的小跳號全組同時發生，不影響多台對齊 |
+| 2026-12-07 | 鎖定 LED 預設改成閃燈（每 2 秒 60 ms）；低電量 3.5 V 警告、3.3 V 停止輸出並深度睡眠（只有重開機能喚醒）；混合版開機 5 分鐘內沒有 HA 連線就進省電 | 省電優先原則；保護沒有保護板的鋰電池 |
+| 2026-12-07 | 網頁燒錄放在 GitHub Pages（Release 正式版時自動更新，也可手動跑 Pages workflow）；已在 repo 設定啟用 Pages（來源：GitHub Actions） | Release 檔案沒有 CORS，瀏覽器燒錄工具讀不到 |

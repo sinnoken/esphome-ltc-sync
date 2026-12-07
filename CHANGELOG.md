@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Low-battery protection (with `battery_pin`): `low_battery_warning` (3.5 V, "Low Battery" binary sensor) and `low_battery_cutoff` (3.3 V: three readings below it -> LTC off, deep sleep until reset). Not while USB or the charging input power the node, not without a battery.
+- Locked LED blinks by default (`led_mode: blink`, a 60 ms flash every 2 s; `steady` = always on).
+- `online_idle_timeout` (5 min): a hybrid node goes to low power if no Home Assistant client connected after power-on.
+- `time_of_day`: timecode = time of day in hotspot mode; an online node with a valid clock re-anchors the group's origin when it is off by more than 2 frames (synced, the whole group moves together).
+- Web flasher on GitHub Pages (ESP Web Tools), updated by official releases or the Pages workflow. README: full images may erase saved settings; update with OTA / the app-only image.
+
 ## v0.4.0 (2026-12-07) — one firmware (role, source, power mode are settings), native ESP-IDF firmware, source failover, releases per chip
 
 - Releases are per chip: `ltc-node-esphome-esp32c3-<tag>.factory.bin` / `.ota.bin` and the native `ltc-node-idf-esp32c3-<tag>.bin` (merged image, offset 0) plus `.app.bin`, with ESP Web Tools manifests; adding a chip is one line per build matrix. Hardware is released separately (`hw-*` tags, *Actions → Hardware release*, PCB and enclosure files). Board profiles in `boards/` (pins only; native firmware `import`), checked in CI by `tools/check_boards.py`.

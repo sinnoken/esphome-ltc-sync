@@ -61,8 +61,8 @@ repo 根目錄只有一份「產品 YAML」`ltc-node.yaml`，可調的東西都�
 
 | 電源模式（`power_mode`） | 行為 | 電流（估計） |
 |---|---|---|
-| `hybrid`（預設） | 開機上線 30 分鐘（HA、網頁、OTA），之後自動進省電模式 | 上線時較高，省電時約 16 mA，加上常亮的鎖定 LED 約 20 mA（[估計](docs/hardware.md#電池估計值請實測)） |
-| `low_power` | 開機後不上線，一直省電。只有還不知道熱點名稱時會先上線一次學名稱；插電腦 USB、「充電」偵測腳為高、OTA 進行中仍會保持上線 | 約 16 mA（含 LED 約 20 mA） |
+| `hybrid`（預設） | 開機上線 30 分鐘（HA、網頁、OTA），之後自動進省電模式；開機後 5 分鐘內沒有 HA 連進來就提早進省電（`online_idle_timeout`） | 上線時較高，省電時約 16 mA（鎖定 LED 預設閃燈，平均約 0.1 mA；常亮另加約 4 mA；[估計](docs/hardware.md#電池估計值請實測)） |
+| `low_power` | 開機後不上線，一直省電。只有還不知道熱點名稱時會先上線一次學名稱；插電腦 USB、「充電」偵測腳為高、OTA 進行中仍會保持上線 | 約 16 mA（LED 常亮約 20 mA；估計） |
 | `always_online` | 一直上線、不進省電，連著熱點，iPhone 就不會把熱點收起來 | 約 2 倍以上 |
 
 原本的 `ltc-node-lowpower.yaml`（純省電版）和 `ltc-node-online.yaml`（online 版）已移除（2026-12-07），分別改用 `power_mode: low_power` 和 `power_mode: always_online`。注意：舊的 online 版用 `source: wifi`（跟著任何已連線的 AP，例如路由器）；接手機熱點時，`power_mode: always_online` 的效果相同。角色與時間來源現在是每台各自的執行時設定（不同步）：
@@ -92,7 +92,7 @@ repo 根目錄只有一份「產品 YAML」`ltc-node.yaml`，可調的東西都�
 
 - **有熱點**（ESPHome：Wi-Fi 連著熱點；或基地台用自己的無線電依名稱找到熱點）：基地台把自己的時鐘校到熱點的時間軸（它像接收器一樣跑對時窗，ESP-NOW 廣播照常），並用熱點時間廣播。所以跟著基地台的接收器和跟著熱點的接收器在同一條時間軸上。基地台會記住熱點名稱與頻道。
   - 在熱點時間軸上，基地台也參與設定同步：它改的 fps 會存起來並同步給全組，按 Jam 會讓整組一起從起點重新開始。
-  - 有設 `time_id`（SNTP）時，如果這一組還沒有起點，基地台會一次性把起點設成當地時刻（log「Timecode anchored to time of day (group origin)」）。
+  - 有設 `time_id`（SNTP）時，基地台會把這一組的起點對到當地時刻，之後每分鐘檢查、偏差超過 2 幀就重新對（見下方「時刻當 timecode」，log「Timecode anchored to time of day (was off by N ms)」）。
 - **熱點之後消失**：沿著熱點時間軸自己跑（free-run），不跳號。
 - **開機後從沒看過熱點**：基地台自己當時鐘（和以前相同），在上次熱點的頻道廣播，沒有就用 `channel:`，再沒有就是 1。
 - **ESPHome 基地台 30 秒沒有 Wi-Fi 連線**：關掉 Wi-Fi 元件（掃描中的 Wi-Fi 會一直換頻道），改用自己的無線電廣播（log「Base: no Wi-Fi for 30 s, broadcasting on channel N」）。接著每 60 秒依名稱被動掃一次熱點（廣播會暫停約 2 秒）；找到了，ESPHome 重新連線（log「Base: hotspot found, reconnecting」，Home Assistant 也跟著回來），原生韌體則在自己的無線電上跟著熱點。
@@ -103,6 +103,16 @@ repo 根目錄只有一份「產品 YAML」`ltc-node.yaml`，可調的東西都�
 - 原生韌體：`role`、`source` 是設定檔的值（`set role base`、`save`、重開機）。
 
 型號與角色的整體規劃（只有一種韌體，接收器 / 基地台用設定切換）見 [docs/models.md](docs/models.md)。
+
+### 時刻當 timecode（`time_of_day`）
+
+`time_of_day: true`（預設 `false`；需要 `time_id`；`ltc-node.yaml` 的 substitution `time_of_day`）：timecode 等於當天時刻，每天 00:00:00:00 歸零。已實作、已編譯，**尚未實機測試**。
+
+- 做法：熱點時間軸上，**上線中（Wi-Fi 已連線）且系統時間有效（SNTP 或 HA）的接收器**，每分鐘比對「這一組的起點」和當天時刻；偏差超過 2 幀就把起點改成對的值，當成同步設定送給整組，所以整組一起移動、彼此仍然對齊。版本號用「1970 年起的分鐘數」，所以會贏過組內原有的計數。省電中的 node 在下一個對時窗跟上。
+- 觸發時機：第一次開機、熱點重開（TSF 歸零）、晶振漂移（約 ±20 ppm，一天約 1.7 秒）。log：「Timecode anchored to time of day (was off by N ms)」。
+- 預期行為：因為漂移，一天會有幾次超過 2 幀的小跳號，而且是整組同時跳。
+- 跟著基地台的 `auto` 接收器不會自己對時刻（基地台負責）。熱點時間軸上的基地台只要有 `time_id` 就會做同樣的檢查。
+- 取代 PROGRESS 階段 4 原本的設計（線性換算 TOD = a + b·TSF）；改成較簡單的「重新對起點」。
 
 ### 混合版（`hybrid`）的狀態切換
 
@@ -116,12 +126,23 @@ repo 根目錄只有一份「產品 YAML」`ltc-node.yaml`，可調的東西都�
         上線（可以 OTA）
 ```
 
+- **開機後沒人連線**（`online_idle_timeout`，預設 `5min`，`0s` = 關）：開機上線後，這一段上線期間內一直沒有 Home Assistant（API）連進來，滿時間就進省電模式（log「No client connected for 300 s」）。這一段期間內在本機改過設定也算有人使用。USB、「充電」腳、OTA、`always_online` 照舊保持上線。用意：沒人用 HA 時，不必每次開機都上線 30 分鐘。已實作、已編譯，尚未實機測試。
 - **上線但連不到 Wi-Fi 滿 2 分鐘**（熱點關了、走遠了）：不等 `online_timeout`，直接進省電模式去對時（log「No Wi-Fi connection for 120 s」，接著是一般的「Entering low-power mode」）。這條規則對所有混合版接收器都有效，包括 ESP-NOW 接收器。USB、充電、OTA、`always_online` 的保持上線條件照舊優先。
 
 - Wi-Fi 請設定成**手機熱點**（2.4 GHz），所有 node 連同一個。上線時就在熱點的頻道上收 beacon，省電時收的也是同一個熱點，兩種模式用同一個時間基準，LTC 輸出全程不中斷。
 - 第一次設定 Wi-Fi：像 Athom 插座一樣，用 ESPHome 的 improv（USB）或 node 自己開的備援熱點（captive portal；YAML 的 `ap: {}` 沒指定 ssid，名稱用 ESPHome 預設值，含裝置名稱）。
 - OTA 進行中、插著電腦 USB、「充電」偵測腳為高、power_mode: always_online 時都不會進省電模式。要偵測「接上充電器」（沒有資料線也算），可以把 XIAO 的 5V 腳經 100 kΩ/100 kΩ 分壓接到 GPIO10（D10），YAML 裡已經有註解掉的範例。
 - 有 `wifi:` 的設定（`ltc-node.yaml`）都需要 `api: reboot_timeout: 0s` 和 `wifi: reboot_timeout: 0s`（範本已設好；少了會在設定檢查時擋下來）。否則 Wi-Fi 關掉、現場沒有 HA 連進來、或熱點暫時消失時，ESPHome 預設 15 分鐘後會自動重開機，LTC 會中斷。
+
+### 電池保護
+
+需要 `battery_pin`（底板 PCB 已接好）。已實作、已編譯，**尚未實機測試**。用意：沒有自己保護電路的鋰電池深度放電會損壞，所以電壓太低時要自己停機。
+
+- **警告**（`low_battery_warning`，預設 3.5 V，`0` = 關）：低於這個電壓，HA 的「Low Battery」二元感測器（選用，YAML `low_battery:`）變成 on，log「Low battery: X V」；回到警告電壓加 0.1 V 以上才清除。
+- **停機**（`low_battery_cutoff`，預設 3.3 V，`0` = 關）：連續 3 次讀值低於它（每次間隔 5 秒），log「Battery X V below Y V: LTC off, deep sleep (charge, then power cycle)」，然後停止 LTC 與 LED、所有輸出腳改成高阻抗、執行 ESPHome 的關機 hook，進入沒有喚醒來源的 deep sleep。只有按 reset 或重新接電（充電後）才會醒。
+- **不套用的情況**：接著電腦 USB（USB-Serial-JTAG）、「充電」偵測腳為高、讀值低於 0.5 V（視為沒接電池）。
+- 電池平常每 60 秒讀一次；正在確認低電壓讀值時每 5 秒讀一次。
+- 設定檢查：警告電壓要大於等於停機電壓；兩者都要是 `0` 或 2.5–4.5 V；`low_battery:` 需要 `battery_pin`。
 
 ### 設定同步：改一台，全部跟著變
 
@@ -159,6 +180,10 @@ repo 根目錄只有一份「產品 YAML」`ltc-node.yaml`，可調的東西都�
 
 - 燒錄：USB 接電腦，用 [web.esphome.io](https://web.esphome.io) 選 `.factory.bin`，或 `esptool.py --chip esp32c3 write_flash 0x0 <整包映像>`。
 - **腳位用板子設定檔**：[`boards/`](boards/README.md) 的 JSON 只放腳位與板上功能（`pin`、`line_pin`、`pps_pin`、`led_pin`、`battery_pin`、`battery_divider`）；原生版用 `import` 灌，ESPHome 版改 `ltc-node.yaml` 的 substitutions。預設就是 carrier 板。
+- **網頁燒錄**：<https://sinnoken.github.io/esphome-ltc-sync/>（Chrome / Edge，USB 直接燒）。頁面由 `Pages` workflow 發佈最新正式版（Release workflow 發正式版時也會更新，預發行版不會），第一次要先跑過 pages workflow 才會有頁面。
+- **完整安裝會動到設定**：整包映像（ESPHome 的 `.factory.bin`、原生版 offset 0x0 的 `.bin`）會重寫整個 flash，包含存放設定的區域，所以已存的設定（同步設定、電源模式、角色與時間來源、溫度模型；原生版的設定檔）可能被清除，燒完要重新設定。
+- **更新請用增量檔**：ESPHome 版用 OTA（`.ota.bin`）；原生版用 `.app.bin`（寫到 0x10000，設定保留）。
+- **ESPHome 版與原生版互換**：必須完整安裝，且設定要重設（兩者的設定存放方式不同，不會互相沿用）。
 - 硬體（PCB、外殼）另外用 `hw-*` tag 發版（例如 `hw-carrier-v0.4`），Release 說明會寫對應的板子設定檔與最低韌體版本。見 [docs/models.md](docs/models.md#發版)。
 
 ### 拍攝現場
@@ -210,8 +235,10 @@ ltc_gen:
 | `persist_temperature_model` | `true` | 把學到的溫度曲線存進 flash |
 | `output_offset_us` | `0` | 固定延遲修正（µs），用來抵銷不同板子/接法的常數差 |
 | `start_timecode` | `00:00:00:00` | hotspot：TSF 0 時的 timecode；基地台自己當時鐘時：開機時的 timecode |
-| `time_id` | — | 任何角色都能寫，在這台是基地台時才會用：用 `time:` 元件的當地時刻當 timecode（`ltc-node.yaml` 設了 `time_id: sntp_time`，基地台在 SNTP 對上時間後以當地時刻當 timecode） |
+| `time_id` | — | `time:` 元件（`sntp` 或 `homeassistant`），給基地台與 `time_of_day` 用：熱點時間軸上的基地台在時間有效後把 timecode 對到當地時刻（`ltc-node.yaml` 設了 `time_id: sntp_time`） |
+| `time_of_day` | `false` | 需要 `time_id`。timecode = 當天時刻：上線且時間有效的接收器每分鐘比對起點，偏差超過 2 幀就改起點並同步給整組（見「時刻當 timecode」，尚未實機測試）。`ltc-node.yaml` 的 substitution 也叫 `time_of_day` |
 | `online_timeout` | `30min` | `hybrid`：開機後上線多久（`0s` = 直接進省電，等同 `low_power`；但還不知道熱點名稱時會先上線一次學名稱。換了熱點時，要先插電腦 USB 讓它上線重新學一次） |
+| `online_idle_timeout` | `5min` | `hybrid`：開機上線後，這段時間內沒有 Home Assistant（API）連進來就進省電（log「No client connected for 300 s」）；本機改設定也算有人使用；`0s` = 關。USB、充電、OTA、`always_online` 照舊保持上線（尚未實機測試） |
 | `online_after_change` | `2min` | `hybrid`：最後一次改設定後多久進省電 |
 | `usb_keeps_online` | `true` | `hybrid` / `low_power`：插著電腦 USB 時保持上線 |
 | `power_mode` | `hybrid` | 電源模式：`hybrid`（開機上線 `online_timeout`，之後省電）/ `low_power`（開機後不上線；還不知道熱點名稱時仍會先上線一次，USB、「充電」腳、OTA 保持上線）/ `always_online`（一直上線、不省電，約 2 倍耗電）。這是第一次開機的預設值；之後以 HA 的「Power Mode」下拉選單為準，每台各自記在 flash、不同步，可隨時改。舊版韌體存的「Always Online 打開」會自動換成 `always_online`。log：`Power mode: <模式>`。在 `always_online` 按「Enter Low Power」會把模式改成 `hybrid` 再進省電 |
@@ -224,14 +251,18 @@ ltc_gen:
 | `timecode` / `sync_state` | — | text sensor |
 | `locked` | — | binary sensor |
 | `led_pin` | — | 鎖定指示燈腳位，由元件直接驅動（亮 = 已鎖定）；取代原本 YAML 的 `output:` 加 `locked: on_press / on_release`。底板 PCB：GPIO20（D7） |
+| `led_mode` | `blink` | 鎖定 LED：`blink` = 鎖定時每 2 秒閃一次 60 ms（平均約 0.1 mA，計算值）；`steady` = 鎖定時恆亮（約 4 mA）。尚未實機測試 |
 | `battery_pin` | — | 電池分壓的 ADC 腳位（底板 PCB：GPIO3 = D1，VBAT ÷ 2）。原版 ESP32 必須是 ADC1（ADC2 會和 Wi-Fi 衝突） |
 | `battery_divider` | `2.0` | 分壓比（1–10），讀值乘上這個數字 |
 | `battery_voltage` | — | sensor（V）：每 60 秒讀一次，取 8 次平均，用 eFuse 校正；需要 `battery_pin`。不能和 `adc` 平台的 sensor 同時用（兩邊都會佔用 ADC 單元） |
+| `low_battery_warning` | `3.5` | 電池低於這個電壓（V）就警告（log「Low battery: X V」，高於它加 0.1 V 才清除）；`0` = 關；需要 `battery_pin`。可填 `0` 或 2.5–4.5，不能小於 `low_battery_cutoff`（尚未實機測試） |
+| `low_battery_cutoff` | `3.3` | 連續 3 次讀值（間隔 5 秒）低於它就停止 LTC 與 LED、輸出腳高阻抗，進沒有喚醒來源的 deep sleep（要 reset 或重新接電才醒）；`0` = 關；接 USB、充電腳為高、讀值低於 0.5 V 時不套用。見「電池保護」（尚未實機測試） |
+| `low_battery` | — | binary sensor：電池低於 `low_battery_warning` 時為 on（HA 顯示「Low Battery」）；需要 `battery_pin` |
 | `ppm` / `sync_error` / `phase_error` / `temperature` | — | 診斷用 sensor |
 
 Lambda API：`set_fps("25")`、`set_output_level("line")`、`jam()`、`sync_now()`、`set_resync_minutes(x)`、`set_online_minutes(x)`、`enter_low_power()`、`go_online()`、`set_charging(bool)`、`set_ota_active(bool)`、`reset_settings()`、`timecode()`、`is_locked()`、`is_online()`、`set_power_mode(std::string)`、`get_power_mode()`、`set_always_online(bool)`、`get_always_online()`（較舊的 API，建議改用 power_mode）、`get_fps()`、`get_output_level()`、`get_resync_minutes()`、`get_online_minutes()`、`set_role(std::string)`、`get_role()`、`set_source(std::string)`、`get_source()`（`set_role` / `set_source` 會存起來並在 1 秒後重開機套用）、`settings_rev()`（皆為 `id(ltc).…`）。
 
-限制：`output_level: line` 需要 `line_pin`；`battery_voltage` 需要 `battery_pin`；同一個 GPIO 不能同時給兩個功能；有 `battery_pin` 時不能再用 `adc` sensor；`channel` 範圍 1–13；`hotspot` 加上 `wifi:` 就是混合版；不能與 `espnow:`、`internal_temperature` 一起用；需要 ESP-IDF framework。
+限制：`output_level: line` 需要 `line_pin`；`battery_voltage`、`low_battery` 需要 `battery_pin`；`time_of_day` 需要 `time_id`；同一個 GPIO 不能同時給兩個功能；有 `battery_pin` 時不能再用 `adc` sensor；`channel` 範圍 1–13；`hotspot` 加上 `wifi:` 就是混合版；不能與 `espnow:`、`internal_temperature` 一起用；需要 ESP-IDF framework。
 
 ## 文件
 
