@@ -28,7 +28,7 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: tag and profile must look right
         run: |
           case "$TAG" in hw-*) ;; *) echo "::error::tag must start with hw-"; exit 1 ;; esac
@@ -59,7 +59,7 @@ jobs:
           Ordering and assembly: [hardware/README.md](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${TAG}/hardware/README.md). Not yet built or verified on real hardware unless a later note says so.
           NOTES
           cat notes.md
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.TAG }}
           target_commitish: ${{ github.sha }}

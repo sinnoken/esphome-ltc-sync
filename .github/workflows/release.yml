@@ -18,6 +18,10 @@ on:
         description: "Release tag to create"
         default: "vX.Y.Z"
         required: true
+      prerelease:
+        description: "Pre-release (not yet verified on hardware; not shown as the latest release)"
+        type: boolean
+        default: false
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
   ESPHOME_VERSION: "2026.10.2"   # same as CI
@@ -28,8 +32,8 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - run: pip install numpy   # test_compare (tools/ltc_compare.py)
       - name: project_version of the product YAMLs must match the tag
@@ -58,8 +62,8 @@ jobs:
         include:   # one line per chip; the YAML picks the board (esp32.board) of that chip
           - { chip: esp32c3, yaml: ltc-node.yaml }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
       - run: pip install "esphome==${ESPHOME_VERSION}"
       - run: esphome -s ltc_source components compile ${{ matrix.yaml }}
@@ -68,7 +72,7 @@ jobs:
           b=$(ls -d .esphome/build/*/build | head -1)
           cp "$b/firmware.factory.bin" "out/ltc-node-esphome-${{ matrix.chip }}-${TAG}.factory.bin"
           cp "$b/firmware.ota.bin" "out/ltc-node-esphome-${{ matrix.chip }}-${TAG}.ota.bin"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: esphome-${{ matrix.chip }}
           path: out/*.bin
@@ -81,7 +85,7 @@ jobs:
       matrix:
         chip: [esp32c3]   # one entry per chip
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: espressif/esp-idf-ci-action@v1
         with:
           esp_idf_version: ${{ env.IDF_VERSION }}
@@ -97,7 +101,7 @@ jobs:
           cp "$m" "out/ltc-node-idf-${{ matrix.chip }}-${TAG}.bin"
           cp "$b/ltc_node_idf.bin" "out/ltc-node-idf-${{ matrix.chip }}-${TAG}.app.bin"
           ls -l out
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: idf-${{ matrix.chip }}
           path: out/*.bin
@@ -105,12 +109,12 @@ jobs:
     needs: [build-esphome, build-idf]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with: { path: dist }
       - name: ESP Web Tools manifests and release notes
         run: python3 tools/release_notes.py
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.TAG }}
           target_commitish: ${{ github.sha }}
@@ -119,3 +123,4 @@ jobs:
             dist/manifest-esphome.json
             dist/manifest-idf.json
           body_path: notes.md
+          prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease }}
