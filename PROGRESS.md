@@ -39,6 +39,7 @@
 | 依晶片分檔的 release、ESP Web Tools manifest、`boards/` 板子設定檔、硬體獨立發版（`hw-*`） | ✅ | ✅ v0.4.0 Release 跑成功 | ✅ `check_boards.py`；`merge-bin` 在 Mac 上確認 | 瀏覽器燒錄需要 GitHub Pages（未做）；Hardware release 尚未跑過 |
 | 低電量保護、LED 閃燈、沒人連線早點下線、時刻當 timecode（`time_of_day`） | ✅ | ✅ Mac 本機（ltc-node、ltc-master、原生） | ✅ 參數表 | ⬜ 功能測試第 17–20 項 |
 | 網頁燒錄（GitHub Pages，ESP Web Tools） | ✅ | — | ✅ `build_flasher.py` | ⬜ Pages workflow 尚未跑 |
+| 音訊參考軌第 1 步：主機端音訊核心 `audio_core.h`（封包含冗餘、時間軸、抖動緩衝、兩種掉包補償、重新取樣、播放相位控制） | ✅ | — | ✅ `test_audio`：相位 1 樣本內收斂、click 時間誤差 ≤ 0.06 樣本、5 % 隨機掉包冗餘救回 97 % | — 第 2 步才上裝置 |
 | 鎖定 LED、電池電壓搬進元件（`led_pin`、`battery_pin`、`battery_voltage`；原生版同樣有） | ✅ | ✅ Mac 本機 | — | ⬜ |
 | 電源模式選項 `power_mode`（hybrid / low_power / always_online，取代 lowpower、online 兩份 YAML） | ✅ | ✅ Mac 本機 | ✅ 參數表 | ⬜ 功能測試第 9 項 |
 | 原生版設定檔（NVS 裡的 JSON）與 USB 序列埠指令（show/get/set/save/export/import…） | ✅ | ✅ Mac 本機 idf.py，無警告 | ✅ 參數表、JSON、native_check | ⬜ |

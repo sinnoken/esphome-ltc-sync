@@ -38,6 +38,9 @@ build/test_native: ../firmware/idf/host_test/test_native_check.cpp ../firmware/i
 build/test_sim: test_sim.cpp ../components/ltc_gen/ltc_core.h | build
 	$(CXX) $(CXXFLAGS) $< -o $@
 
+build/test_audio: test_audio.cpp ../components/ltc_gen/audio_core.h ../components/ltc_gen/ltc_core.h | build
+	$(CXX) $(CXXFLAGS) $< -o $@
+
 build/gen_wav: gen_wav.cpp ../components/ltc_gen/ltc_core.h | build
 	$(CXX) $(CXXFLAGS) $< -o $@
 
@@ -48,12 +51,13 @@ test_compare: build/gen_wav
 	python3 -c "import numpy as n; d=n.loadtxt('build/cmp.csv',delimiter=',',skiprows=1); \
 	  s=n.polyfit(d[:,0],d[:,1],1); assert abs(s[1]-123)<25 and abs(s[0]+2)<0.05, s; print('test_compare: passed')"
 
-test: build/test_core build/test_decode build/test_sim build/test_params build/test_native test_compare test_param_names
+test: build/test_core build/test_decode build/test_sim build/test_audio build/test_params build/test_native test_compare test_param_names
 	./build/test_core
 	./build/test_params
 	./build/test_native
 	./build/test_decode
 	./build/test_sim
+	./build/test_audio
 
 clean:
 	rm -rf build
