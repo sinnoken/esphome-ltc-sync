@@ -1,5 +1,7 @@
 menu "LTC node"
 
+    comment "These are only the built-in defaults. A settings file in NVS (console: set / save) overrides them."
+
     choice LTC_ROLE
         prompt "Role"
         default LTC_ROLE_NODE
@@ -137,6 +139,26 @@ menu "LTC node"
             int "PPS GPIO (-1 = none)"
             range -1 21
             default -1
+
+        config LTC_LED_GPIO
+            int "Locked LED GPIO (-1 = none)"
+            range -1 21
+            default 20
+            help
+                20 = D7 on the carrier PCB. On = locked.
+
+        config LTC_BATTERY_GPIO
+            int "Battery ADC GPIO (-1 = none)"
+            range -1 21
+            default 3
+            help
+                3 = D1 on the carrier PCB (battery divider).
+
+        config LTC_BATTERY_DIVIDER
+            string "Battery divider (battery voltage = ADC voltage x this)"
+            default "2.0"
+            help
+                1.0 .. 10.0. A string because Kconfig has no float type.
 
         config LTC_INVERT
             bool "Invert output polarity"

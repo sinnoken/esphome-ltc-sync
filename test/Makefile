@@ -23,13 +23,17 @@ build/test_core: test_core.cpp ../components/ltc_gen/ltc_core.h $(LTC_OBJS)
 build/test_decode: test_decode.cpp ../components/ltc_gen/ltc_core.h $(LTC_OBJS)
 	$(CXX) $(CXXFLAGS) $< $(LTC_OBJS) -o $@
 
-build/test_params: test_params.cpp ../components/ltc_gen/ltc_params.h ../components/ltc_gen/ltc_core.h | build
+build/test_params: test_params.cpp ../components/ltc_gen/ltc_settings.h ../components/ltc_gen/ltc_params.h ../components/ltc_gen/ltc_core.h | build
 	$(CXX) $(CXXFLAGS) $< -o $@
 
-# ltc_params.h PARAMS must list exactly the YAML options of __init__.py
+# ltc_settings.h PARAMS must list exactly the YAML options of __init__.py
 # (pins, sensors and time_id are wiring, not parameters)
 test_param_names:
 	python3 check_params.py
+
+# native firmware: native-only rules and settings-file round trip (firmware/idf/host_test)
+build/test_native: ../firmware/idf/host_test/test_native_check.cpp ../firmware/idf/main/native_check.h ../components/ltc_gen/ltc_settings.h | build
+	$(CXX) $(CXXFLAGS) -I../components/ltc_gen -I../firmware/idf/main $< -o $@
 
 build/test_sim: test_sim.cpp ../components/ltc_gen/ltc_core.h | build
 	$(CXX) $(CXXFLAGS) $< -o $@
@@ -44,9 +48,10 @@ test_compare: build/gen_wav
 	python3 -c "import numpy as n; d=n.loadtxt('build/cmp.csv',delimiter=',',skiprows=1); \
 	  s=n.polyfit(d[:,0],d[:,1],1); assert abs(s[1]-123)<25 and abs(s[0]+2)<0.05, s; print('test_compare: passed')"
 
-test: build/test_core build/test_decode build/test_sim build/test_params test_compare test_param_names
+test: build/test_core build/test_decode build/test_sim build/test_params build/test_native test_compare test_param_names
 	./build/test_core
 	./build/test_params
+	./build/test_native
 	./build/test_decode
 	./build/test_sim
 

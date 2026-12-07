@@ -33,9 +33,9 @@
 - **XIAO ESP32C3 直接貼焊**（郵票孔），電池經底板接到 XIAO 底部的 BAT+ / BAT− 焊盤。這兩個焊盤被模組蓋住，所以底板對應位置是**金屬化通孔**（1.0 mm 孔、0.3 mm 環），從板子背面伸烙鐵進去焊。GND 那個孔有熱隔離輻條，避免熱被大面積銅箔吸走。做法參考 [Seeed 論壇討論](https://forum.seeedstudio.com/t/soldering-of-bat-and-thermal-pads-on-esp32-c3-to-a-motherboard/267939)。
 - 輸出級和麥克風直通：同 [docs/hardware.md](../docs/hardware.md)（R1 220k mic、R2 4.7k line、R3 1k、C2 22 nF、C1 1 µF）。
 - 電池：JST-PH 2.0 → 滑動開關 → XIAO VBAT。**開關要在 ON 才能充電。**
-- 電池電壓：VBAT ÷ 2（220k / 220k）→ GPIO3（ADC），HA 上顯示「Battery Voltage」。
-- USB 供電偵測：5V ÷ 2（100k / 100k）→ GPIO10，混合版用來「插 USB 就保持上線」（只有 `ltc-node.yaml` 有這段註解掉的範例，解除註解即可；`ltc-node-lowpower.yaml`、`ltc-node-online.yaml` 沒有）。
-- 鎖定 LED：GPIO20 → 330 Ω → 紅色 LED。
+- 電池電壓：VBAT ÷ 2（220k / 220k）→ GPIO3（ADC），由元件讀取（YAML `battery_pin: GPIO3`、`battery_voltage:`），HA 上顯示「Battery Voltage」。不要再另外加 `adc` sensor。
+- USB 供電偵測：5V ÷ 2（100k / 100k）→ GPIO10，混合版用來「插 USB 就保持上線」（`ltc-node.yaml` 有這段註解掉的範例，解除註解即可）。
+- 鎖定 LED：GPIO20 → 330 Ω → 紅色 LED，由元件直接驅動（YAML `led_pin: GPIO20`）。
 
 | XIAO | GPIO | 用途 |
 |---|---|---|
@@ -45,7 +45,7 @@
 | D7 | GPIO20 | 鎖定 LED |
 | D10 | GPIO10 | USB 供電偵測 |
 
-根目錄三份 YAML 已經改成這個腳位。
+根目錄的 `ltc-node.yaml` 已經改成這個腳位。
 
 ## 在 JLCPCB 下單
 

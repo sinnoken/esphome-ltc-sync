@@ -11,7 +11,7 @@ ESPHome external component（`components/ltc_gen`）：ESP32 產生 SMPTE LTC，
 
 - 每次工作有結果（功能完成、測試通過或失敗、使用者回報實測數據、決策改變），就更新 `PROGRESS.md`：狀態表、測試清單打勾並附結果摘要、最後更新日期。
 - 實機狀態只能依使用者提供的數據或 log 標 ✅；沒有就維持 ⬜。模擬或編譯通過不等於實機驗證。
-- 發版時同步更新 `CHANGELOG.md`，以及三份根目錄 YAML 的 `project_version`。
+- 發版時同步更新 `CHANGELOG.md`，以及根目錄 `ltc-node.yaml` 的 `project_version`。
 
 ## 結構
 
@@ -20,7 +20,7 @@ ESPHome external component（`components/ltc_gen`）：ESP32 產生 SMPTE LTC，
 - `components/ltc_gen/ltc_gen.{h,cpp}`：ESPHome 轉接層（YAML setter、HA 實體、wifi / time 元件、preferences 版 Store、lambda API 轉呼叫）
 - `components/ltc_gen/ltc_params.h`：參數定義、預設值、驗證、儲存 key 與 Store 介面（不依賴 ESPHome，供未來原生 ESP-IDF 韌體共用）
 - `components/ltc_gen/__init__.py`：YAML schema 與驗證
-- 根目錄 `ltc-node.yaml`：唯一的產品 YAML（混合版）；`ltc-node-lowpower.yaml`、`ltc-node-online.yaml` 過渡中、下個版本移除。型號規劃見 `docs/models.md`
+- 根目錄 `ltc-node.yaml`：唯一的產品 YAML；電源模式（hybrid / low_power / always_online）是設定，不再分檔。型號規劃見 `docs/models.md`
 - `examples/`：`ltc-node-espnow.yaml`（ESP-NOW node）、`ltc-master.yaml`（master）、`ltc-master-wifi.yaml`（master，接 Home Assistant、用 NTP 時刻當 timecode）、`secrets.example.yaml`
 - `test/`：主機測試（`test_core.cpp`、`test_decode.cpp`、`test_sim.cpp`、`gen_wav.cpp`）
 - `test/hw/`：實機測試與基準用的獨立 YAML 與工具（`codec_bench`、`espnow_bench`、`espnow_proto`、`espnow_ts`、`heat`）；不在 CI 的 YAML 矩陣裡
@@ -41,7 +41,7 @@ esphome -s ltc_source components config ltc-node.yaml   # 根目錄 YAML 用本�
 ## CI
 
 - CI 只在 `components/`、根目錄 YAML、`examples/`、`test/`、`tools/`、`firmware/`、`ci.yml` 有變動時才跑；文件更新不會觸發。
-- 把相關修改整理成一次推送，不要為了小改動連續推很多次（每次都會跑 6 個 ESPHome 韌體編譯、1 個原生 ESP-IDF 編譯（`idf-build`，`firmware/idf`）加 1 個主機測試 job）。
+- 把相關修改整理成一次推送，不要為了小改動連續推很多次（每次都會跑 4 個 ESPHome 韌體編譯、1 個原生 ESP-IDF 編譯（`idf-build`，`firmware/idf`）加 1 個主機測試 job）。
 - ESPHome 版本固定在 workflow 的 `ESPHOME_VERSION`；升級要刻意做，並在 PROGRESS.md 記錄。
 
 ## Git

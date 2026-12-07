@@ -86,6 +86,9 @@ class LtcGen : public Component {
     line_pin_ = pin;
     cfg_.has_line_pin = pin != nullptr;
   }
+  void set_led_pin(InternalGPIOPin *pin) { led_pin_ = pin; }
+  void set_battery_pin(InternalGPIOPin *pin) { battery_pin_ = pin; }
+  void set_battery_divider(float d) { battery_divider_ = d; }
   void set_initial_level(uint8_t l) { cfg_.output_level = l; }
   void set_invert(bool v) { cfg_.invert = v; }
   void set_role(Role r) { cfg_.role = r; }
@@ -106,7 +109,7 @@ class LtcGen : public Component {
   void set_online_timeout(uint32_t ms) { cfg_.online_timeout_ms = ms; }
   void set_after_change(uint32_t ms) { cfg_.after_change_ms = ms; }
   void set_usb_keeps_online(bool v) { cfg_.usb_keeps_online = v; }
-  void set_always_online_default(bool v) { cfg_.always_online = v; }
+  void set_power_mode_default(uint8_t m) { cfg_.power_mode = (ltc_params::PowerMode) m; }
 #ifdef LTC_GEN_USE_TIME
   void set_time(time::RealTimeClock *t) { host_.time = t; }
 #endif
@@ -115,6 +118,7 @@ class LtcGen : public Component {
   void set_sync_error_sensor(sensor::Sensor *s) { sync_error_sensor_ = s; }
   void set_phase_error_sensor(sensor::Sensor *s) { phase_error_sensor_ = s; }
   void set_temperature_sensor(sensor::Sensor *s) { temperature_sensor_ = s; }
+  void set_battery_sensor(sensor::Sensor *s) { battery_sensor_ = s; }
 #endif
 #ifdef USE_TEXT_SENSOR
   void set_timecode_sensor(text_sensor::TextSensor *s) { timecode_sensor_ = s; }
@@ -145,8 +149,11 @@ class LtcGen : public Component {
   void set_online_minutes(float m) { dev_.set_online_minutes(m); }
   uint32_t settings_rev() const { return dev_.settings_rev(); }
   void reset_settings() { dev_.reset_settings(); }
-  // Hybrid: stay online all the time (keeps an iPhone hotspot from hiding, as
-  // the phone sees a connected device). Per node, saved in flash, not synced.
+  // Hybrid power mode, per node, saved in flash, not synced: "hybrid",
+  // "low_power" (no online phase) or "always_online" (keeps an iPhone hotspot
+  // from hiding, as the phone sees a connected device; ~2x power).
+  bool set_power_mode(const std::string &m) { return dev_.set_power_mode(m); }
+  std::string get_power_mode() const { return dev_.get_power_mode(); }
   void set_always_online(bool v) { dev_.set_always_online(v); }
   bool get_always_online() const { return dev_.get_always_online(); }
   // Output level (per node, saved in flash): "mic" or "line" (needs line_pin).
@@ -166,13 +173,18 @@ class LtcGen : public Component {
   InternalGPIOPin *pin_{nullptr};
   InternalGPIOPin *pps_pin_{nullptr};
   InternalGPIOPin *line_pin_{nullptr};
+  InternalGPIOPin *led_pin_{nullptr};
+  InternalGPIOPin *battery_pin_{nullptr};
+  float battery_divider_{2.0f};
   uint32_t last_publish_ms_{0};
+  uint32_t battery_published_{0};
 
 #ifdef USE_SENSOR
   sensor::Sensor *ppm_sensor_{nullptr};
   sensor::Sensor *sync_error_sensor_{nullptr};
   sensor::Sensor *phase_error_sensor_{nullptr};
   sensor::Sensor *temperature_sensor_{nullptr};
+  sensor::Sensor *battery_sensor_{nullptr};
 #endif
 #ifdef USE_TEXT_SENSOR
   text_sensor::TextSensor *timecode_sensor_{nullptr};

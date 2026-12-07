@@ -18,7 +18,7 @@
 | 設定 | 選項 | 說明 |
 |---|---|---|
 | 角色 | 接收器（預設）/ 基地台 | 見下方「時間怎麼來」 |
-| 電源 | 開機上線 N 分鐘後省電（預設 30 分）/ 一直上線（Always Online）/ 不上線 | 取代原本的混合版、online 版、純省電版 |
+| 電源（`power_mode`） | `hybrid`（預設：開機上線 N 分鐘後省電，預設 30 分）/ `always_online`（一直上線）/ `low_power`（不上線） | 取代原本的混合版、online 版、純省電版；每台各自，不同步，HA 的「Power Mode」下拉選單 |
 | 輸出準位 | mic / line | 每台各自，不同步 |
 | fps、對時間隔、上線時間 | — | 全組同步 |
 | 參考音 | 開 / 關、輸出模式 1 / 2、播第幾軌 | 之後實作 |
@@ -39,20 +39,20 @@
 
 ## 對外的兩種用法
 
-- **手機模式**：接收器 × N，加一支開熱點的手機。iPhone 沒有裝置連著時可能收起熱點：讓手機停在熱點畫面，或把一台接收器的 Always Online 打開。
+- **手機模式**：接收器 × N，加一支開熱點的手機。iPhone 沒有裝置連著時可能收起熱點：讓手機停在熱點畫面，或把一台接收器的 Power Mode 設成 `always_online`。
 - **基地台模式**：接收器 × N，加一台基地台；有手機熱點時基地台當備援，沒有手機時基地台當時鐘。要參考音就用有 line-in 的基地台。
 
 ## 和現有檔案的對應（過渡期）
 
 | 現在 | 之後 |
 |---|---|
-| `ltc-node.yaml`（混合版） | 唯一的韌體（接收器 / 基地台用設定切換） |
-| `ltc-node-lowpower.yaml`（純省電版） | 併入：電源設定「不上線」 |
-| `ltc-node-online.yaml`（online 版） | 併入：Always Online |
+| `ltc-node.yaml` | 唯一的產品 YAML（預設 `power_mode: hybrid`）；之後接收器 / 基地台用設定切換 |
+| `ltc-node-lowpower.yaml`（純省電版） | 已移除（2026-12-07），改用 `power_mode: low_power` |
+| `ltc-node-online.yaml`（online 版） | 已移除（2026-12-07），改用 `power_mode: always_online`（舊檔用 `source: wifi`；接手機熱點時效果相同） |
 | `examples/ltc-node-espnow.yaml` | 併入：接收器自動聽基地台 |
 | `examples/ltc-master.yaml`、`ltc-master-wifi.yaml` | 併入：角色「基地台」 |
 
-舊檔名在過渡期保留一個版本，內容改為引用新檔並標示即將移除。
+兩份舊 YAML 已刪除，不再保留。
 
 ## 兩種韌體
 
@@ -68,7 +68,8 @@
 ## 實作狀態
 
 - [x] 移除熱點保持器（2026-12-07）。
-- [x] Always Online 設定與開關（2026-12-07，`1a8ff3b`）。
-- [x] 第 1 步：純省電版、online 版併入（改成設定；兩份 YAML 標為過渡，下個版本移除）（2026-12-07，`17f75fb`）。
+- [x] Always Online 設定與開關（2026-12-07，`1a8ff3b`）；之後改成 `power_mode`（見下）。
+- [x] 第 1 步：純省電版、online 版併入（改成設定；兩份舊 YAML 已刪除）（2026-12-07，`17f75fb`）。
+- [x] 電源模式 `power_mode`（hybrid / low_power / always_online，每台各自存 flash、可隨時改；HA 的「Power Mode」取代「Always Online」開關）；鎖定 LED（`led_pin`）與電池電壓（`battery_pin` / `battery_voltage`）搬進元件，原生韌體共用（2026-12-07；尚未實機驗證）。參數表集中在 `ltc_settings.h`。
 - [ ] 第 2 步：角色設定；基地台跟隨熱點並在熱點頻道轉播；接收器同一窗收兩種訊號、熱點優先、找不到熱點不換頻道；ESP-NOW 接收器與 master 併入。實機測試：關熱點 → 接收器改跟基地台且不跳號 → 熱點回來切回。
 - [ ] 待定：熱點重開（TSF 歸零）時，基地台是否維持原時間軸，讓 timecode 不跳號（可能順便解決「熱點重開會跳號」）。

@@ -1,6 +1,6 @@
 # 專案進度
 
-最後更新：2026-12-07
+最後更新：2026-12-07（晚）
 
 ## 目標與原則
 
@@ -36,6 +36,9 @@
 | 裝置層與 ESPHome 解耦（`ltc_device`，ESPHome 版只剩轉接） | ✅ | ✅ Mac 本機編譯 3 份 YAML | — | ⬜ 行為應不變，待燒錄確認 |
 | 原生 ESP-IDF 韌體（`firmware/idf`，Kconfig 參數、NVS） | ✅ | ✅ Mac 本機 idf.py | ✅ 時間碼解析與 Python 版比對 | ⬜ |
 | 本機 CI（`tools/local_ci.sh` + pre-push hook） | ✅ | — | ✅ Mac 上 quick / full 跑過 | — |
+| 鎖定 LED、電池電壓搬進元件（`led_pin`、`battery_pin`、`battery_voltage`；原生版同樣有） | ✅ | ✅ Mac 本機 | — | ⬜ |
+| 電源模式選項 `power_mode`（hybrid / low_power / always_online，取代 lowpower、online 兩份 YAML） | ✅ | ✅ Mac 本機 | ✅ 參數表 | ⬜ 功能測試第 9 項 |
+| 原生版設定檔（NVS 裡的 JSON）與 USB 序列埠指令（show/get/set/save/export/import…） | ✅ | ✅ Mac 本機 idf.py，無警告 | ✅ 參數表、JSON、native_check | ⬜ |
 | mic / line 軟體切換（兩個電阻抽頭） | ✅ | ✅ | — | ⬜ |
 | `tools/ltc_compare.py` | ✅ | — | ✅ 合成訊號 | ⬜ |
 | 底板 PCB v0.4（JLCPCB 檔案，選用） | ✅ | — | ✅ 自動間距 / 連通檢查、Gerber 可解析 | ⬜ 未打樣 |
@@ -273,3 +276,7 @@
 | 2026-12-07 | 兩種韌體（ESPHome 版、原生 ESP-IDF 版）放同一個 repo、同一個 main，用資料夾分（`firmware/idf/`），不用 branch；共用核心留在 `components/ltc_gen/`（ESPHome 從那裡抓 external component）。裝置層 `ltc_device`（RMT、無線電、對時、電源、設定同步）只依賴 ESP-IDF，兩種韌體共用；ESPHome 版只剩轉接 | 使用者同意。核心只有一份，兩種韌體不會分岔、ESP-NOW 封包與 sync group 保持互通；CI 一次編兩種 |
 | 2026-12-07 | 原生版第一版範圍：沒有 HA / 網頁 / OTA / 上線模式 / wifi 來源；參數用 Kconfig，熱點名稱必填；仍參加 ESP-NOW 設定同步（收得到 ESPHome 版 node 改的 fps 等，自己不廣播） | 先求能動、與 ESPHome 版互通；設定介面（序列埠、BLE 或網頁）之後再決定 |
 | 2026-12-07 | 本機 CI：Mac 上 `tools/local_ci.sh`（quick：主機測試 + 所有 YAML 的 esphome config；full：加完整編譯與原生版）由 pre-push hook 依變動自動選擇，`SKIP_LOCAL_CI=1` 或 `--no-verify` 可跳過 | 使用者要求；推上 GitHub 前先擋錯、省 CI 次數。第一次跑就抓到 `ltc_core.h` 少 `#include <algorithm>`（GitHub 的 GCC 剛好放過） |
+| 2026-12-07 | 只有一種韌體：`ltc-node-lowpower.yaml`、`ltc-node-online.yaml` 提前刪除（原定下個版本），行為改成每台的選項 `power_mode`（hybrid / low_power / always_online，取代 Always Online 開關；舊的 always_online 設定與存檔自動轉換）。角色 receiver / base 與時間來源也要改成選項（進行中） | 使用者要求：lowpower、online 版要轉成選項，base / receiver 也是選項；逐項確認後同意提前移除 |
+| 2026-12-07 | 鎖定 LED 與電池電壓是產品功能，搬進共用的 `ltc_device`（YAML 選項 `led_pin`、`battery_pin`、`battery_divider`、`battery_voltage`），不再寫在 YAML 的 output / adc 裡 | 原本寫在 YAML 層，原生版就沒有；搬進共用層後兩種韌體一致 |
+| 2026-12-07 | 設定檔：`ltc_settings.h` 一張參數表（型別、範圍、範圍歸屬、可否即時套用、文字與 JSON 格式），key 名稱等於 YAML 選項名稱；原生版的設定檔是存在 NVS 的一份 JSON，疊在 Kconfig 內建預設之上，第一個介面是 USB 序列埠指令，之後的網頁讀寫同一份 JSON | 使用者：原生版先定義設定檔再長網頁；存 NVS 不改分割表，export / import 可批次灌設定 |
+| 2026-12-07 | Release 依晶片分檔（C3 / S3 / 經典 ESP32 × ESPHome / 原生），硬體用獨立的 `hw-*` tag，兩者用 `boards/` 的板子設定檔連接；角色與自動切換做完後實作 | 使用者同意。功能與腳位都是設定後，韌體只跟晶片有關；C3 與 S3 同一份程式、各編一次 |

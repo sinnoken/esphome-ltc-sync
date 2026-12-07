@@ -44,7 +44,7 @@ GPIO 輸出 0 / 3.3 V 方波。相機要 mic level，錄音機要 line level，�
 - 軟體一次只讓一隻腳輸出 LTC，另一隻腳設成高阻抗（輸入模式）。浮空的那顆電阻沒有電流，不影響輸出。
   - **mic**：約 15 mV p-p，給相機的 mic 輸入。
   - **line**：約 0.6 V p-p（約 -10 dBV），給錄音機或相機的 line 輸入。
-- 切換方式：混合版 / online 版在 HA 或網頁的「Output Level」下拉選單；要固定在某個位準就用 `ltc-node.yaml` 的 `output_level:` 設初始值（`ltc-node-lowpower.yaml` 為過渡檔，下個版本移除）。每台各自記在 flash，**不會同步**（相機和錄音機要的不一樣）。
+- 切換方式：在 HA 或網頁的「Output Level」下拉選單；要固定在某個位準就用 `ltc-node.yaml` 的 `output_level:` 設初始值。每台各自記在 flash，**不會同步**（相機和錄音機要的不一樣）。
 - 切換時 LTC 會中斷約 0.1 秒，請在架設時切，不要在錄影中切。
 - 相機上把該聲道錄音電平調到峰值約 -20 dBFS，**關掉 AGC / 自動電平**。LTC 只放一個聲道，另一聲道可以留給機頭收音。
 - 只需要一種電平時，只接那一顆電阻，YAML 裡不設 `line_pin` 即可（只接 R1 = 固定 mic）。
@@ -60,7 +60,7 @@ GPIO 輸出 0 / 3.3 V 方波。相機要 mic level，錄音機要 line level，�
 
 - 相機的 plug-in power 會照常經過 Ring 供應給麥克風；Tip 上有 1 µF 隔直電容擋著。
 - 麥克風路徑上**完全沒有主動元件**，ESP32 壞掉或沒電時，麥克風照樣能錄。
-- **省電模式下 node 只接收、從不發射**：被動掃描、被動收 beacon，ESP-NOW 設定也是被動收。所以不會有手機那種「嗒嗒嗒」的發射干擾。⚠️ 混合版在**上線期間**（開機後 30 分鐘、插著 USB 時）會連 Wi-Fi 並發射，錄音前請確認已進省電模式（HA 裡裝置變成離線 / unavailable，或序列埠 log 出現 `Entering low-power mode`），或在 `ltc-node.yaml` 把上線時間設成 0（`online_timeout: 0s`，學到熱點名稱後就不再上線；純省電的 `ltc-node-lowpower.yaml` 是過渡檔、下個版本移除）。⚠️ 打開 Always Online 時也會一直上線、一直發射。剩下可能的雜訊來源：
+- **省電模式下 node 只接收、從不發射**：被動掃描、被動收 beacon，ESP-NOW 設定也是被動收。所以不會有手機那種「嗒嗒嗒」的發射干擾。⚠️ 混合版在**上線期間**（開機後 30 分鐘、插著 USB 時）會連 Wi-Fi 並發射，錄音前請確認已進省電模式（HA 裡裝置變成離線 / unavailable，或序列埠 log 出現 `Entering low-power mode`），或在 `ltc-node.yaml` 設 `power_mode: low_power`（開機後不上線；只有還不知道熱點名稱時會先上線一次學名稱）。⚠️ `power_mode: always_online` 時也會一直上線、一直發射。剩下可能的雜訊來源：
   1. **對時視窗的接收電流**（15 → 85 mA 的跳變）：電池浮接，而且只在一點接地，電流不會流過 Sleeve，所以理論上影響很小。如果實測聽得到，就改成 `resync_interval: 0s`，校正完之後無線電就不會再開。
   2. **LTC 串音到 R 聲道**：LTC 電平開低（相機上約 -30 到 -20 dBFS 就夠解碼），加上 C2（22 nF）讓邊緣變緩、減少高頻諧波。
   3. **CPU 的時脈雜訊**：音訊線盡量短，用隔離線；必要時在輸出線套一顆磁環。
@@ -80,8 +80,8 @@ GPIO 輸出 0 / 3.3 V 方波。相機要 mic level，錄音機要 line level，�
 |---|---|---|
 | D3 | GPIO5 | LTC 輸出（mic 抽頭，220 kΩ） |
 | D4 | GPIO6 | LTC 輸出（line 抽頭，4.7 kΩ） |
-| D7 | GPIO20 | 鎖定 LED（經 330 Ω 接 LED 到 GND） |
-| D1 | GPIO3 | 電池電壓（VBAT ÷ 2，ADC） |
+| D7 | GPIO20 | 鎖定 LED（經 330 Ω 接 LED 到 GND；YAML `led_pin`，元件直接驅動） |
+| D1 | GPIO3 | 電池電壓（VBAT ÷ 2，ADC；YAML `battery_pin`、`battery_voltage`，不要再另外加 `adc` sensor） |
 | D10 | GPIO10 | USB 供電偵測（5V ÷ 2） |
 
 避免使用 strapping pin（C3 的 GPIO2、8、9）當 LTC 輸出。

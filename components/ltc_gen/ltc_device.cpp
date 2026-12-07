@@ -7,6 +7,7 @@
 #include <time.h>
 
 #include <driver/gpio.h>
+#include <esp_adc/adc_cali_scheme.h>
 #include <esp_event.h>
 #include <esp_mac.h>
 #include <esp_netif.h>
@@ -21,6 +22,8 @@ namespace ltc_device {
 static const char *const TAG = "ltc_gen";
 static const uint8_t BROADCAST[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
 static const uint32_t TEMP_PERIOD_MS = 5000;
+static const uint32_t BATTERY_PERIOD_MS = 60000;
+static const uint32_t LED_PERIOD_MS = 100;
 
 LtcDevice *LtcDevice::instance_ = nullptr;
 
@@ -35,7 +38,7 @@ void LtcDevice::apply_config_() {
   channel_ = cfg_.channel != 0 ? cfg_.channel : 1;
   resync_ms_ = cfg_.resync_ms;
   online_timeout_ms_ = cfg_.online_timeout_ms;
-  always_online_ = cfg_.always_online;
+  power_mode_ = cfg_.power_mode;
 }
 
 // ---------------------------------------------------------------------------
@@ -45,12 +48,12 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   static Host no_host;
   if (started_) return false;
   cfg_ = cfg;
-  cfg_.has_line_pin = hw.line_gpio >= 0;
+  cfg_.has_line_pin = hw.line_pin >= 0;
   hw_ = hw;
   store_ = &store;
   host_ = host != nullptr ? host : &no_host;
   const char *err = ltc_params::validate(cfg_);
-  if (err == nullptr && hw_.ltc_gpio < 0) err = "no LTC output pin";
+  if (err == nullptr && hw_.pin < 0) err = "no LTC output pin";
   if (err != nullptr) {
     ESP_LOGE(TAG, "Invalid configuration: %s", err);
     return false;
@@ -77,12 +80,17 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
         hotspot_ssid_ = sp.ssid;
       }
     }
-    uint8_t ao;
-    if (store_->load(ltc_params::keys::ALWAYS_ONLINE, &ao) && ao <= 1) always_online_ = ao == 1;
+    uint8_t pm, ao;
+    if (store_->load(ltc_params::keys::POWER_MODE, &pm) && pm <= 2) {
+      power_mode_ = (ltc_params::PowerMode) pm;
+    } else if (store_->load(ltc_params::keys::ALWAYS_ONLINE, &ao) && ao == 1) {
+      power_mode_ = ltc_params::PowerMode::ALWAYS_ONLINE;  // saved by an older version
+    }
     // without a known hotspot name we must go online once to learn it,
     // even with online_timeout 0 (otherwise the node could never sync)
-    online_ = always_online_ || ltc_core::hybrid_starts_online(online_timeout_ms_, !hotspot_ssid_.empty());
-    online_until_ms_ = boot_ms_ + online_timeout_ms_;
+    uint32_t first_online = low_power_mode_() ? 0 : online_timeout_ms_;
+    online_ = always_online_() || ltc_core::hybrid_starts_online(first_online, !hotspot_ssid_.empty());
+    online_until_ms_ = boot_ms_ + first_online;
     // straight to low power: the host's Wi-Fi may already have started (switched off in loop())
     wifi_off_pending_ = !online_;
   }
@@ -91,7 +99,7 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   if (q_ == nullptr) return false;
 
   // --- output level (per node, not synced) ---
-  if (hw_.line_gpio >= 0) {
+  if (hw_.line_pin >= 0) {
     uint8_t lv;
     if (store_->load(ltc_params::keys::OUTPUT_LEVEL, &lv) && lv <= 1) level_ = lv;
   } else {
@@ -103,10 +111,17 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   if (rmt_new_copy_encoder(&ecfg, &enc_) != ESP_OK) return false;
   if (!build_channel_(level_)) return false;
 
-  if (hw_.pps_gpio >= 0) {
-    gpio_reset_pin((gpio_num_t) hw_.pps_gpio);
-    gpio_set_direction((gpio_num_t) hw_.pps_gpio, GPIO_MODE_OUTPUT);
-    gpio_set_level((gpio_num_t) hw_.pps_gpio, 0);
+  if (hw_.led_pin >= 0) {
+    gpio_reset_pin((gpio_num_t) hw_.led_pin);
+    gpio_set_direction((gpio_num_t) hw_.led_pin, GPIO_MODE_OUTPUT);
+    gpio_set_level((gpio_num_t) hw_.led_pin, 0);
+  }
+  battery_init_();
+
+  if (hw_.pps_pin >= 0) {
+    gpio_reset_pin((gpio_num_t) hw_.pps_pin);
+    gpio_set_direction((gpio_num_t) hw_.pps_pin, GPIO_MODE_OUTPUT);
+    gpio_set_level((gpio_num_t) hw_.pps_pin, 0);
   }
 
   // --- engine ---
@@ -389,7 +404,7 @@ bool LtcDevice::rmt_done_cb_(rmt_channel_handle_t ch, const rmt_tx_done_event_da
   e.type = Event::FRAME_DONE;
   e.local_us = esp_timer_get_time();
   uint32_t started = ++self->isr_done_;
-  if (self->hw_.pps_gpio >= 0) gpio_set_level((gpio_num_t) self->hw_.pps_gpio, self->pps_flag_[started % RING]);
+  if (self->hw_.pps_pin >= 0) gpio_set_level((gpio_num_t) self->hw_.pps_pin, self->pps_flag_[started % RING]);
   BaseType_t woken = pdFALSE;
   xQueueSendFromISR(self->q_, &e, &woken);
   return woken == pdTRUE;
@@ -520,8 +535,8 @@ bool LtcDevice::build_channel_(uint8_t level) {
     rmt_del_channel(chan_);
     chan_ = nullptr;
   }
-  int active = (level == 1 && hw_.line_gpio >= 0) ? hw_.line_gpio : hw_.ltc_gpio;
-  int idle = (hw_.line_gpio < 0) ? -1 : (active == hw_.ltc_gpio ? hw_.line_gpio : hw_.ltc_gpio);
+  int active = (level == 1 && hw_.line_pin >= 0) ? hw_.line_pin : hw_.pin;
+  int idle = (hw_.line_pin < 0) ? -1 : (active == hw_.pin ? hw_.line_pin : hw_.pin);
   release_pin(idle);
   rmt_tx_channel_config_t cfg = {};
   cfg.gpio_num = (gpio_num_t) active;
@@ -547,8 +562,8 @@ bool LtcDevice::set_output_level(const std::string &level) {
   int parsed = ltc_params::parse_level(level);
   if (parsed < 0) return false;
   uint8_t lv = (uint8_t) parsed;
-  if (lv == 1 && hw_.line_gpio < 0) return false;
-  if (hw_.line_gpio >= 0 && store_->save(ltc_params::keys::OUTPUT_LEVEL, lv)) store_->flush();  // rare: write now
+  if (lv == 1 && hw_.line_pin < 0) return false;
+  if (hw_.line_pin >= 0 && store_->save(ltc_params::keys::OUTPUT_LEVEL, lv)) store_->flush();  // rare: write now
   Event e = {};
   e.type = Event::SET_LEVEL;
   e.value = lv;
@@ -604,6 +619,14 @@ void LtcDevice::loop() {
   if (hybrid_) power_manager_();
   if (settings_enabled_()) settings_loop_();
   if (cfg_.role == Role::MASTER) master_timebase_();
+  if (now - last_led_ms_ >= LED_PERIOD_MS) {
+    last_led_ms_ = now;
+    update_led_();
+  }
+  if (adc_ != nullptr && (battery_readings_ == 0 || now - last_battery_ms_ >= BATTERY_PERIOD_MS)) {
+    last_battery_ms_ = now;
+    read_battery_();
+  }
   if (now - last_temp_ms_ >= TEMP_PERIOD_MS) {
     last_temp_ms_ = now;
     read_temperature_();
@@ -717,7 +740,7 @@ bool LtcDevice::usb_host_connected_() {
 
 void LtcDevice::power_manager_() {
   uint32_t now = now_ms_();
-  bool hold = charging_ || ota_active_ || always_online_ || usb_host_connected_();
+  bool hold = charging_ || ota_active_ || always_online_() || usb_host_connected_();
   if (online_) {
     if (hold) {
       if ((int32_t) (online_until_ms_ - (now + 60000)) < 0) online_until_ms_ = now + 60000;
@@ -769,18 +792,29 @@ void LtcDevice::go_online_(uint32_t until_ms) {
 
 void LtcDevice::enter_low_power() {
   if (!hybrid_) return;
-  if (always_online_) set_always_online(false);  // the button means "now", so it also ends always-online
+  if (always_online_()) set_power_mode("hybrid");  // the button means "now", so it also ends always-online
   if (online_) online_until_ms_ = now_ms_();
 }
 
-void LtcDevice::set_always_online(bool v) {
-  if (!hybrid_) return;
-  if (v == always_online_) return;
-  always_online_ = v;
-  uint8_t b = v ? 1 : 0;
-  if (store_->save(ltc_params::keys::ALWAYS_ONLINE, b)) store_->flush();
-  ESP_LOGI(TAG, "Always online: %s", v ? "on (stays connected to the hotspot)" : "off");
-  if (!v && online_) online_until_ms_ = now_ms_() + cfg_.after_change_ms;  // low power after the usual grace time
+bool LtcDevice::set_power_mode(const std::string &mode) {
+  ltc_params::PowerMode m;
+  if (!ltc_params::parse_power_mode(mode, &m)) return false;
+  if (!hybrid_) return false;  // only nodes that can go online (hotspot source with the host's Wi-Fi)
+  if (m == power_mode_) return true;
+  power_mode_ = m;
+  uint8_t b = (uint8_t) m;
+  if (store_->save(ltc_params::keys::POWER_MODE, b)) store_->flush();
+  ESP_LOGI(TAG, "Power mode: %s", ltc_params::power_mode_name(m));
+  uint32_t now = now_ms_();
+  if (m == ltc_params::PowerMode::ALWAYS_ONLINE) {
+    if (!online_) want_online_ = true;
+  } else if (m == ltc_params::PowerMode::HYBRID) {
+    if (online_) online_until_ms_ = now + cfg_.after_change_ms;  // low power after the usual grace time
+    else want_online_ = true;                                    // online for the regular online time
+  } else if (online_) {
+    online_until_ms_ = now + cfg_.after_change_ms;  // low power: leave after the grace time
+  }
+  return true;
 }
 
 void LtcDevice::go_online() {
@@ -1070,6 +1104,8 @@ Snapshot LtcDevice::snapshot() {
   portEXIT_CRITICAL(&lock_);
   r.locked = r.stats.locked && r.synced;
   r.temperature = last_temp_;
+  r.battery_v = battery_v_;
+  r.battery_readings = battery_readings_;
   r.state = state_text_(r.stats, r.synced, anchor);
   return r;
 }
@@ -1082,7 +1118,7 @@ std::string LtcDevice::state_text_(const ltc_core::Stats &st, bool synced, int64
     s = cfg_.source == Source::ESPNOW ? "waiting for master" : (cfg_.source == Source::WIFI ? "waiting for wifi" : "waiting for hotspot");
   else if (cfg_.source == Source::WIFI)
     s = synced ? "online (beacon sync)" : "wifi lost, free-run";
-  else if (hybrid_ && online_ && always_online_)
+  else if (hybrid_ && online_ && always_online_())
     s = synced ? "online (always)" : "online, waiting for sync";
   else if (hybrid_ && online_)
     s = synced ? "online, low power in " + std::to_string((int) ((int32_t) (online_until_ms_ - now_ms_()) / 60000 + 1)) + " min"
@@ -1139,6 +1175,75 @@ void LtcDevice::save_model_() {
   if (store_->save(ltc_params::keys::TEMP_MODEL, p))
     ESP_LOGI(TAG, "Saved temperature model c0=%.3f c1=%.4f c2=%.5f (learned %.1f..%.1f C)", p.c0, p.c1, p.c2, p.lo,
              p.hi);
+}
+
+// ---------------------------------------------------------------------------
+// locked LED and battery voltage (board features, same on every build)
+// ---------------------------------------------------------------------------
+void LtcDevice::update_led_() {
+  if (hw_.led_pin < 0) return;
+  portENTER_CRITICAL(&lock_);
+  int on = (stats_.locked && synced_) ? 1 : 0;
+  portEXIT_CRITICAL(&lock_);
+  if (on != led_state_) {
+    led_state_ = on;
+    gpio_set_level((gpio_num_t) hw_.led_pin, on);
+  }
+}
+
+void LtcDevice::battery_init_() {
+  if (hw_.battery_pin < 0) return;
+  adc_unit_t unit;
+  if (adc_oneshot_io_to_channel(hw_.battery_pin, &unit, &adc_ch_) != ESP_OK) {
+    ESP_LOGE(TAG, "battery_pin GPIO%d is not an ADC pin", hw_.battery_pin);
+    return;
+  }
+  adc_oneshot_unit_init_cfg_t ucfg = {};
+  ucfg.unit_id = unit;
+  if (adc_oneshot_new_unit(&ucfg, &adc_) != ESP_OK) {
+    ESP_LOGE(TAG, "ADC unit %d busy (another adc sensor?): no battery voltage", (int) unit + 1);
+    adc_ = nullptr;
+    return;
+  }
+  adc_oneshot_chan_cfg_t ccfg = {};
+  ccfg.atten = ADC_ATTEN_DB_12;  // up to ~3.1 V at the pin
+  ccfg.bitwidth = ADC_BITWIDTH_DEFAULT;
+  adc_oneshot_config_channel(adc_, adc_ch_, &ccfg);
+  // factory calibration (eFuse), as ESPHome's adc sensor does
+#if ADC_CALI_SCHEME_CURVE_FITTING_SUPPORTED
+  adc_cali_curve_fitting_config_t cal = {};
+  cal.unit_id = unit;
+  cal.chan = adc_ch_;
+  cal.atten = ADC_ATTEN_DB_12;
+  cal.bitwidth = ADC_BITWIDTH_DEFAULT;
+  if (adc_cali_create_scheme_curve_fitting(&cal, &cali_) != ESP_OK) cali_ = nullptr;
+#elif ADC_CALI_SCHEME_LINE_FITTING_SUPPORTED
+  adc_cali_line_fitting_config_t cal = {};
+  cal.unit_id = unit;
+  cal.atten = ADC_ATTEN_DB_12;
+  cal.bitwidth = ADC_BITWIDTH_DEFAULT;
+  if (adc_cali_create_scheme_line_fitting(&cal, &cali_) != ESP_OK) cali_ = nullptr;
+#endif
+  if (cali_ == nullptr) ESP_LOGW(TAG, "ADC not calibrated: battery voltage is approximate");
+}
+
+void LtcDevice::read_battery_() {
+  int sum = 0, n = 0;
+  for (int i = 0; i < 8; i++) {
+    int raw;
+    if (adc_oneshot_read(adc_, adc_ch_, &raw) != ESP_OK) continue;
+    int mv;
+    if (cali_ != nullptr) {
+      if (adc_cali_raw_to_voltage(cali_, raw, &mv) != ESP_OK) continue;
+    } else {
+      mv = raw * 3100 / 4095;
+    }
+    sum += mv;
+    n++;
+  }
+  if (n == 0) return;
+  battery_v_ = (float) sum / n / 1000.0f * hw_.battery_divider;
+  battery_readings_++;
 }
 
 }  // namespace ltc_device

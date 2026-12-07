@@ -61,7 +61,7 @@
 | 6 | OTA | 略過（ESPHome 內建；實際使用時順便確認） |
 | 7 | 輸出電平 | ⬜（電壓屬統一量測） |
 | 8 | 麥克風直通雜訊 | ⬜（統一量測） |
-| 9 | Always Online | ⬜（尚未在實機測） |
+| 9 | Power Mode | ⬜（尚未在實機測） |
 | 10 | log_stats 狀態行 | ⬜（尚未在實機測） |
 | 11 | 對時視窗提早結束 | ⬜（尚未在實機測） |
 | R1 | ESP-NOW 對時 | ✅ 2026-12-06 |
@@ -83,7 +83,7 @@
 
 - 步驟：開手機熱點（2.4 GHz；iPhone 要開「最大化相容性」，並停在個人熱點畫面），node 開機，看序列埠。
 - 預期 log：
-  - 純省電版：「Hotspot '…' on channel …」→「Initial sync done, free-running」。
+  - 沒有 `wifi:`（不上線、`hotspot_ssid` 寫在 YAML）：「Hotspot '…' on channel …」→「Initial sync done, free-running」。
   - 混合版（上線中，已連上熱點）：直接出現「Initial sync done, free-running」（沿用 Wi-Fi 連線的頻道，不會印 Hotspot 那行）。
   - 兩者 LED 都會亮。
 - 通過：開機後約 30 秒內鎖定（LT-2）。v0.3.0 提早結束對時視窗後，開機到「Initial sync done」實測 26 秒（19:33:42 → 19:34:08），原本 29.3 秒。
@@ -130,11 +130,14 @@
 
 - 屬於實體量測，等電路穩定後統一做；方法見 [hardware.md 的驗證方法](hardware.md)。
 
-### 9. Always Online
+### 9. Power Mode
 
-- 步驟：混合版開機上線，在 HA 打開「Always Online」開關；等過 `online_timeout`（可先把 Online Time After Power-on 調短）與「最後一次改設定後」的時間，確認不會進省電。再按「Enter Low Power」。重開機一次，看開關是否保留。
-- 預期：Sync State 顯示「online (always)」（已對到時）；log「Always online: on (stays connected to the hotspot)」；按「Enter Low Power」會先關掉 Always Online（log「Always online: off」）再進省電；開關狀態每台各自存 flash，不同步。
-- 通過：打開期間一直上線、HA 不離線；按鈕可結束；重開機後保留。iPhone 熱點在沒有其他裝置時不會被收起來。
+- 步驟：
+  1. 混合版開機上線，在 HA 把「Power Mode」選成 `always_online`；等過 `online_timeout`（可先把 Online Time After Power-on 調短）與「最後一次改設定後」的時間，確認不會進省電。再按「Enter Low Power」。重開機一次，看模式是否保留。
+  2. 選成 `low_power`：確認不再因為時間到而上線（插電腦 USB 時仍保持上線）；重開機後保留，且開機後不上線（已知熱點名稱的情況下）。
+  3. 選成 `hybrid`：回到開機上線一段時間再省電。
+- 預期：`always_online` 時 Sync State 顯示「online (always)」（已對到時），log「Power mode: always_online」；按「Enter Low Power」會先把模式改回 `hybrid`（log「Power mode: hybrid」）再進省電；改成 `low_power` 時 log「Power mode: low_power」；模式每台各自存 flash，不同步。
+- 通過：`always_online` 期間一直上線、HA 不離線；按鈕可結束；三種模式重開機後都保留；`low_power` 不再自己上線。iPhone 熱點在沒有其他裝置時不會被收起來。
 
 ### 10. log_stats 狀態行
 

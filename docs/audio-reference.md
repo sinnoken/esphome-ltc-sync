@@ -17,7 +17,7 @@
 | 時間來源 | 熱點 beacon、ESP-NOW master 或已連線 AP（`source: hotspot` / `espnow` / `wifi`），定期對時 | 音訊封包本身，持續對時 |
 | L 軌 | LTC | LTC（不變） |
 | L / R | L = LTC，R = 麥克風直通 | 見下方「輸出模式」：mode 1 R 軌可疊加兩軌混音；mode 2 L / R = 廣播兩軌 |
-| 無線電 | 只在對時視窗開（混合版上線期間、打開 Always Online 時一直開） | 一直開 |
+| 無線電 | 只在對時視窗開（混合版上線期間、`power_mode: always_online` 時一直開） | 一直開 |
 | 發送端 | 不需要（手機熱點） | ESP-NOW master 加上音訊輸入 |
 
 ## 時間怎麼對

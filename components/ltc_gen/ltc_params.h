@@ -10,6 +10,8 @@
 //   BUILD  - fixed in the build (YAML / Kconfig); first-boot default at most
 //   SYNCED - changed on one device, the whole sync group follows (SettingsPacket)
 //   NODE   - per device, saved in flash, never synced
+//   BOARD  - wiring (GPIO numbers)
+// The full parameter table (types, text / JSON form) is in ltc_settings.h.
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -21,7 +23,14 @@ namespace ltc_params {
 
 enum class Role : uint8_t { NODE = 0, MASTER = 1 };
 enum class Source : uint8_t { HOTSPOT = 0, ESPNOW = 1, WIFI = 2 };
-enum class Scope : uint8_t { BUILD, SYNCED, NODE };
+// Hybrid node (hotspot source with Wi-Fi): when it is online (HA, OTA, web).
+//   HYBRID        online after boot for online_timeout, then low power
+//   LOW_POWER     no online phase (only to learn an unknown hotspot name, or
+//                 while USB / charging / OTA hold it online)
+//   ALWAYS_ONLINE never low power (keeps a phone hotspot awake; ~2x power)
+enum class PowerMode : uint8_t { HYBRID = 0, LOW_POWER = 1, ALWAYS_ONLINE = 2 };
+// BOARD: wiring (GPIO numbers); a build / settings-file value like BUILD.
+enum class Scope : uint8_t { BUILD, SYNCED, NODE, BOARD };
 
 struct Config {
   // what this device is
@@ -47,12 +56,22 @@ struct Config {
   uint32_t online_timeout_ms = 1800000;  // SYNCED
   uint32_t after_change_ms = 120000;
   bool usb_keeps_online = true;
-  bool always_online = false;         // NODE (first-boot default)
+  PowerMode power_mode = PowerMode::HYBRID;  // NODE (first-boot default)
   // settings sync
   bool settings_sync = true;
   std::string sync_group = "ltc";
   // diagnostics
   uint32_t log_stats_ms = 0;
+};
+
+// Wiring. -1 = not connected.
+struct Board {
+  int pin = -1;        // LTC output, mic-level resistor tap (required)
+  int line_pin = -1;   // line-level resistor tap
+  int pps_pin = -1;    // pulse at every second boundary
+  int led_pin = -1;    // "locked" LED (on = locked)
+  int battery_pin = -1;  // ADC input for the battery voltage
+  float battery_divider = 2.0f;  // battery voltage = ADC voltage x divider
 };
 
 // FNV-1 32-bit, identical to ESPHome's fnv1_hash(): sync group ids and
@@ -91,6 +110,16 @@ inline const char *fps_name(ltc_core::Rate r) {
 // 0 mic, 1 line; -1 unknown
 inline int parse_level(const std::string &s) { return s == "mic" ? 0 : s == "line" ? 1 : -1; }
 inline const char *level_name(uint8_t l) { return l == 1 ? "line" : "mic"; }
+inline bool parse_power_mode(const std::string &s, PowerMode *m) {
+  if (s == "hybrid") *m = PowerMode::HYBRID;
+  else if (s == "low_power") *m = PowerMode::LOW_POWER;
+  else if (s == "always_online") *m = PowerMode::ALWAYS_ONLINE;
+  else return false;
+  return true;
+}
+inline const char *power_mode_name(PowerMode m) {
+  return m == PowerMode::LOW_POWER ? "low_power" : m == PowerMode::ALWAYS_ONLINE ? "always_online" : "hybrid";
+}
 
 // Minutes from a number entity / UI -> ms, clamped to 0..24 h (NaN and negatives -> 0).
 constexpr float MAX_MINUTES = 1440.0f;
@@ -111,6 +140,7 @@ inline const char *validate(const Config &c) {
   if (c.channel > 13) return "channel must be 1..13 (0 = not set)";
   if (c.hotspot_ssid.size() > 32) return "hotspot_ssid is longer than 32 bytes";
   if (c.output_level > 1) return "output_level must be mic or line";
+  if ((uint8_t) c.power_mode > 2) return "power_mode must be hybrid, low_power or always_online";
   if (c.output_level == 1 && !c.has_line_pin) return "output_level: line needs line_pin";
   if ((uint8_t) c.rate > 3) return "fps must be 24, 25, 29.97df or 30";
   if (c.start_frames < 0 || (uint64_t) c.start_frames >= ltc_core::frames_per_day(c.rate))
@@ -120,41 +150,12 @@ inline const char *validate(const Config &c) {
   return nullptr;
 }
 
-// Parameter list for a UI or a settings dump (key = YAML option name).
-struct ParamInfo {
-  const char *key;
-  Scope scope;
-  const char *help;
-};
-static const ParamInfo PARAMS[] = {
-    {"role", Scope::BUILD, "node or master"},
-    {"source", Scope::BUILD, "hotspot, espnow or wifi"},
-    {"hotspot_ssid", Scope::BUILD, "phone hotspot name; empty = learned while online"},
-    {"channel", Scope::BUILD, "Wi-Fi channel; 0 = scan for the hotspot"},
-    {"initial_window", Scope::BUILD, "longest first sync window (>= 9 s)"},
-    {"window", Scope::BUILD, "longest regular sync window (>= 1 s)"},
-    {"resync_interval", Scope::SYNCED, "time between sync windows in low power; 0 = only at boot"},
-    {"temperature_compensation", Scope::BUILD, "use the chip temperature sensor"},
-    {"persist_temperature_model", Scope::BUILD, "save the learned temperature curve"},
-    {"fps", Scope::SYNCED, "24, 25, 29.97df or 30"},
-    {"start_timecode", Scope::BUILD, "timecode at network time 0 (node) or at boot (master)"},
-    {"output_offset_us", Scope::BUILD, "constant output delay correction"},
-    {"output_level", Scope::NODE, "mic or line"},
-    {"invert", Scope::BUILD, "invert the output polarity"},
-    {"online_timeout", Scope::SYNCED, "hybrid: online this long after boot"},
-    {"online_after_change", Scope::BUILD, "hybrid: low power this long after a change"},
-    {"usb_keeps_online", Scope::BUILD, "hybrid: stay online while a USB host is connected"},
-    {"always_online", Scope::NODE, "hybrid: never go to low power"},
-    {"settings_sync", Scope::BUILD, "take part in settings sync"},
-    {"sync_group", Scope::BUILD, "only devices of the same group sync settings"},
-    {"log_stats", Scope::BUILD, "status line on the log every N; 0 = off"},
-};
-
 // Storage keys (ESPHome hashes them into preference ids; NVS can use them as is).
 namespace keys {
 constexpr const char *SETTINGS = "ltc_gen_settings";            // ltc_core::SettingsPacket (SYNCED)
 constexpr const char *OUTPUT_LEVEL = "ltc_gen_level";           // uint8_t (NODE)
-constexpr const char *ALWAYS_ONLINE = "ltc_gen_always_online";  // uint8_t (NODE)
+constexpr const char *POWER_MODE = "ltc_gen_power_mode";        // uint8_t PowerMode (NODE)
+constexpr const char *ALWAYS_ONLINE = "ltc_gen_always_online";  // uint8_t, before power_mode: read once to migrate
 constexpr const char *HOTSPOT_SSID = "ltc_gen_ssid";            // char[33] (learned)
 constexpr const char *TEMP_MODEL = "ltc_gen_temp_model";        // temperature model (learned)
 }  // namespace keys

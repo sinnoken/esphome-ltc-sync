@@ -1,4 +1,6 @@
-# ESPHome LTC timecode node - default "hybrid" edition.
+# ESPHome LTC timecode node: the one firmware (role, power mode and output are
+# settings). Power mode (per node, "Power Mode" in Home Assistant):
+#   hybrid (default, shown below) | low_power (no online phase) | always_online
 #
 #   power on ──> ONLINE (Wi-Fi, Home Assistant, web UI, OTA)
 #                 │  30 min after boot, or 2 min after the last setting change,
@@ -24,7 +26,8 @@ substitutions:
   project_version: "v0.3.0"
   ltc_source: "github://sinnoken/esphome-ltc-sync@main"
   # Power
-  online_timeout: "30min"       # stay online this long after power-on
+  power_mode: hybrid            # first-boot default: hybrid | low_power | always_online ("Power Mode" in HA)
+  online_timeout: "30min"       # hybrid: stay online this long after power-on
   online_after_change: "2min"   # ... or go to low power this long after a setting change
   resync_interval: "10min"      # low-power resync (online it syncs every minute)
   # Timecode
@@ -36,6 +39,7 @@ substitutions:
   ltc_pin: GPIO5                # D3: mic-level tap (220k)
   line_pin: GPIO6               # D4: line-level tap (4.7k), see docs/hardware.md
   led_pin: GPIO20               # D7, "locked" LED (carrier PCB, hardware/pcb)
+  battery_pin: GPIO3            # D1, VBAT/2 (carrier PCB)
   # Network
   wifi_power_save: light
   timezone: ""
@@ -107,11 +111,15 @@ ltc_gen:
   source: hotspot               # + wifi: above = hybrid; hotspot name learned while online
   pin: ${ltc_pin}
   line_pin: ${line_pin}
+  led_pin: ${led_pin}             # on = locked
+  battery_pin: ${battery_pin}     # carrier PCB: VBAT/2
+  battery_divider: 2.0
   output_level: ${output_level}
   fps: "${fps}"
   start_timecode: "${start_timecode}"
   output_offset_us: ${output_offset_us}
   resync_interval: ${resync_interval}
+  power_mode: ${power_mode}
   online_timeout: ${online_timeout}
   online_after_change: ${online_after_change}
   usb_keeps_online: true
@@ -121,21 +129,14 @@ ltc_gen:
     name: "Sync State"
   locked:
     name: "Locked"
-    on_press:
-      - output.turn_on: lock_led
-    on_release:
-      - output.turn_off: lock_led
   ppm:
     name: "Clock Error"
   sync_error:
     name: "Sync Error"
   temperature:
     name: "Chip Temperature"
-
-output:
-  - platform: gpio
-    pin: ${led_pin}
-    id: lock_led
+  battery_voltage:
+    name: "Battery Voltage"
 
 select:
   - platform: template
@@ -147,6 +148,18 @@ select:
     update_interval: 5s
     set_action:
       - lambda: id(ltc).set_output_level(x);
+  - platform: template
+    # per node, NOT synced. hybrid: online after power-on, then low power;
+    # low_power: no online phase (USB / charging still bring it online);
+    # always_online: never low power, keeps a phone hotspot awake (~2x power)
+    name: "Power Mode"
+    icon: mdi:wifi-cog
+    options: ["hybrid", "low_power", "always_online"]
+    entity_category: config
+    lambda: return id(ltc).get_power_mode();
+    update_interval: 5s
+    set_action:
+      - lambda: id(ltc).set_power_mode(x);
   # Settings below are SYNCED: change them on any online node and every node
   # in the same sync_group follows (low-power nodes within one resync interval).
   - platform: template
@@ -202,17 +215,6 @@ binary_sensor:
   #   on_release:
   #     - lambda: id(ltc).set_charging(false);
 
-switch:
-  - platform: template
-    name: "Always Online"          # per node, NOT synced: keeps a phone hotspot awake; ~2x power
-    icon: mdi:wifi-lock
-    entity_category: config
-    lambda: return id(ltc).get_always_online();
-    turn_on_action:
-      - lambda: id(ltc).set_always_online(true);
-    turn_off_action:
-      - lambda: id(ltc).set_always_online(false);
-
 button:
   - platform: template
     name: "Enter Low Power"
@@ -245,14 +247,6 @@ button:
     entity_category: config
 
 sensor:
-  - platform: adc                # battery (carrier PCB: VBAT/2 on GPIO3)
-    pin: GPIO3
-    name: "Battery Voltage"
-    attenuation: 12db
-    update_interval: 60s
-    filters:
-      - multiply: 2.0
-    entity_category: diagnostic
   - platform: template
     name: "Settings Revision"
     icon: mdi:counter

@@ -12,3 +12,7 @@ CONFIG_FREERTOS_HZ=1000
 
 # 日誌層級 INFO：實機計時資料用 log_stats 印出，不需要 DEBUG 洪水
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+
+# 序列埠主控台走 USB-Serial-JTAG（XIAO ESP32C3 的 USB 口）；log 也從同一個口出來。
+# 已有舊的 sdkconfig 時，這行不會覆蓋，需刪除 sdkconfig 或在 menuconfig 改。
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y

@@ -39,14 +39,10 @@ ltc_gen:
   persist_temperature_model: true
   output_offset_us: 0
   # No wifi here, so entities have no frontend; add logger.log in on_value to
-  # see them on the serial log (docs/functional-tests.md). The locked binary
-  # sensor can drive an LED, see below.
+  # see them on the serial log (docs/functional-tests.md), or use log_stats.
+  led_pin: GPIO20               # XIAO D7: status LED, on = locked
   locked:
     name: "${name} locked"
-    on_press:
-      - output.turn_on: lock_led
-    on_release:
-      - output.turn_off: lock_led
   timecode:
     name: "${name} timecode"
   sync_state:
@@ -57,9 +53,3 @@ ltc_gen:
     name: "${name} sync error"
   temperature:
     name: "${name} temperature"
-
-# Optional status LED on XIAO D7 / GPIO20 (on = locked), same as the templates
-output:
-  - platform: gpio
-    pin: GPIO20
-    id: lock_led

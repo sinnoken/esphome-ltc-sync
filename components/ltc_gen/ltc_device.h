@@ -23,6 +23,8 @@
 #if SOC_TEMP_SENSOR_SUPPORTED
 #include <driver/temperature_sensor.h>
 #endif
+#include <esp_adc/adc_cali.h>
+#include <esp_adc/adc_oneshot.h>
 
 #include "ltc_core.h"
 #include "ltc_params.h"
@@ -32,11 +34,7 @@ namespace ltc_device {
 using Role = ltc_params::Role;
 using Source = ltc_params::Source;
 
-struct Hardware {
-  int ltc_gpio = -1;   // mic-level resistor tap (always used)
-  int line_gpio = -1;  // line-level resistor tap, -1 = none
-  int pps_gpio = -1;   // optional pulse at every second boundary, -1 = none
-};
+using Hardware = ltc_params::Board;  // GPIO numbers, -1 = not connected
 
 // What the surrounding firmware provides. The defaults describe a device that
 // drives the radio itself (native firmware, or ESPHome without wifi:).
@@ -71,6 +69,8 @@ struct Snapshot {
   bool synced;
   bool locked;     // stats.locked && synced
   float temperature;  // NAN if unknown
+  float battery_v;    // NAN if no battery_pin / not read yet
+  uint32_t battery_readings;  // counts up with every new battery value
   std::string state;  // Sync State text
 };
 
@@ -98,8 +98,11 @@ class LtcDevice {
   void set_online_minutes(float m);
   uint32_t settings_rev() const { return settings_.rev; }
   void reset_settings();
-  void set_always_online(bool v);
-  bool get_always_online() const { return always_online_; }
+  bool set_power_mode(const std::string &mode);  // "hybrid", "low_power", "always_online"
+  std::string get_power_mode() const { return ltc_params::power_mode_name(power_mode_); }
+  // older API: always online on / off (off = hybrid)
+  void set_always_online(bool v) { set_power_mode(v ? "always_online" : "hybrid"); }
+  bool get_always_online() const { return always_online_(); }
   bool set_output_level(const std::string &level);
   std::string get_output_level() const { return ltc_params::level_name(level_); }
   std::string timecode() const;
@@ -152,6 +155,9 @@ class LtcDevice {
   void note_window_progress_();
   void forget_bssid_();
   void save_model_();
+  void battery_init_();
+  void read_battery_();
+  void update_led_();
 
   // config
   ltc_params::Config cfg_;
@@ -197,6 +203,15 @@ class LtcDevice {
   temperature_sensor_handle_t tsens_{nullptr};
 #endif
   float last_temp_{NAN};
+  // battery ADC and locked LED
+  adc_oneshot_unit_handle_t adc_{nullptr};
+  adc_channel_t adc_ch_{};
+  adc_cali_handle_t cali_{nullptr};
+  float battery_v_{NAN};
+  uint32_t battery_readings_{0};
+  uint32_t last_battery_ms_{0};
+  uint32_t last_led_ms_{0};
+  int led_state_{-1};
 
   // shared between task / callbacks / loop (guarded by lock_)
   portMUX_TYPE lock_ = portMUX_INITIALIZER_UNLOCKED;
@@ -248,7 +263,9 @@ class LtcDevice {
   bool ota_active_{false};
   uint32_t online_until_ms_{0};
   uint32_t online_timeout_ms_{1800000};
-  bool always_online_{false};
+  ltc_params::PowerMode power_mode_{ltc_params::PowerMode::HYBRID};
+  bool always_online_() const { return power_mode_ == ltc_params::PowerMode::ALWAYS_ONLINE; }
+  bool low_power_mode_() const { return power_mode_ == ltc_params::PowerMode::LOW_POWER; }
   std::string learned_ssid_;
   bool ssid_configured_{false};  // hotspot_ssid configured (wins over the learned one)
   wifi_ps_type_t saved_ps_{WIFI_PS_NONE};

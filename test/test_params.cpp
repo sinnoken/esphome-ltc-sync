@@ -1,5 +1,6 @@
-// Unit tests for ltc_params.h (parameters, validation, storage interface).
-#include "../components/ltc_gen/ltc_params.h"
+// Unit tests for ltc_params.h / ltc_settings.h (parameters, validation,
+// settings file, storage interface).
+#include "../components/ltc_gen/ltc_settings.h"
 
 #include <cmath>
 #include <cstdio>
@@ -31,7 +32,7 @@ static void test_defaults() {
   CHECK(c.initial_window_ms == 12000 && c.window_ms == 3000, "windows");
   CHECK(c.resync_ms == 600000, "resync");
   CHECK(c.online_timeout_ms == 1800000 && c.after_change_ms == 120000, "online times");
-  CHECK(c.usb_keeps_online && !c.always_online, "online flags");
+  CHECK(c.usb_keeps_online && c.power_mode == PowerMode::HYBRID, "online flags");
   CHECK(c.settings_sync && c.sync_group == "ltc", "settings sync");
   CHECK(c.temperature_compensation && c.persist_model, "temperature");
   CHECK(default_resync_ms(Source::WIFI) == 60000 && default_resync_ms(Source::ESPNOW) == 600000, "resync default");
@@ -117,9 +118,9 @@ static void test_tables() {
   const size_t n = sizeof(PARAMS) / sizeof(PARAMS[0]);
   for (size_t i = 0; i < n; i++)
     for (size_t j = i + 1; j < n; j++) CHECK(strcmp(PARAMS[i].key, PARAMS[j].key) != 0, "dup %s", PARAMS[i].key);
-  const char *k[] = {keys::SETTINGS, keys::OUTPUT_LEVEL, keys::ALWAYS_ONLINE, keys::HOTSPOT_SSID, keys::TEMP_MODEL};
-  for (size_t i = 0; i < 5; i++)
-    for (size_t j = i + 1; j < 5; j++) CHECK(fnv1_hash(k[i]) != fnv1_hash(k[j]), "key hash clash %s", k[i]);
+  const char *k[] = {keys::SETTINGS, keys::OUTPUT_LEVEL, keys::ALWAYS_ONLINE, keys::POWER_MODE, keys::HOTSPOT_SSID, keys::TEMP_MODEL};
+  for (size_t i = 0; i < 6; i++)
+    for (size_t j = i + 1; j < 6; j++) CHECK(fnv1_hash(k[i]) != fnv1_hash(k[j]), "key hash clash %s", k[i]);
 }
 
 // A Store as a native build would write it (here: in memory).
@@ -166,6 +167,64 @@ static void test_store() {
   CHECK(st.flushes == 1, "flush");
 }
 
+// Settings file: every parameter round-trips through its text and JSON form.
+static void test_settings_file() {
+  Settings s;
+  s.board.pin = 5;
+  s.board.line_pin = 6;
+  s.board.led_pin = 20;
+  s.board.battery_pin = 3;
+  CHECK(finalize(s) == nullptr, "defaults with pins: %s", finalize(s));
+  for (const auto &p : PARAMS) {
+    Settings t = s;
+    CHECK(p.set(t, p.get(s)) == nullptr, "%s does not accept its own value '%s'", p.key, p.get(s).c_str());
+    CHECK(p.get(t) == p.get(s), "%s changed on round trip", p.key);
+  }
+  std::string j = to_json(s, true), w;
+  Settings t;
+  CHECK(from_json(t, j, &w) == nullptr && w.empty(), "json read back");
+  CHECK(to_json(t) == to_json(s), "json round trip");
+  // partial file: only the keys present change
+  Settings u = s;
+  CHECK(from_json(u, "{\"fps\": \"25\", \"invert\": true, \"channel\": 6}") == nullptr, "partial");
+  CHECK(u.cfg.rate == Rate::FPS_25 && u.cfg.invert && u.cfg.channel == 6 && u.board.pin == 5, "partial values");
+  // errors leave the settings unchanged and name the key
+  std::string bk;
+  Settings v = s;
+  CHECK(from_json(v, "{\"fps\": \"25\", \"channel\": 14}", nullptr, &bk) != nullptr && bk == "channel", "bad value");
+  CHECK(v.cfg.rate == s.cfg.rate, "failed import must not apply anything");
+  CHECK(from_json(v, "{\"version\": 99}") != nullptr, "newer file accepted");
+  CHECK(from_json(v, "[1,2]") != nullptr && from_json(v, "{\"fps\" \"25\"}") != nullptr, "bad json accepted");
+  CHECK(from_json(v, "{\"future_option\": 1}", &w) == nullptr && w.find("future_option") != std::string::npos,
+        "unknown key should only warn");
+  // start_timecode is checked against the final fps
+  Settings d = s;
+  CHECK(from_json(d, "{\"start_timecode\": \"01:01:00:00\", \"fps\": \"29.97df\"}") == nullptr, "tc set");
+  CHECK(finalize(d) != nullptr, "dropped label accepted at 29.97df");
+  CHECK(set_param(d, "start_timecode", "01:10:00:00") == nullptr && finalize(d) == nullptr, "10th minute label");
+  CHECK(set_param(d, "start_timecode", "1:2:3") != nullptr, "bad timecode format accepted");
+  // board rules
+  Settings b = s;
+  b.board.led_pin = 5;
+  CHECK(finalize(b) != nullptr, "shared GPIO accepted");
+  b = s;
+  b.board.pin = -1;
+  CHECK(finalize(b) != nullptr, "missing output pin accepted");
+  b = s;
+  b.board.line_pin = -1;
+  b.cfg.output_level = 1;
+  CHECK(finalize(b) != nullptr, "line level without line_pin accepted");
+  // text forms
+  uint32_t ms;
+  CHECK(parse_duration_ms("10min", &ms) && ms == 600000 && parse_duration_ms("0", &ms) && ms == 0, "durations");
+  CHECK(!parse_duration_ms("10", &ms) && !parse_duration_ms("5 days", &ms), "bad durations accepted");
+  CHECK(format_duration_ms(600000) == "10min" && format_duration_ms(90000) == "90s" && format_duration_ms(1500) == "1500ms",
+        "duration names");
+  int64_t f;
+  CHECK(parse_timecode("10:00:00;00", Rate::FPS_2997_DF, &f) == nullptr && f == 1078920, "29.97df 10h = %lld",
+        (long long) f);
+}
+
 int main() {
   test_defaults();
   test_validate();
@@ -174,6 +233,7 @@ int main() {
   test_hash();
   test_tables();
   test_store();
+  test_settings_file();
   if (failures) {
     printf("test_params: %d failure(s)\n", failures);
     return 1;

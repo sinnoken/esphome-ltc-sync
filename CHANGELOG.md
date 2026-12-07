@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- One firmware: `ltc-node-lowpower.yaml` and `ltc-node-online.yaml` are removed. Their behavior is the new per-node option `power_mode` (`hybrid` default, `low_power`: no online phase, `always_online`: never low power), a "Power Mode" select in Home Assistant replacing the "Always Online" switch. `always_online: true` in YAML and an "Always Online" value saved by older firmware are converted automatically. API: `set_power_mode()` / `get_power_mode()`.
+- Locked LED and battery voltage are component options now (`led_pin`, `battery_pin`, `battery_divider`, `battery_voltage`), the same on the native firmware. Replace the YAML `output:` + `locked: on_press` LED and the `adc` battery sensor with them (an `adc` sensor together with `battery_pin` is rejected).
+- `components/ltc_gen/ltc_settings.h`: the full parameter table (types, ranges, scopes, text and JSON form), the source of the native settings file; key names equal the YAML options (checked in CI).
+- Native firmware: settings file (JSON in NVS over the Kconfig defaults) and a USB-serial console (`show`, `get`, `set`, `save`, `export`, `import`, `reset`, `status`, `jam`, `sync`, `restart`).
+
 - `ltc-node-lowpower.yaml` and `ltc-node-online.yaml` are deprecated (removed in the next release): use `ltc-node.yaml` with `online_timeout: 0s` or the Always Online switch. Model and role plan in docs/models.md (receiver / base, one firmware, automatic time-source failover).
 - Hybrid node: `always_online` option and "Always Online" switch (per node, saved, not synced, off by default): the node never goes to low power and stays connected to the hotspot, which also keeps an iPhone hotspot from hiding. "Enter Low Power" turns it off.
 - Parameters decoupled from ESPHome: `components/ltc_gen/ltc_params.h` holds the option list, defaults, validation, name parsing, storage keys and record layouts and a small `Store` interface, with host tests (`test_params`, and a check that the list matches the YAML schema). The ESPHome component fills a `Config` and implements `Store` on its preferences; storage ids are unchanged, so saved settings and temperature models carry over. Groundwork for a native ESP-IDF firmware.

@@ -25,7 +25,7 @@ jobs:
       - run: pip install numpy   # test_compare (tools/ltc_compare.py)
       - name: project_version of the product YAMLs must match the tag
         run: |
-          for f in ltc-node.yaml ltc-node-lowpower.yaml ltc-node-online.yaml; do
+          for f in ltc-node.yaml; do
             v=$(grep -E '^\s*project_version:' "$f" | head -1 | sed -E 's/.*"(.*)".*/\1/')
             echo "$f: $v"
             [ "$v" = "$TAG" ] || { echo "::error file=$f::project_version $v != tag $TAG"; exit 1; }
@@ -44,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        file: [ltc-node, ltc-node-lowpower, ltc-node-online]
+        file: [ltc-node]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

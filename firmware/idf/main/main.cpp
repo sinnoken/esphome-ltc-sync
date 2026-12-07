@@ -1,13 +1,18 @@
-// 原生 ESP-IDF 版 LTC node 的入口。
-// 設定來自 Kconfig（idf.py menuconfig → "LTC node"），共用核心在 components/ltc_gen。
+// Entry point of the native ESP-IDF LTC node.
+// Layers, lowest first: built-in defaults (Kconfig) < settings file (JSON in NVS)
+// < values the device keeps itself (SYNCED from the group, NODE: output level, always online).
+// The USB-serial console edits the settings file; see README.md.
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
 #include "config.h"
+#include "console.h"
 #include "esp_log.h"
 #include "ltc_device.h"
-#include "ltc_params.h"
+#include "ltc_settings.h"
+#include "native_check.h"
 #include "nvs_store.h"
+#include "settings_file.h"
 
 static const char *TAG = "ltc_main";
 
@@ -16,41 +21,83 @@ static const char *TAG = "ltc_main";
 }
 
 extern "C" void app_main(void) {
+  using namespace ltc_params;
+
   static NvsStore store;
   if (!store.begin()) {
     ESP_LOGE(TAG, "NVS init failed, stopping");
     halt();
   }
 
-  static ltc_params::Config cfg;
-  if (!load_config_from_kconfig(&cfg)) {
-    ESP_LOGE(TAG, "configuration error, stopping (fix it in menuconfig)");
+  // 1. built-in defaults
+  static Settings base;
+  const char *e = settings_from_kconfig(&base);
+  if (e != nullptr) {
+    ESP_LOGE(TAG, "Kconfig value invalid: %s (fix it in menuconfig), stopping", e);
     halt();
   }
-  static Hardware hw = load_hardware_from_kconfig();
 
-  ESP_LOGI(TAG, "role=%s source=%s ssid=\"%s\" channel=%u fps=%s start_frames=%lld",
-           cfg.role == ltc_params::Role::MASTER ? "master" : "node",
-           cfg.source == ltc_params::Source::ESPNOW ? "espnow" : "hotspot", cfg.hotspot_ssid.c_str(),
-           (unsigned) cfg.channel, ltc_params::fps_name(cfg.rate), (long long) cfg.start_frames);
-  ESP_LOGI(TAG, "windows initial=%u ms regular=%u ms resync=%u ms temp_comp=%d persist=%d offset=%d us",
-           (unsigned) cfg.initial_window_ms, (unsigned) cfg.window_ms, (unsigned) cfg.resync_ms,
-           (int) cfg.temperature_compensation, (int) cfg.persist_model, (int) cfg.output_offset_us);
-  ESP_LOGI(TAG, "settings_sync=%d group=\"%s\" (id %08x) log_stats=%u ms",
-           (int) cfg.settings_sync, cfg.sync_group.c_str(),
-           (unsigned) ltc_params::fnv1_hash(cfg.sync_group), (unsigned) cfg.log_stats_ms);
-  ESP_LOGI(TAG, "gpio ltc=%d line=%d pps=%d invert=%d level=%s", hw.ltc_gpio, hw.line_gpio, hw.pps_gpio,
-           (int) cfg.invert, ltc_params::level_name(cfg.output_level));
+  // 2. settings file on top of the defaults; any problem ignores the whole file
+  static Settings settings;
+  settings = base;
+  std::string file_status = "none (Kconfig defaults)";
+  std::string json;
+  esp_err_t ferr = settings_file_read(&json);
+  if (ferr == ESP_OK) {
+    Settings t = base;
+    std::string warn, bad;
+    e = from_json(t, json, &warn, &bad);
+    if (e == nullptr) {
+      if (!warn.empty()) ESP_LOGW(TAG, "settings file: unknown keys ignored: %s", warn.c_str());
+      e = finalize(t);
+      if (e == nullptr) e = native_check(t);
+      if (e != nullptr) bad = "";
+    }
+    if (e == nullptr) {
+      settings = t;
+      file_status = "loaded from NVS";
+    } else {
+      ESP_LOGE(TAG, "settings file ignored: %s%s%s%s", e, bad.empty() ? "" : " (key \"", bad.c_str(),
+               bad.empty() ? "" : "\")");
+      ESP_LOGE(TAG, "booting with the Kconfig defaults; fix it with the console (set / save) or reset");
+      file_status = std::string("ignored at boot: ") + e;
+    }
+  } else if (ferr != ESP_ERR_NVS_NOT_FOUND) {
+    ESP_LOGW(TAG, "settings file not readable (%s), using the Kconfig defaults", esp_err_to_name(ferr));
+    file_status = std::string("unreadable: ") + esp_err_to_name(ferr);
+  }
+  bool from_file = file_status == "loaded from NVS";
+  if (!from_file) {
+    settings = base;
+    e = finalize(settings);
+    if (e == nullptr) e = native_check(settings);
+    if (e != nullptr) {
+      ESP_LOGE(TAG, "Kconfig defaults invalid: %s (fix them in menuconfig), stopping", e);
+      halt();
+    }
+  }
 
-  // 裝置層（與 ESPHome 版共用 components/ltc_gen/ltc_device.cpp）。
-  // Host 用預設值：無線電由裝置自己管（沒有 Home Assistant / 上線模式）。
+  const Config &cfg = settings.cfg;
+  const Board &hw = settings.board;
+  ESP_LOGI(TAG, "settings: %s; role=%s source=%s ssid=\"%s\" channel=%u fps=%s start=%s group=\"%s\"",
+           from_file ? "file" : "Kconfig defaults", cfg.role == Role::MASTER ? "master" : "node",
+           cfg.source == Source::ESPNOW ? "espnow" : "hotspot", cfg.hotspot_ssid.c_str(), (unsigned) cfg.channel,
+           fps_name(cfg.rate), settings.start_timecode.c_str(), cfg.sync_group.c_str());
+  ESP_LOGI(TAG, "gpio ltc=%d line=%d pps=%d led=%d battery=%d level=%s", hw.pin, hw.line_pin, hw.pps_pin, hw.led_pin,
+           hw.battery_pin, level_name(cfg.output_level));
+
+  // 3. the device layer (shared with the ESPHome build); the radio is the device's own
   static ltc_device::LtcDevice dev;
-  if (!dev.start(cfg, hw, store, nullptr)) {
+  if (!dev.start(settings.cfg, settings.board, store, nullptr)) {
     ESP_LOGE(TAG, "device start failed, stopping");
     halt();
   }
+
+  // 4. console (failure is not fatal)
+  if (!console_start(&dev, settings, settings, file_status)) ESP_LOGW(TAG, "console not available");
+
   for (;;) {
     dev.loop();
-    vTaskDelay(pdMS_TO_TICKS(10));
+    console_poll(10);  // console requests run here, in the task that calls dev.loop()
   }
 }

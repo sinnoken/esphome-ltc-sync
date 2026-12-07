@@ -35,6 +35,10 @@ CONF_FPS = "fps"
 CONF_INVERT = "invert"
 CONF_PPS_PIN = "pps_pin"
 CONF_LINE_PIN = "line_pin"
+CONF_LED_PIN = "led_pin"
+CONF_BATTERY_PIN = "battery_pin"
+CONF_BATTERY_DIVIDER = "battery_divider"
+CONF_BATTERY_VOLTAGE = "battery_voltage"
 CONF_OUTPUT_LEVEL = "output_level"
 CONF_INITIAL_WINDOW = "initial_window"
 CONF_WINDOW = "window"
@@ -54,7 +58,9 @@ CONF_HOTSPOT_SSID = "hotspot_ssid"
 CONF_ONLINE_TIMEOUT = "online_timeout"
 CONF_ONLINE_AFTER_CHANGE = "online_after_change"
 CONF_USB_KEEPS_ONLINE = "usb_keeps_online"
-CONF_ALWAYS_ONLINE = "always_online"
+CONF_ALWAYS_ONLINE = "always_online"  # before power_mode; still accepted
+CONF_POWER_MODE = "power_mode"
+POWER_MODES = {"hybrid": 0, "low_power": 1, "always_online": 2}
 CONF_SYNC_GROUP = "sync_group"
 CONF_SETTINGS_SYNC = "settings_sync"
 CONF_LOCKED = "locked"
@@ -95,6 +101,17 @@ def _tc_to_frames(tc, rate):
 
 
 def _validate_config(config):
+    if CONF_POWER_MODE in config and CONF_ALWAYS_ONLINE in config:
+        raise cv.Invalid("use power_mode only (always_online is the older form of power_mode: always_online)")
+    if CONF_BATTERY_VOLTAGE in config and CONF_BATTERY_PIN not in config:
+        raise cv.Invalid("battery_voltage needs battery_pin")
+    used = {}
+    for key in (CONF_PIN, CONF_LINE_PIN, CONF_PPS_PIN, CONF_LED_PIN, CONF_BATTERY_PIN):
+        if key in config:
+            num = config[key]["number"]
+            if num in used:
+                raise cv.Invalid(f"{key} and {used[num]} use the same GPIO{num}")
+            used[num] = key
     if config[CONF_OUTPUT_LEVEL] == "line" and CONF_LINE_PIN not in config:
         raise cv.Invalid("output_level: line needs line_pin (the line-level resistor tap)")
     if CONF_TIME_ID in config and config[CONF_ROLE] != "master":
@@ -116,6 +133,11 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_PPS_PIN): pins.internal_gpio_output_pin_schema,
             # second resistor tap for line level (docs/hardware.md); `pin` is the mic tap
             cv.Optional(CONF_LINE_PIN): pins.internal_gpio_output_pin_schema,
+            # "locked" LED (on = locked), driven by the component (same on the native firmware)
+            cv.Optional(CONF_LED_PIN): pins.internal_gpio_output_pin_schema,
+            # battery: ADC pin of a divider (carrier PCB: VBAT/2 on GPIO3), read every 60 s
+            cv.Optional(CONF_BATTERY_PIN): pins.internal_gpio_input_pin_schema,
+            cv.Optional(CONF_BATTERY_DIVIDER, default=2.0): cv.float_range(min=1.0, max=10.0),
             cv.Optional(CONF_OUTPUT_LEVEL, default="mic"): cv.one_of("mic", "line", lower=True),
             cv.Optional(CONF_INVERT, default=False): cv.boolean,
             cv.Optional(CONF_ROLE, default="node"): cv.one_of(*ROLES, lower=True),
@@ -129,7 +151,10 @@ CONFIG_SCHEMA = cv.All(
             # stay online while plugged into a computer (USB data connection)
             cv.Optional(CONF_USB_KEEPS_ONLINE, default=True): cv.boolean,
             # hybrid: never go to low power (first-boot default; HA switch saves per node)
-            cv.Optional(CONF_ALWAYS_ONLINE, default=False): cv.boolean,
+            # hybrid: online after boot (online_timeout), then low power; low_power: no
+            # online phase; always_online: never low power (first-boot default, saved per node)
+            cv.Optional(CONF_POWER_MODE): cv.one_of(*POWER_MODES, lower=True),
+            cv.Optional(CONF_ALWAYS_ONLINE): cv.boolean,  # older: true = power_mode: always_online
             # nodes with the same sync_group share fps / jam / intervals over ESP-NOW
             cv.Optional(CONF_SETTINGS_SYNC, default=True): cv.boolean,
             cv.Optional(CONF_SYNC_GROUP, default="ltc"): cv.string_strict,
@@ -182,6 +207,13 @@ CONFIG_SCHEMA = cv.All(
                 state_class=STATE_CLASS_MEASUREMENT,
                 entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
             ),
+            cv.Optional(CONF_BATTERY_VOLTAGE): sensor.sensor_schema(
+                unit_of_measurement="V",
+                accuracy_decimals=2,
+                device_class="voltage",
+                state_class=STATE_CLASS_MEASUREMENT,
+                entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
+            ),
             cv.Optional(CONF_TEMPERATURE): sensor.sensor_schema(
                 unit_of_measurement=UNIT_CELSIUS,
                 accuracy_decimals=1,
@@ -219,6 +251,11 @@ def _final_validate(config):
             "ltc_gen drives ESP-NOW directly; it cannot be combined with the 'espnow:' component."
         )
     for s in full.get("sensor", []):
+        if s.get("platform") == "adc" and CONF_BATTERY_PIN in config:
+            raise cv.Invalid(
+                "ltc_gen reads the battery itself (battery_pin / battery_voltage); "
+                "remove the adc sensor (both would claim the same ADC unit)."
+            )
         if s.get("platform") == "internal_temperature":
             raise cv.Invalid(
                 "ltc_gen uses the internal temperature sensor itself; use its 'temperature:' "
@@ -239,6 +276,7 @@ async def to_code(config):
     esp32.include_builtin_idf_component("esp_event")
     esp32.include_builtin_idf_component("esp_netif")
     esp32.include_builtin_idf_component("esp_driver_usb_serial_jtag")
+    esp32.include_builtin_idf_component("esp_adc")
 
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
@@ -249,6 +287,13 @@ async def to_code(config):
         lp = await cg.gpio_pin_expression(config[CONF_LINE_PIN])
         cg.add(var.set_line_pin(lp))
     cg.add(var.set_initial_level(1 if config[CONF_OUTPUT_LEVEL] == "line" else 0))
+    if CONF_LED_PIN in config:
+        led = await cg.gpio_pin_expression(config[CONF_LED_PIN])
+        cg.add(var.set_led_pin(led))
+    if CONF_BATTERY_PIN in config:
+        bat = await cg.gpio_pin_expression(config[CONF_BATTERY_PIN])
+        cg.add(var.set_battery_pin(bat))
+    cg.add(var.set_battery_divider(config[CONF_BATTERY_DIVIDER]))
     if CONF_PPS_PIN in config:
         pps = await cg.gpio_pin_expression(config[CONF_PPS_PIN])
         cg.add(var.set_pps_pin(pps))
@@ -260,7 +305,10 @@ async def to_code(config):
     cg.add(var.set_online_timeout(config[CONF_ONLINE_TIMEOUT].total_milliseconds))
     cg.add(var.set_after_change(config[CONF_ONLINE_AFTER_CHANGE].total_milliseconds))
     cg.add(var.set_usb_keeps_online(config[CONF_USB_KEEPS_ONLINE]))
-    cg.add(var.set_always_online_default(config[CONF_ALWAYS_ONLINE]))
+    mode = config.get(CONF_POWER_MODE)
+    if mode is None:
+        mode = "always_online" if config.get(CONF_ALWAYS_ONLINE, False) else "hybrid"
+    cg.add(var.set_power_mode_default(POWER_MODES[mode]))
     cg.add(var.set_settings_sync(config[CONF_SETTINGS_SYNC]))
     cg.add(var.set_sync_group(config[CONF_SYNC_GROUP]))
     if CONF_HOTSPOT_SSID in config:
@@ -299,6 +347,7 @@ async def to_code(config):
         (CONF_SYNC_ERROR, "set_sync_error_sensor"),
         (CONF_PHASE_ERROR, "set_phase_error_sensor"),
         (CONF_TEMPERATURE, "set_temperature_sensor"),
+        (CONF_BATTERY_VOLTAGE, "set_battery_sensor"),
     ):
         if key in config:
             s = await sensor.new_sensor(config[key])

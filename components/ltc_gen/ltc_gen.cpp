@@ -67,9 +67,12 @@ bool EspHomeHost::time_valid() const {
 // ---------------------------------------------------------------------------
 void LtcGen::setup() {
   ltc_device::Hardware hw;
-  hw.ltc_gpio = pin_->get_pin();
-  hw.line_gpio = line_pin_ != nullptr ? line_pin_->get_pin() : -1;
-  hw.pps_gpio = pps_pin_ != nullptr ? pps_pin_->get_pin() : -1;
+  hw.pin = pin_->get_pin();
+  hw.line_pin = line_pin_ != nullptr ? line_pin_->get_pin() : -1;
+  hw.pps_pin = pps_pin_ != nullptr ? pps_pin_->get_pin() : -1;
+  hw.led_pin = led_pin_ != nullptr ? led_pin_->get_pin() : -1;
+  hw.battery_pin = battery_pin_ != nullptr ? battery_pin_->get_pin() : -1;
+  hw.battery_divider = battery_divider_;
   if (!dev_.start(cfg_, hw, store_, &host_)) this->mark_failed();
 }
 
@@ -90,6 +93,10 @@ void LtcGen::publish_() {
   if (sync_error_sensor_ != nullptr && st.clock_valid) sync_error_sensor_->publish_state(st.sync_residual_us);
   if (phase_error_sensor_ != nullptr && st.clock_valid) phase_error_sensor_->publish_state(st.rms_err_us);
   if (temperature_sensor_ != nullptr && !std::isnan(s.temperature)) temperature_sensor_->publish_state(s.temperature);
+  if (battery_sensor_ != nullptr && s.battery_readings != battery_published_) {  // new reading every 60 s
+    battery_published_ = s.battery_readings;
+    battery_sensor_->publish_state(s.battery_v);
+  }
 #endif
 #ifdef USE_TEXT_SENSOR
   if (timecode_sensor_ != nullptr) {
@@ -112,6 +119,11 @@ void LtcGen::dump_config() {
   if (line_pin_ != nullptr) LOG_PIN("  Output pin (line): ", line_pin_);
   ESP_LOGCONFIG(TAG, "  Output level: %s", dev_.get_output_level().c_str());
   if (pps_pin_ != nullptr) LOG_PIN("  PPS pin: ", pps_pin_);
+  if (led_pin_ != nullptr) LOG_PIN("  LED pin: ", led_pin_);
+  if (battery_pin_ != nullptr) {
+    LOG_PIN("  Battery pin: ", battery_pin_);
+    ESP_LOGCONFIG(TAG, "  Battery divider: %.2f", battery_divider_);
+  }
   ESP_LOGCONFIG(TAG, "  Role: %s", c.role == Role::MASTER ? "master" : "node");
   if (c.role == Role::NODE) {
     if (c.source == Source::HOTSPOT) {
@@ -134,7 +146,7 @@ void LtcGen::dump_config() {
   if (dev_.hybrid()) {
     ESP_LOGCONFIG(TAG, "  Hybrid: online %" PRIu32 " s after boot, %" PRIu32 " s after a change; USB host keeps online: %s",
                   dev_.online_timeout_ms() / 1000, c.after_change_ms / 1000, YESNO(c.usb_keeps_online));
-    ESP_LOGCONFIG(TAG, "  Always online: %s", YESNO(dev_.get_always_online()));
+    ESP_LOGCONFIG(TAG, "  Power mode: %s", dev_.get_power_mode().c_str());
   }
 }
 
