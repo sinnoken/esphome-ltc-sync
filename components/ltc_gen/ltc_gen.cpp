@@ -26,20 +26,48 @@ namespace ltc_gen {
 
 static const char *const TAG = "ltc_gen";
 static const uint8_t BROADCAST[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
-static const uint32_t PREF_MAGIC = 0x4C54434E;  // "LTCN": v2 with the learned range
 static const uint32_t TEMP_PERIOD_MS = 5000;
 
 LtcGen *LtcGen::instance_ = nullptr;
 
 using ltc_core::Rate;
 
-static const char *rate_name(Rate r) {
-  switch (r) {
-    case Rate::FPS_24: return "24";
-    case Rate::FPS_25: return "25";
-    case Rate::FPS_2997_DF: return "29.97df";
-    default: return "30";
+static const char *rate_name(Rate r) { return ltc_params::fps_name(r); }
+
+// ---------------------------------------------------------------------------
+// storage and configuration (ESPHome side of ltc_params)
+// ---------------------------------------------------------------------------
+ESPPreferenceObject *PrefStore::get_(const char *key, size_t len) {
+  uint32_t id = ltc_params::fnv1_hash(key);
+  for (int i = 0; i < used_; i++)
+    if (slots_[i].id == id && slots_[i].len == len) return &slots_[i].pref;
+  if (used_ >= SLOTS) {
+    ESP_LOGE(TAG, "Too many stored records (%s not stored)", key);
+    return nullptr;
   }
+  slots_[used_] = {id, len, global_preferences->make_preference(len, id)};
+  return &slots_[used_++].pref;
+}
+bool PrefStore::load(const char *key, void *data, size_t len) {
+  auto *p = get_(key, len);
+  return p != nullptr && p->load(static_cast<uint8_t *>(data), len);
+}
+bool PrefStore::save(const char *key, const void *data, size_t len) {
+  auto *p = get_(key, len);
+  return p != nullptr && p->save(static_cast<const uint8_t *>(data), len);
+}
+void PrefStore::flush() { global_preferences->sync(); }
+
+// Working copies of the values that change at run time (synced settings,
+// per-node settings, scan results); everything else is read from cfg_.
+void LtcGen::apply_config_() {
+  rate_ = cfg_.rate;
+  level_ = cfg_.output_level;
+  hotspot_ssid_ = cfg_.hotspot_ssid;
+  channel_ = cfg_.channel != 0 ? cfg_.channel : 1;
+  resync_ms_ = cfg_.resync_ms;
+  online_timeout_ms_ = cfg_.online_timeout_ms;
+  always_online_ = cfg_.always_online;
 }
 
 // ---------------------------------------------------------------------------
@@ -48,30 +76,35 @@ static const char *rate_name(Rate r) {
 void LtcGen::setup() {
   instance_ = this;
   boot_ms_ = millis();
+  const char *err = ltc_params::validate(cfg_);
+  if (err != nullptr) {
+    ESP_LOGE(TAG, "Invalid configuration: %s", err);
+    this->mark_failed();
+    return;
+  }
+  apply_config_();
 
   // timebase defaults from YAML, possibly replaced by synced settings
   shared_rate_ = rate_;
-  base_origin_ = -(int64_t) llround((double) start_frames_ * ltc_core::frame_period_us(rate_));
+  base_origin_ = -(int64_t) llround((double) cfg_.start_frames * ltc_core::frame_period_us(rate_));
   shared_origin_ = base_origin_;
   if (settings_enabled_()) load_settings_();
 
 #ifdef USE_WIFI
   own_wifi_ = false;
-  hybrid_ = role_ == Role::NODE && source_ == Source::HOTSPOT;
+  hybrid_ = cfg_.role == Role::NODE && cfg_.source == Source::HOTSPOT;
   if (hybrid_) {
     // hotspot name: YAML wins; otherwise the one learned while online (kept in flash)
     ssid_configured_ = !hotspot_ssid_.empty();
-    ssid_pref_ = global_preferences->make_preference<SsidPref>(fnv1_hash("ltc_gen_ssid"));
     if (!ssid_configured_) {
-      SsidPref sp{};
-      if (ssid_pref_.load(&sp)) {
+      ltc_params::SsidRecord sp{};
+      if (store_.load(ltc_params::keys::HOTSPOT_SSID, &sp)) {
         sp.ssid[32] = 0;
         hotspot_ssid_ = sp.ssid;
       }
     }
-    always_pref_ = global_preferences->make_preference<uint8_t>(fnv1_hash("ltc_gen_always_online"));
     uint8_t ao;
-    if (always_pref_.load(&ao) && ao <= 1) always_online_ = ao == 1;
+    if (store_.load(ltc_params::keys::ALWAYS_ONLINE, &ao) && ao <= 1) always_online_ = ao == 1;
     // without a known hotspot name we must go online once to learn it,
     // even with online_timeout 0 (otherwise the node could never sync)
     online_ = always_online_ || ltc_core::hybrid_starts_online(online_timeout_ms_, !hotspot_ssid_.empty());
@@ -91,9 +124,8 @@ void LtcGen::setup() {
 
   // --- output level (per node, not synced) ---
   if (line_pin_ != nullptr) {
-    level_pref_ = global_preferences->make_preference<uint8_t>(fnv1_hash("ltc_gen_level"));
     uint8_t lv;
-    if (level_pref_.load(&lv) && lv <= 1) level_ = lv;
+    if (store_.load(ltc_params::keys::OUTPUT_LEVEL, &lv) && lv <= 1) level_ = lv;
   } else {
     level_ = 0;
   }
@@ -118,11 +150,10 @@ void LtcGen::setup() {
   // --- engine ---
   engine_.set_depth(5);
   engine_.set_idle_level(false);
-  engine_.clock().set_reference(role_ == Role::MASTER);
-  if (role_ == Role::NODE && persist_model_) {
-    pref_ = global_preferences->make_preference<ModelPref>(fnv1_hash("ltc_gen_temp_model"));
-    ModelPref p;
-    if (pref_.load(&p) && p.magic == PREF_MAGIC) {
+  engine_.clock().set_reference(cfg_.role == Role::MASTER);
+  if (cfg_.role == Role::NODE && cfg_.persist_model) {
+    ltc_params::TempModelRecord p;
+    if (store_.load(ltc_params::keys::TEMP_MODEL, &p) && p.magic == ltc_params::TEMP_MODEL_MAGIC) {
       engine_.clock().model().set_coeffs(p.c0, p.c1, p.c2, p.lo, p.hi);
       ESP_LOGI(TAG, "Loaded temperature model c0=%.3f c1=%.4f c2=%.5f (learned %.1f..%.1f C)", p.c0, p.c1, p.c2,
                p.lo, p.hi);
@@ -131,11 +162,11 @@ void LtcGen::setup() {
 
   // --- master timebase ---
   session_ = esp_random();
-  if (role_ == Role::MASTER || source_ != Source::ESPNOW) {
+  if (cfg_.role == Role::MASTER || cfg_.source != Source::ESPNOW) {
     // master: its own clock; hotspot / wifi node: timecode = AP TSF + start_timecode
     Event e = {};
     e.type = Event::TIMEBASE;
-    e.local_us = shared_origin_ + output_offset_us_;
+    e.local_us = shared_origin_ + cfg_.output_offset_us;
     e.value = (double) (int) rate_;
     post_(e);
   }
@@ -152,8 +183,8 @@ void LtcGen::setup() {
 #endif
 
   // --- radio ---
-  if (!(role_ == Role::NODE && source_ == Source::WIFI)) radio_init_();
-  if (role_ == Role::MASTER) {
+  if (!(cfg_.role == Role::NODE && cfg_.source == Source::WIFI)) radio_init_();
+  if (cfg_.role == Role::MASTER) {
     radio_on_();
     esp_timer_create_args_t targs = {};
     targs.callback = beacon_timer_cb_;
@@ -173,11 +204,11 @@ void LtcGen::dump_config() {
   if (line_pin_ != nullptr) LOG_PIN("  Output pin (line): ", line_pin_);
   ESP_LOGCONFIG(TAG, "  Output level: %s", level_ == 1 ? "line" : "mic");
   if (pps_pin_ != nullptr) LOG_PIN("  PPS pin: ", pps_pin_);
-  ESP_LOGCONFIG(TAG, "  Role: %s", role_ == Role::MASTER ? "master" : "node");
-  if (role_ == Role::NODE) {
-    if (source_ == Source::HOTSPOT) {
+  ESP_LOGCONFIG(TAG, "  Role: %s", cfg_.role == Role::MASTER ? "master" : "node");
+  if (cfg_.role == Role::NODE) {
+    if (cfg_.source == Source::HOTSPOT) {
       ESP_LOGCONFIG(TAG, "  Source: phone hotspot '%s'", hotspot_ssid_.c_str());
-    } else if (source_ == Source::WIFI) {
+    } else if (cfg_.source == Source::WIFI) {
       ESP_LOGCONFIG(TAG, "  Source: beacons of the connected access point");
     } else {
       ESP_LOGCONFIG(TAG, "  Source: ESP-NOW master");
@@ -185,17 +216,18 @@ void LtcGen::dump_config() {
   }
   ESP_LOGCONFIG(TAG, "  Frame rate: %s", rate_name(rate_));
   ESP_LOGCONFIG(TAG, "  ESP-NOW channel: %u%s", channel_, own_wifi_ ? "" : " (follows the wifi component)");
-  if (role_ == Role::NODE) {
+  if (cfg_.role == Role::NODE) {
     ESP_LOGCONFIG(TAG, "  Initial window: %" PRIu32 " ms, window: %" PRIu32 " ms, resync: %" PRIu32 " ms",
-                  initial_window_ms_, window_ms_, resync_ms_);
-    if (log_stats_ms_ > 0) ESP_LOGCONFIG(TAG, "  Stats log: every %u s", (unsigned) (log_stats_ms_ / 1000));
-    ESP_LOGCONFIG(TAG, "  Temperature compensation: %s", YESNO(temp_comp_));
+                  cfg_.initial_window_ms, cfg_.window_ms, resync_ms_);
+    if (cfg_.log_stats_ms > 0) ESP_LOGCONFIG(TAG, "  Stats log: every %u s", (unsigned) (cfg_.log_stats_ms / 1000));
+    ESP_LOGCONFIG(TAG, "  Temperature compensation: %s", YESNO(cfg_.temperature_compensation));
   }
-  ESP_LOGCONFIG(TAG, "  Output offset: %" PRId32 " us", output_offset_us_);
-  if (hybrid_)
+  ESP_LOGCONFIG(TAG, "  Output offset: %" PRId32 " us", cfg_.output_offset_us);
+  if (hybrid_) {
     ESP_LOGCONFIG(TAG, "  Hybrid: online %" PRIu32 " s after boot, %" PRIu32 " s after a change; USB host keeps online: %s",
-                  online_timeout_ms_ / 1000, after_change_ms_ / 1000, YESNO(usb_keeps_online_));
+                  online_timeout_ms_ / 1000, cfg_.after_change_ms / 1000, YESNO(cfg_.usb_keeps_online));
     ESP_LOGCONFIG(TAG, "  Always online: %s", YESNO(always_online_));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -231,7 +263,7 @@ void LtcGen::start_beacon_capture_() {
 
 void LtcGen::radio_on_() {
   if (radio_on_flag_) return;
-  if (role_ == Role::NODE && wifi_phase_()) {
+  if (cfg_.role == Role::NODE && wifi_phase_()) {
     // Associated through ESPHome's wifi component: sniff our own AP's beacons
     // on the current channel. No channel change, connection stays up.
     wifi_ap_record_t ap;
@@ -254,9 +286,9 @@ void LtcGen::radio_on_() {
     esp_wifi_start();
     esp_wifi_set_ps(WIFI_PS_NONE);
   }
-  if (role_ == Role::NODE && source_ == Source::HOTSPOT) {
-    if (cfg_channel_ != 0) {
-      channel_ = cfg_channel_;
+  if (cfg_.role == Role::NODE && cfg_.source == Source::HOTSPOT) {
+    if (cfg_.channel != 0) {
+      channel_ = cfg_.channel;
       hs_channel_known_ = true;
     } else if (!hs_channel_known_) {
       hs_channel_known_ = hotspot_find_channel_();
@@ -274,7 +306,7 @@ void LtcGen::radio_on_() {
     ESP_LOGE(TAG, "esp_now_init failed");
     return;
   }
-  if (role_ == Role::MASTER) {
+  if (cfg_.role == Role::MASTER) {
     esp_now_register_send_cb(send_cb_);
     esp_now_peer_info_t peer = {};
     memcpy(peer.peer_addr, BROADCAST, 6);
@@ -293,12 +325,12 @@ void LtcGen::radio_on_() {
 void LtcGen::radio_off_() {
   if (!radio_on_flag_) return;
   radio_on_flag_ = false;
-  if (role_ == Role::NODE && wifi_phase_()) {
+  if (cfg_.role == Role::NODE && wifi_phase_()) {
     esp_wifi_set_promiscuous(false);
     esp_wifi_set_ps(saved_ps_);
     return;
   }
-  if (role_ == Role::NODE && source_ == Source::HOTSPOT) {
+  if (cfg_.role == Role::NODE && cfg_.source == Source::HOTSPOT) {
     esp_wifi_set_promiscuous(false);
     if (own_wifi_ || hybrid_) esp_wifi_stop();
     return;
@@ -447,8 +479,8 @@ void LtcGen::task_() {
             engine_.clock().add_sample(lo, ne);
             note_window_progress_();
           }
-          if (source_ == Source::ESPNOW && pairer_.have_info()) {
-            int64_t o = pairer_.origin() + output_offset_us_;
+          if (cfg_.source == Source::ESPNOW && pairer_.have_info()) {
+            int64_t o = pairer_.origin() + cfg_.output_offset_us;
             if (pairer_.rate() != engine_.rate() || o != engine_.origin()) engine_.set_timebase(pairer_.rate(), o);
           }
           break;
@@ -510,7 +542,7 @@ void LtcGen::task_() {
       streaming_ = false;
       engine_.stop();
     }
-    bool have_timebase = role_ == Role::MASTER || source_ != Source::ESPNOW || pairer_.have_info();
+    bool have_timebase = cfg_.role == Role::MASTER || cfg_.source != Source::ESPNOW || pairer_.have_info();
     if (!streaming_ && have_timebase && engine_.clock().valid()) start_stream_();
     if (streaming_ && !engine_.restart_pending() && pending_level_ < 0) {
       while (engine_.in_flight() < engine_.depth()) queue_frame_();
@@ -565,7 +597,7 @@ bool LtcGen::build_channel_(uint8_t level) {
   cfg.resolution_hz = 10000000;
   cfg.mem_block_symbols = SOC_RMT_MEM_WORDS_PER_CHANNEL;
   cfg.trans_queue_depth = RING;
-  cfg.flags.invert_out = invert_;
+  cfg.flags.invert_out = cfg_.invert;
   if (rmt_new_tx_channel(&cfg, &chan_) != ESP_OK) {
     ESP_LOGE(TAG, "rmt_new_tx_channel failed");
     chan_ = nullptr;
@@ -580,15 +612,11 @@ bool LtcGen::build_channel_(uint8_t level) {
 }
 
 bool LtcGen::set_output_level(const std::string &level) {
-  uint8_t lv;
-  if (level == "mic")
-    lv = 0;
-  else if (level == "line")
-    lv = 1;
-  else
-    return false;
+  int parsed = ltc_params::parse_level(level);
+  if (parsed < 0) return false;
+  uint8_t lv = (uint8_t) parsed;
   if (lv == 1 && line_pin_ == nullptr) return false;
-  if (line_pin_ != nullptr && level_pref_.save(&lv)) global_preferences->sync();  // rare: write now, not in 5 min
+  if (line_pin_ != nullptr && store_.save(ltc_params::keys::OUTPUT_LEVEL, lv)) store_.flush();  // rare: write now
   Event e = {};
   e.type = Event::SET_LEVEL;
   e.value = lv;
@@ -637,10 +665,10 @@ void LtcGen::queue_frame_() {
 // ---------------------------------------------------------------------------
 void LtcGen::loop() {
   uint32_t now = millis();
-  if (role_ == Role::NODE) node_schedule_();
+  if (cfg_.role == Role::NODE) node_schedule_();
   if (hybrid_) power_manager_();
   if (settings_enabled_()) settings_loop_();
-  if (role_ == Role::MASTER) master_timebase_();
+  if (cfg_.role == Role::MASTER) master_timebase_();
   if (now - last_temp_ms_ >= TEMP_PERIOD_MS) {
     last_temp_ms_ = now;
     read_temperature_();
@@ -649,7 +677,7 @@ void LtcGen::loop() {
     last_publish_ms_ = now;
     publish_();
   }
-  if (role_ == Role::NODE && persist_model_ && now - last_save_ms_ >= 1800000) {
+  if (cfg_.role == Role::NODE && cfg_.persist_model && now - last_save_ms_ >= 1800000) {
     last_save_ms_ = now;
     save_model_();
   }
@@ -665,7 +693,7 @@ void LtcGen::node_schedule_() {
         Event e = {};
         e.type = Event::WINDOW_BEGIN;
         post_(e);
-        win_end_ms_ = t + (ever_synced_ ? window_ms_ : initial_window_ms_);
+        win_end_ms_ = t + (ever_synced_ ? cfg_.window_ms : cfg_.initial_window_ms);
         win_start_ms_ = t;
         win_state_ = WinState::OPEN;
       }
@@ -701,7 +729,7 @@ void LtcGen::node_schedule_() {
           ESP_LOGI(TAG, "Initial sync done, free-running");
         }
         next_win_ms_ = sched_.after_success(t, resync_ms_, wifi_phase_());
-      } else if (source_ == Source::HOTSPOT && !hs_channel_known_) {
+      } else if (cfg_.source == Source::HOTSPOT && !hs_channel_known_) {
         // hotspot not found: rescan on the next window
         radio_off_();
         forget_bssid_();
@@ -714,9 +742,9 @@ void LtcGen::node_schedule_() {
         Event e = {};
         e.type = Event::WINDOW_BEGIN;
         post_(e);
-        win_end_ms_ = t + initial_window_ms_;
+        win_end_ms_ = t + cfg_.initial_window_ms;
         win_state_ = WinState::OPEN;
-        if (source_ == Source::HOTSPOT) {
+        if (cfg_.source == Source::HOTSPOT) {
           hs_channel_known_ = false;
           ESP_LOGW(TAG, "No beacons from hotspot '%s' yet", hotspot_ssid_.c_str());
         } else {
@@ -741,7 +769,7 @@ void LtcGen::node_schedule_() {
 // ---------------------------------------------------------------------------
 bool LtcGen::usb_host_connected_() {
 #if SOC_USB_SERIAL_JTAG_SUPPORTED
-  return usb_keeps_online_ && usb_serial_jtag_is_connected();
+  return cfg_.usb_keeps_online && usb_serial_jtag_is_connected();
 #else
   return false;
 #endif
@@ -767,9 +795,9 @@ void LtcGen::go_low_power_() {
 #ifdef USE_WIFI
   if (!ssid_configured_ && !learned_ssid_.empty() && learned_ssid_ != hotspot_ssid_) {
     hotspot_ssid_ = learned_ssid_;
-    SsidPref sp{};
+    ltc_params::SsidRecord sp{};
     strncpy(sp.ssid, hotspot_ssid_.c_str(), sizeof(sp.ssid) - 1);
-    if (ssid_pref_.save(&sp)) global_preferences->sync();
+    if (store_.save(ltc_params::keys::HOTSPOT_SSID, sp)) store_.flush();
   }
   keep_bssid_ = hs_bssid_known_;  // same hotspot session as while online
   ESP_LOGI(TAG, "Entering low-power mode (hotspot '%s', channel %u)", hotspot_ssid_.c_str(), channel_);
@@ -812,9 +840,9 @@ void LtcGen::set_always_online(bool v) {
   if (v == always_online_) return;
   always_online_ = v;
   uint8_t b = v ? 1 : 0;
-  if (always_pref_.save(&b)) global_preferences->sync();
+  if (store_.save(ltc_params::keys::ALWAYS_ONLINE, b)) store_.flush();
   ESP_LOGI(TAG, "Always online: %s", v ? "on (stays connected to the hotspot)" : "off");
-  if (!v && online_) online_until_ms_ = millis() + after_change_ms_;  // low power after the usual grace time
+  if (!v && online_) online_until_ms_ = millis() + cfg_.after_change_ms;  // low power after the usual grace time
 }
 
 void LtcGen::go_online() {
@@ -843,7 +871,7 @@ void LtcGen::master_timebase_() {
   time_anchored_ = true;
   Event e = {};
   e.type = Event::TIMEBASE;
-  e.local_us = o + output_offset_us_;
+  e.local_us = o + cfg_.output_offset_us;
   e.value = (double) (int) r;
   post_(e);
   ESP_LOGI(TAG, "Timecode anchored to time of day");
@@ -859,7 +887,7 @@ void LtcGen::jam() {
     settings_changed_();
     return;
   }
-  if (role_ != Role::MASTER) {
+  if (cfg_.role != Role::MASTER) {
     sync_now();
     return;
   }
@@ -876,23 +904,14 @@ void LtcGen::jam() {
   portEXIT_CRITICAL(&lock_);
   Event e = {};
   e.type = Event::TIMEBASE;
-  e.local_us = o + output_offset_us_;
+  e.local_us = o + cfg_.output_offset_us;
   e.value = (double) (int) r;
   post_(e);
 }
 
 bool LtcGen::set_fps(const std::string &fps) {
   Rate r;
-  if (fps == "24")
-    r = Rate::FPS_24;
-  else if (fps == "25")
-    r = Rate::FPS_25;
-  else if (fps == "29.97df" || fps == "29.97")
-    r = Rate::FPS_2997_DF;
-  else if (fps == "30")
-    r = Rate::FPS_30;
-  else
-    return false;
+  if (!ltc_params::parse_fps(fps, &r)) return false;
   if (settings_enabled_()) {
     if ((uint8_t) r != settings_.rate) {
       ltc_core::SettingsPacket s = settings_;
@@ -903,7 +922,7 @@ bool LtcGen::set_fps(const std::string &fps) {
     return true;
   }
   rate_ = r;
-  if (role_ == Role::MASTER) {
+  if (cfg_.role == Role::MASTER) {
     portENTER_CRITICAL(&lock_);
     // the origin is a point in time, independent of the rate, so every node
     // that switches to the same fps ends up with the same labels
@@ -912,7 +931,7 @@ bool LtcGen::set_fps(const std::string &fps) {
     portEXIT_CRITICAL(&lock_);
     Event e = {};
     e.type = Event::TIMEBASE;
-    e.local_us = o + output_offset_us_;
+    e.local_us = o + cfg_.output_offset_us;
     e.value = (double) (int) r;
     post_(e);
   }
@@ -928,7 +947,7 @@ std::string LtcGen::get_fps() const { return rate_name(rate_); }
 static const uint32_t SETTINGS_TX_MS = 1000;
 
 void LtcGen::load_settings_() {
-  group_hash_ = fnv1_hash(sync_group_);
+  group_hash_ = ltc_params::fnv1_hash(cfg_.sync_group);
   uint8_t mac[6];
   get_mac_address_raw(mac);
   my_id_ = ((uint32_t) mac[2] << 24) | ((uint32_t) mac[3] << 16) | ((uint32_t) mac[4] << 8) | mac[5];
@@ -942,9 +961,8 @@ void LtcGen::load_settings_() {
   settings_.origin = base_origin_;
   settings_.resync_ms = resync_ms_;
   settings_.online_ms = online_timeout_ms_;
-  settings_pref_ = global_preferences->make_preference<ltc_core::SettingsPacket>(fnv1_hash("ltc_gen_settings"));
   ltc_core::SettingsPacket p;
-  if (settings_pref_.load(&p) && ltc_core::settings_valid(p, group_hash_) && p.rev > 0) {
+  if (store_.load(ltc_params::keys::SETTINGS, &p) && ltc_core::settings_valid(p, group_hash_) && p.rev > 0) {
     apply_settings_(p, false);
     ESP_LOGI(TAG, "Restored synced settings rev %" PRIu32 " (fps %s)", p.rev, rate_name((Rate) p.rate));
   }
@@ -960,11 +978,11 @@ void LtcGen::apply_settings_(const ltc_core::SettingsPacket &s, bool save) {
   shared_origin_ = s.origin;
   portEXIT_CRITICAL(&lock_);
   settings_ = s;
-  if (save && settings_pref_.save(&settings_)) global_preferences->sync();  // a power switch has no shutdown hook
+  if (save && store_.save(ltc_params::keys::SETTINGS, settings_)) store_.flush();  // a power switch has no shutdown hook
   if (tb_changed && q_ != nullptr) {
     Event e = {};
     e.type = Event::TIMEBASE;
-    e.local_us = s.origin + output_offset_us_;
+    e.local_us = s.origin + cfg_.output_offset_us;
     e.value = (double) (int) rate_;
     post_(e);
   }
@@ -1047,22 +1065,22 @@ void LtcGen::espnow_online_stop_() {
 
 void LtcGen::set_resync_minutes(float m) {
   if (!settings_enabled_()) {
-    resync_ms_ = (uint32_t) (m * 60000);
+    resync_ms_ = ltc_params::minutes_to_ms(m);
     return;
   }
   ltc_core::SettingsPacket s = settings_;
-  s.resync_ms = (uint32_t) (m * 60000);
+  s.resync_ms = ltc_params::minutes_to_ms(m);
   if (s.resync_ms != settings_.resync_ms) local_change_(s);
   settings_changed_();
 }
 
 void LtcGen::set_online_minutes(float m) {
   if (!settings_enabled_()) {
-    online_timeout_ms_ = (uint32_t) (m * 60000);
+    online_timeout_ms_ = ltc_params::minutes_to_ms(m);
     return;
   }
   ltc_core::SettingsPacket s = settings_;
-  s.online_ms = (uint32_t) (m * 60000);
+  s.online_ms = ltc_params::minutes_to_ms(m);
   if (s.online_ms != settings_.online_ms) local_change_(s);
   settings_changed_();
 }
@@ -1071,12 +1089,12 @@ void LtcGen::reset_settings() {
   if (!settings_enabled_()) return;
   ltc_core::SettingsPacket s = settings_;
   s.rev = 0;
-  if (settings_pref_.save(&s)) global_preferences->sync();
+  if (store_.save(ltc_params::keys::SETTINGS, s)) store_.flush();
   ESP_LOGI(TAG, "Synced settings cleared; YAML defaults apply after restart");
 }
 
 void LtcGen::settings_changed_() {
-  if (hybrid_ && online_) online_until_ms_ = millis() + after_change_ms_;
+  if (hybrid_ && online_) online_until_ms_ = millis() + cfg_.after_change_ms;
 }
 
 void LtcGen::read_temperature_() {
@@ -1086,7 +1104,7 @@ void LtcGen::read_temperature_() {
   if (temperature_sensor_get_celsius(tsens_, &t) != ESP_OK) return;
   last_temp_ = t;
   // Skip while the radio heats the die during a sync window.
-  if (role_ == Role::NODE && temp_comp_ && !radio_on_flag_) {
+  if (cfg_.role == Role::NODE && cfg_.temperature_compensation && !radio_on_flag_) {
     Event e = {};
     e.type = Event::TEMPERATURE;
     e.local_us = esp_timer_get_time();
@@ -1138,7 +1156,7 @@ void LtcGen::publish_() {
 #ifdef USE_BINARY_SENSOR
   if (locked_sensor_ != nullptr) locked_sensor_->publish_state(st.locked && synced);
 #endif
-  if (log_stats_ms_ > 0 && millis() - last_stats_ms_ >= log_stats_ms_) {
+  if (cfg_.log_stats_ms > 0 && millis() - last_stats_ms_ >= cfg_.log_stats_ms) {
     last_stats_ms_ = millis();
     log_stats_(st, synced, anchor);
   }
@@ -1148,11 +1166,11 @@ void LtcGen::publish_() {
 
 std::string LtcGen::state_text_(const ltc_core::Stats &st, bool synced, int64_t anchor) {
   std::string s;
-  if (role_ == Role::MASTER)
+  if (cfg_.role == Role::MASTER)
     s = "master";
   else if (!st.clock_valid)
-    s = source_ == Source::ESPNOW ? "waiting for master" : (source_ == Source::WIFI ? "waiting for wifi" : "waiting for hotspot");
-  else if (source_ == Source::WIFI)
+    s = cfg_.source == Source::ESPNOW ? "waiting for master" : (cfg_.source == Source::WIFI ? "waiting for wifi" : "waiting for hotspot");
+  else if (cfg_.source == Source::WIFI)
     s = synced ? "online (beacon sync)" : "wifi lost, free-run";
   else if (hybrid_ && online_ && always_online_)
     s = synced ? "online (always)" : "online, waiting for sync";
@@ -1178,7 +1196,7 @@ void LtcGen::log_stats_(const ltc_core::Stats &st, bool synced, int64_t anchor) 
   int npts = model_points_;
   double spread = model_spread_;
   portEXIT_CRITICAL(&lock_);
-  if (role_ == Role::MASTER) {
+  if (cfg_.role == Role::MASTER) {
     ESP_LOGI(TAG, "stats: master, tc %s", tc);
     return;
   }
@@ -1199,7 +1217,7 @@ void LtcGen::note_window_progress_() {
 void LtcGen::save_model_() {
   portENTER_CRITICAL(&lock_);
   bool learned = model_learned_;
-  ModelPref p = {PREF_MAGIC, model_c_[0], model_c_[1], model_c_[2], model_range_[0], model_range_[1]};
+  ltc_params::TempModelRecord p = {ltc_params::TEMP_MODEL_MAGIC, model_c_[0], model_c_[1], model_c_[2], model_range_[0], model_range_[1]};
   int npts = model_points_;
   double spread = model_spread_;
   portEXIT_CRITICAL(&lock_);
@@ -1208,7 +1226,7 @@ void LtcGen::save_model_() {
              npts, spread);
     return;
   }
-  if (pref_.save(&p))
+  if (store_.save(ltc_params::keys::TEMP_MODEL, p))
     ESP_LOGI(TAG, "Saved temperature model c0=%.3f c1=%.4f c2=%.5f (learned %.1f..%.1f C)", p.c0, p.c1, p.c2, p.lo,
              p.hi);
 }

@@ -10,8 +10,8 @@
 
 1. **準備**：XIAO ESP32C3（建議 3 塊：兩塊當 node 互相比對、一塊備用；**一定要接隨附的 U.FL 天線**，板上沒有天線）、LiPo 電池；開發期功能測試不用任何電阻電容，見 [docs/verify.md 的免元件接線](docs/verify.md#開發期的免元件接線只做功能測試)。正式接相機時再照 [docs/hardware.md](docs/hardware.md) 加電阻分壓與隔直電容（220 kΩ、4.7 kΩ、1 kΩ、22 nF、1 µF、3.5 mm 插座）。
 2. **燒錄**：到 [GitHub Releases](https://github.com/sinnoken/esphome-ltc-sync/releases) 下載 `ltc-node-vX.Y.Z.factory.bin`（混合版），用 [web.esphome.io](https://web.esphome.io) 燒進去；或自己編譯（見下方「燒錄」）。預編的純省電版熱點名稱寫死為 `My iPhone`，要改名就自己編。
-3. **設定 Wi-Fi（混合版第一次）**：用 [web.esphome.io](https://web.esphome.io) 的 improv（USB），或連 node 自己開的設定熱點 `ltc-node-xxxxxx`，把 Wi-Fi 設成你的手機熱點。純省電版不需要這步。
-4. **開熱點**：手機熱點設成 2.4 GHz，node 開機後約 15 秒鎖定（LED 亮）。
+3. **設定 Wi-Fi（混合版第一次）**：用 [web.esphome.io](https://web.esphome.io) 的 improv（USB），或連 node 自己開的備援熱點（ESPHome 預設名稱，含裝置名稱），把 Wi-Fi 設成你的手機熱點。純省電版不需要這步。
+4. **開熱點**：手機熱點設成 2.4 GHz，node 開機後約 30 秒鎖定（LED 亮，實測 26–29 秒：初始視窗 12 秒加 Wi-Fi 連線）。
 5. **功能測試**：照 [docs/functional-tests.md](docs/functional-tests.md) 逐項確認（進度見 [PROGRESS.md 階段 1](PROGRESS.md)）。
 
 ## 特色
@@ -19,7 +19,7 @@
 - **兩種時間來源**
   - `source: hotspot`（預設）：手機熱點 beacon 的 TSF。不需要 master，node 也不連線。
   - `source: espnow`：一顆 ESP32 跑 `role: master`，每 100 ms 廣播 ESP-NOW 信標（two-step，類似 PTP 的 sync + follow-up）。
-- **省電的對時排程**：開機聽 12 秒 → 第 1、5、15 分鐘各再對一次（學 ppm）→ 之後每 `resync_interval` 醒來 3 秒（可設 `0s` 只校正一次）。
+- **省電的對時排程**：開機聽 12 秒 → 第 1、5、15 分鐘各再對一次（學 ppm）→ 之後每 `resync_interval` 醒來對一次（視窗最長 3 秒，收到 12 筆且至少 1.5 秒就提早結束；可設 `0s` 只校正一次）。
 - **軟體 TCXO**：C3/S3/C6 內建溫度感測器，每次對時記錄「溫度 ↔ ppm」，學出曲線後自己跑時依溫度修正；曲線存在 flash，隔天開機直接沿用。
 - **RMT 硬體輸出**：LTC 雙相波形由 RMT 產生，不吃 CPU 時序；相位控制器帶傳輸延遲補償，速度修正限制在 ±2 %。
 - 支援 24 / 25 / 29.97 DF / 30 fps；LTC 編碼與 libltc **逐位元比對一致**，並經 libltc 解碼驗證。
@@ -60,7 +60,7 @@ repo 根目錄有三份「產品 YAML」，可調的東西都集中在最上面�
 | 檔案 | 行為 | 電流（估計） |
 |---|---|---|
 | [`ltc-node.yaml`](ltc-node.yaml) | **預設，混合版**：開機上線 30 分鐘（HA、網頁、OTA），之後自動進省電模式 | 上線時較高，省電時約 16 mA，加上常亮的鎖定 LED 約 20 mA（[估計](docs/hardware.md#電池估計值請實測)） |
-| [`ltc-node-lowpower.yaml`](ltc-node-lowpower.yaml) | **過渡，下個版本移除**：純省電。改用 `ltc-node.yaml` 並把上線時間設成 0（YAML `online_timeout: 0s`，或 HA 的 Online Time）：第一次上線學到熱點名稱後就不再上線 | 約 16 mA（含 LED 約 20 mA） |
+| [`ltc-node-lowpower.yaml`](ltc-node-lowpower.yaml) | **過渡，下個版本移除**：純省電。改用 `ltc-node.yaml` 並把上線時間設成 0（YAML `online_timeout: 0s`，或 HA 的 Online Time After Power-on）：第一次上線學到熱點名稱後就不再上線 | 約 16 mA（含 LED 約 20 mA） |
 | [`ltc-node-online.yaml`](ltc-node-online.yaml) | **過渡，下個版本移除**：一直上線。改用 `ltc-node.yaml` 並打開「Always Online」 | 約 2 倍以上 |
 
 型號與角色的整體規劃（只有一種韌體，接收器 / 基地台用設定切換）見 [docs/models.md](docs/models.md)。
@@ -71,15 +71,15 @@ repo 根目錄有三份「產品 YAML」，可調的東西都集中在最上面�
 開機 ──> 上線（Wi-Fi、HA、網頁、OTA）
           │  開機 30 分鐘後、最後一次改設定 2 分鐘後、或按「Enter Low Power」
           ▼
-        省電（Wi-Fi 關閉，每 10 分鐘醒來 3 秒被動收熱點 beacon）
-          │  插上電腦 USB、「充電」偵測腳為高、或重新開機
+        省電（Wi-Fi 關閉，每 10 分鐘醒來被動收熱點 beacon，最長 3 秒）
+          │  插上電腦 USB、「充電」偵測腳為高、打開 Always Online、或重新開機
           ▼
         上線（可以 OTA）
 ```
 
 - Wi-Fi 請設定成**手機熱點**（2.4 GHz），所有 node 連同一個。上線時就在熱點的頻道上收 beacon，省電時收的也是同一個熱點，兩種模式用同一個時間基準，LTC 輸出全程不中斷。
-- 第一次設定 Wi-Fi：像 Athom 插座一樣，用 ESPHome 的 improv（USB）或 node 自己開的設定熱點 `ltc-node-xxxxxx`（captive portal）。
-- OTA 進行中、插著電腦 USB 時不會進省電模式。要偵測「接上充電器」（沒有資料線也算），可以把 XIAO 的 5V 腳經 100 kΩ/100 kΩ 分壓接到 GPIO10（D10），YAML 裡已經有註解掉的範例。
+- 第一次設定 Wi-Fi：像 Athom 插座一樣，用 ESPHome 的 improv（USB）或 node 自己開的備援熱點（captive portal；YAML 的 `ap: {}` 沒指定 ssid，名稱用 ESPHome 預設值，含裝置名稱）。
+- OTA 進行中、插著電腦 USB、「充電」偵測腳為高、打開 Always Online 時都不會進省電模式。要偵測「接上充電器」（沒有資料線也算），可以把 XIAO 的 5V 腳經 100 kΩ/100 kΩ 分壓接到 GPIO10（D10），YAML 裡已經有註解掉的範例。
 - 有 `wifi:` 的設定（混合版、online 版、`ltc-master-wifi`）都需要 `api: reboot_timeout: 0s` 和 `wifi: reboot_timeout: 0s`（範本已設好；少了會在設定檢查時擋下來）。否則 Wi-Fi 關掉、現場沒有 HA 連進來、或熱點暫時消失時，ESPHome 預設 15 分鐘後會自動重開機，LTC 會中斷。
 
 ### 設定同步：改一台，全部跟著變
@@ -96,7 +96,7 @@ repo 根目錄有三份「產品 YAML」，可調的東西都集中在最上面�
 - 上線中的 node 每秒用 ESP-NOW 在熱點頻道廣播一次設定；省電中的 node 在對時視窗被動收下，**仍然只收不發**。
 - 每次修改版本號加 1，最新的版本勝出；設定存在 flash，重開機後還在。YAML 裡的值只是第一次開機的預設值；被同步的項目一旦收到其他 node 的設定，就以同步來的值為準，蓋掉該 node YAML 裡的值；要回到 YAML 的值，按「Reset Synced Settings」後重開機。注意：只要組內還有其他上線中的 node 在廣播較新的設定，重開機後又會被同步回去，所以要嘛全組一起重置，要嘛先讓其他 node 離線。
 - 不要在拍攝途中改 fps 或 jam：各台套用的時間點最多差一個對時間隔。
-- 至少要有一台在上線狀態才能發出設定（剛開機的 30 分鐘內，或插上 USB 的那台）。
+- 至少要有一台在上線狀態才能發出設定（剛開機的 30 分鐘內，或插上 USB、打開 Always Online 的那台）。
 
 ### 燒錄
 
@@ -108,7 +108,7 @@ repo 根目錄有三份「產品 YAML」，可調的東西都集中在最上面�
 
 1. 手機熱點設成 **2.4 GHz**（iPhone：「最大化相容性」；Android：選 2.4 GHz 頻段、關閉「自動關閉熱點」）。
 2. 接線：見 [docs/hardware.md](docs/hardware.md)（GPIO → 電阻分壓 + 隔直電容 → 相機 mic 輸入）。
-3. 開熱點（iPhone 保持在「個人熱點」設定頁，或讓一台裝置連著），node 開機，約 15 秒後鎖定（LED 亮）。之後 15 分鐘內完成 ppm 校正。
+3. 開熱點（iPhone 保持在「個人熱點」設定頁，或讓一台裝置連著），node 開機，約 30 秒後鎖定（LED 亮）。之後 15 分鐘內完成 ppm 校正。
 4. 相機關閉 AGC，把 LTC 錄在一個聲道，電平約 -20 dBFS；錄音機那台把 Output Level 切到 line。
 5. 後製：DaVinci Resolve 選片段 → *Clip Attributes / Update Timecode from Audio Track*，或用 Tentacle Sync Studio 等工具依 LTC 對齊。
 
@@ -140,20 +140,20 @@ ltc_gen:
 |---|---|---|
 | `pin` | 必填 | LTC 輸出腳位（mic 抽頭） |
 | `line_pin` | — | line 抽頭腳位；設了之後可用軟體切換 mic / line（[接線](docs/hardware.md)） |
-| `output_level` | `mic` | `mic` 或 `line`，每台各自記在 flash，不同步 |
+| `output_level` | `mic` | `mic` 或 `line`，每台各自記在 flash，不同步；設成 `line` 必須有 `line_pin` |
 | `role` | `node` | `node` 或 `master` |
 | `source` | `hotspot` | node 的時間來源：`hotspot` / `espnow` / `wifi`（需要 `wifi:` 元件，讀已連線 AP 的 TSF） |
 | `hotspot_ssid` | — | 純省電版必填；混合版可省略，上線時自動學到已連線熱點的名稱並存進 flash（YAML 有設定則以 YAML 為準） |
-| `channel` | 自動 | hotspot：留空則掃描；espnow：須與 master 相同（預設 1） |
+| `channel` | 自動 | 1–13。hotspot：留空則掃描；espnow：須與 master 相同（預設 1） |
 | `fps` | `30` | `24`、`25`、`29.97df`、`30`（espnow 模式由 master 決定） |
-| `initial_window` | `12s` | 開機第一次對時的最長收聽時間（≥ 9 s，用來估 ppm）；收到 20 筆、跨 8.5 s 就提早結束 |
+| `initial_window` | `12s` | 開機第一次對時的最長收聽時間（≥ 9 s，用來估 ppm）；提早結束的條件：視窗必須自己量頻率時（還沒有錨點、也沒有溫度模型）收到 20 筆且跨 8.5 s；已有存好的模型時，收到 12 筆且至少 1.5 s 就結束 |
 | `window` | `3s` | 之後每次對時的最長收聽時間；收到 12 筆（且至少 1.5 s，確保聽到一次設定廣播）就提早結束 |
-| `resync_interval` | `10min`（`wifi` 為 `1min`） | 定期對時間隔；`0s` = 只在開機後 0/1/5/15 分鐘校正，之後完全自己跑 |
+| `resync_interval` | `10min`（`wifi` 為 `1min`） | 定期對時間隔；`0s` = 只在第一次對時成功後的 0/1/5/15 分鐘校正（從第一次成功對時算起，不是從開機），之後完全自己跑；上線中的混合版與 `source: wifi` 不受此限，一律每 60 秒對一次 |
 | `temperature_compensation` | `true` | 用內建溫度感測器做 ppm 補償（原版 ESP32 無此硬體，自動略過） |
 | `persist_temperature_model` | `true` | 把學到的溫度曲線存進 flash |
 | `output_offset_us` | `0` | 固定延遲修正（µs），用來抵銷不同板子/接法的常數差 |
 | `start_timecode` | `00:00:00:00` | hotspot：TSF 0 時的 timecode；master：開機時的 timecode |
-| `time_id` | — | master 專用：用 `time:` 元件的當地時刻當 timecode |
+| `time_id` | — | 只能搭配 `role: master`：用 `time:` 元件的當地時刻當 timecode |
 | `online_timeout` | `30min` | 混合版：開機後上線多久（`0s` = 直接進省電；但還不知道熱點名稱時會先上線一次學名稱。換了熱點時，要先插電腦 USB 讓它上線重新學一次） |
 | `online_after_change` | `2min` | 混合版：最後一次改設定後多久進省電 |
 | `usb_keeps_online` | `true` | 混合版：插著電腦 USB 時保持上線 |
@@ -167,9 +167,9 @@ ltc_gen:
 | `locked` | — | binary sensor（可驅動 LED） |
 | `ppm` / `sync_error` / `phase_error` / `temperature` | — | 診斷用 sensor |
 
-Lambda API：`set_fps("25")`、`set_output_level("line")`、`jam()`、`sync_now()`、`set_resync_minutes(x)`、`set_online_minutes(x)`、`enter_low_power()`、`go_online()`、`set_charging(bool)`、`set_ota_active(bool)`、`reset_settings()`、`timecode()`、`is_locked()`、`is_online()`（皆為 `id(ltc).…`）。
+Lambda API：`set_fps("25")`、`set_output_level("line")`、`jam()`、`sync_now()`、`set_resync_minutes(x)`、`set_online_minutes(x)`、`enter_low_power()`、`go_online()`、`set_charging(bool)`、`set_ota_active(bool)`、`reset_settings()`、`timecode()`、`is_locked()`、`is_online()`、`set_always_online(bool)`、`get_always_online()`、`get_fps()`、`get_output_level()`、`get_resync_minutes()`、`get_online_minutes()`、`settings_rev()`（皆為 `id(ltc).…`）。
 
-限制：`espnow` 的 node 不能同時使用 `wifi:`；`hotspot` 加上 `wifi:` 就是混合版；不能與 `espnow:`、`internal_temperature` 一起用；需要 ESP-IDF framework。
+限制：`output_level: line` 需要 `line_pin`；`time_id` 只能用在 `role: master`；`channel` 範圍 1–13；`espnow` 的 node 不能同時使用 `wifi:`；`hotspot` 加上 `wifi:` 就是混合版；不能與 `espnow:`、`internal_temperature` 一起用；需要 ESP-IDF framework。
 
 ## 文件
 

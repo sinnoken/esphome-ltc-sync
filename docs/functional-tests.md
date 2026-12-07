@@ -61,6 +61,9 @@
 | 6 | OTA | 略過（ESPHome 內建；實際使用時順便確認） |
 | 7 | 輸出電平 | ⬜（電壓屬統一量測） |
 | 8 | 麥克風直通雜訊 | ⬜（統一量測） |
+| 9 | Always Online | ⬜（尚未在實機測） |
+| 10 | log_stats 狀態行 | ⬜（尚未在實機測） |
+| 11 | 對時視窗提早結束 | ⬜（尚未在實機測） |
 | R1 | ESP-NOW 對時 | ✅ 2026-12-06 |
 | R2 | ESP-NOW 頻寬基準 | ✅ 2026-12-06（基準已記錄） |
 | R3 | 參考中斷與恢復 | ✅ 2026-12-06（ESP-NOW 與熱點版；熱點版找到並修正一個 bug） |
@@ -127,11 +130,29 @@
 
 - 屬於實體量測，等電路穩定後統一做；方法見 [hardware.md 的驗證方法](hardware.md)。
 
+### 9. Always Online
+
+- 步驟：混合版開機上線，在 HA 打開「Always Online」開關；等過 `online_timeout`（可先把 Online Time After Power-on 調短）與「最後一次改設定後」的時間，確認不會進省電。再按「Enter Low Power」。重開機一次，看開關是否保留。
+- 預期：Sync State 顯示「online (always)」（已對到時）；log「Always online: on (stays connected to the hotspot)」；按「Enter Low Power」會先關掉 Always Online（log「Always online: off」）再進省電；開關狀態每台各自存 flash，不同步。
+- 通過：打開期間一直上線、HA 不離線；按鈕可結束；重開機後保留。iPhone 熱點在沒有其他裝置時不會被收起來。
+
+### 10. log_stats 狀態行
+
+- 步驟：在 `ltc_gen:` 加 `log_stats: 30s`，用 `esphome logs` 或 `tools/serial_log.py` 看序列埠。
+- 預期 log：每 30 秒一行「stats: <Sync State> | tc … | locked yes/no | ppm … | sync err … us | phase rms … us | … C | model learned/not yet (N pts, X C spread)」；master 只印「stats: master, tc …」。不設或設 `0s` 則不印。
+- 通過：行數與間隔正確，數值和 HA 的感測器一致。
+
+### 11. 對時視窗提早結束
+
+- 步驟：node 鎖定後看至少 3 個定期對時窗的 log 與 Sync State（`syncing` 的持續時間）。要測第一窗，用 erase flash 後重新燒錄的板子（沒有存好的溫度模型）開機。
+- 預期：已有溫度模型時，定期窗收到 12 筆且至少 1.5 s 就結束，無線電開啟時間約 1.5 s、不是 3 s；沒有錨點也沒有模型時（開機第一窗），要 20 筆且跨 8.5 s 才結束，最長仍是 `initial_window`（12 s）。
+- 通過：窗在最長時間之前結束、對時誤差（`sync_error`）沒有變差；設定廣播（每秒一次）仍然收得到（窗至少 1.5 s）。
+
 ### R1. ESP-NOW 對時
 
 - 設定：A 跑 master（[examples/ltc-master.yaml](../examples/ltc-master.yaml)；用 XIAO 時把 `board` 改成 `seeed_xiao_esp32c3`、`pin` 改成 `GPIO5`、拿掉 GPIO37 的 Jam 按鈕），B 跑 [examples/ltc-node-espnow.yaml](../examples/ltc-node-espnow.yaml)。兩邊同頻道（預設 1）。
-- 預期 log：B「Initial sync done, free-running」；之後 1、5、15 分鐘各對時一次，再每 `resync_interval` 一次。master 沒開時 B 每次對時窗結束印「No master beacons received yet (channel 1)」。
-- 通過：B 鎖定；每個 3 秒的對時窗收到接近 30 筆 beacon（master 每秒 10 筆）。
+- 預期 log：B「Initial sync done, free-running」；之後 1、5、15 分鐘各對時一次，再每 `resync_interval` 一次。B 還沒成功對時過、master 沒開時，每次對時窗結束印「No master beacons received yet (channel 1)」；成功對時過之後再失敗，改印「Sync window failed, retrying in 60 s」。
+- 通過：B 鎖定；常規對時窗收到 12 筆（且至少 1.5 s）就提早結束，所以每窗約 12–16 筆 beacon（master 每秒 10 筆）；開機第一窗要自己量頻率，收到 20 筆且跨 8.5 s 才結束。（v0.3.0 之前窗不提早結束，每個 3 秒窗約 30 筆。）
 
 ### R2. ESP-NOW 頻寬基準
 
@@ -155,8 +176,8 @@
 ### R4. 溫度補償功能
 
 - 步驟：node 鎖定後持續跑 30 分鐘以上，再重開機一次。
-- 預期 log：開機後約 30 分鐘「Saved temperature model c0=… c1=… c2=…」；重開機後「Loaded temperature model c0=…」，數值和存的一致。溫度讀值（`temperature` 感測器）有在更新。
-- 存檔條件：30 分鐘存檔只在溫度項已學到時才存（TempRateModel：至少 3 個對時點、晶片溫度散布至少 2 °C）；沒學到就略過，而且不印任何 log。
+- 預期 log：開機後約 30 分鐘「Saved temperature model c0=… c1=… c2=…」（沒學到時是「Temperature model not learned yet (…): not saved」）；重開機後「Loaded temperature model c0=…」，數值和存的一致。溫度讀值（`temperature` 感測器）有在更新。
+- 存檔條件：30 分鐘存檔只在溫度項已學到時才存（TempRateModel：至少 3 個對時點、晶片溫度散布至少 2 °C）；沒學到就略過，並印出「Temperature model not learned yet (N points, X.X C spread; needs 3 points over 2 C): not saved」。
 - 流程：用 [test/hw/heat](../test/hw/heat) 的加熱器讓晶片升溫。master 先跑著，在 test/hw/heat 目錄 `esphome run r4-node.yaml` 燒錄 node B（ltc-node-espnow 加 resync 2 分鐘、logger.log 行和加熱器）；用 `tools/serial_log.py` 同一個 log 連續錄至少 35 分鐘，看到「Saved temperature model」；再重新開啟序列埠（會重設 node），找「Loaded temperature model」。開序列埠會重設 C3，所以中途不能換 log，要一次錄完。
 - 加熱器：開機後 480 s 到 890 s，每 100 ms 發送 10 ms，只在晶片低於 min(開始時溫度 + 8 °C, 60 °C) 時發送；15 分鐘校正前就關掉。node 在對時視窗之間會停 Wi-Fi，所以加熱器自己啟動 Wi-Fi。
 - 安全規則：加熱器一定要限制在開始溫度 + 8 °C 和 60 °C 以內，絕不能連續發送（裸板 XIAO C3 約 90 秒就從 32 °C 升到 80 °C 以上）。

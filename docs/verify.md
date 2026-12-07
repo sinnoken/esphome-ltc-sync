@@ -63,6 +63,8 @@
 診斷資訊在 USB 序列埠：`esphome logs <yaml 檔>`（插著電腦 USB 時混合版會保持上線，HA / 網頁也看得到）。純省電版沒有 Wi-Fi，只能看序列埠。
 `timecode`、`ppm`、`sync_error`（每次對時量到的預測誤差）、`temperature` 會送到 HA 和網頁介面；ESPHome 2026.10 起不會印在序列埠的 DEBUG log 上，要在序列埠看，照 [functional-tests.md「看 log」](functional-tests.md#看-log) 加 `logger.log`。`sync_error` 長期在 ±200 µs 以內代表一切正常。
 
+不想改 YAML 加 `logger.log` 的話，在 `ltc_gen:` 設 `log_stats: 30s`（預設 `0s` = 關）就會每 30 秒在序列埠印一行狀態、timecode、ppm、對時誤差、相位誤差、溫度與溫度模型。
+
 `sync_state`（HA 的 Sync State）會顯示：
 
 | 字串 | 意思 |
@@ -71,7 +73,8 @@
 | `syncing` | 對時視窗進行中 |
 | `free-run (N min since sync)` | 省電中，自己跑，距上次對時 N 分鐘 |
 | `online, low power in N min` | 混合版上線中，N 分鐘後進省電 |
-| `online, waiting for sync` | 混合版上線中，還沒對到時（不會進省電） |
+| `online (always)` | 混合版開了 Always Online，上線中且已對到時（不進省電） |
+| `online, waiting for sync` | 混合版上線中，還沒對到時。只有「熱點名稱未知、而且從沒對時成功過」時才不會進省電；已知名稱或對時成功過就照常進省電 |
 | `online (beacon sync)` | online 版正常運作 |
 | `wifi lost, free-run` | online 版失去熱點，自己跑 |
 | `master` | master 角色 |

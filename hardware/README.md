@@ -34,7 +34,7 @@
 - 輸出級和麥克風直通：同 [docs/hardware.md](../docs/hardware.md)（R1 220k mic、R2 4.7k line、R3 1k、C2 22 nF、C1 1 µF）。
 - 電池：JST-PH 2.0 → 滑動開關 → XIAO VBAT。**開關要在 ON 才能充電。**
 - 電池電壓：VBAT ÷ 2（220k / 220k）→ GPIO3（ADC），HA 上顯示「Battery Voltage」。
-- USB 供電偵測：5V ÷ 2（100k / 100k）→ GPIO10，混合版用來「插 USB 就保持上線」（YAML 裡解除註解即可）。
+- USB 供電偵測：5V ÷ 2（100k / 100k）→ GPIO10，混合版用來「插 USB 就保持上線」（只有 `ltc-node.yaml` 有這段註解掉的範例，解除註解即可；`ltc-node-lowpower.yaml`、`ltc-node-online.yaml` 沒有）。
 - 鎖定 LED：GPIO20 → 330 Ω → 紅色 LED。
 
 | XIAO | GPIO | 用途 |

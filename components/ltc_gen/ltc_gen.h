@@ -34,15 +34,18 @@
 #endif
 
 #include "ltc_core.h"
+#include "ltc_params.h"
 
 namespace esphome {
 namespace ltc_gen {
 
-enum class Role : uint8_t { NODE = 0, MASTER = 1 };
+// Parameters, defaults, validation and storage keys live in ltc_params.h
+// (shared with a native ESP-IDF build); this file is the ESPHome adapter.
+using Role = ltc_params::Role;
 // Where a node gets its time from.
 // WIFI: the node stays associated through ESPHome's wifi component and reads
 // the AP's TSF directly (normal ESPHome device: API, OTA, entities).
-enum class Source : uint8_t { HOTSPOT = 0, ESPNOW = 1, WIFI = 2 };
+using Source = ltc_params::Source;
 
 // Everything the real-time task receives goes through one queue so it can
 // block on a single object.
@@ -55,10 +58,28 @@ struct Event {
   ltc_core::Beacon beacon;
 };
 
-struct ModelPref {
-  uint32_t magic;
-  double c0, c1, c2;
-  double lo, hi;  // temperature range the slope terms were learned over
+// ltc_params::Store on ESPHome preferences (NVS on ESP32). Same ids as
+// before (fnv1_hash of the key), so data saved by earlier versions stays valid.
+class PrefStore : public ltc_params::Store {
+ public:
+  using ltc_params::Store::load;
+  using ltc_params::Store::save;
+  bool load(const char *key, void *data, size_t len) override;
+  bool save(const char *key, const void *data, size_t len) override;
+  void flush() override;
+
+ protected:
+  // ESPHome allocates a backend per make_preference() and never frees it:
+  // keep one object per key instead of making one per load / save.
+  ESPPreferenceObject *get_(const char *key, size_t len);
+  struct Slot {
+    uint32_t id;
+    size_t len;
+    ESPPreferenceObject pref;
+  };
+  static const int SLOTS = 8;
+  Slot slots_[SLOTS];
+  int used_{0};
 };
 
 class LtcGen : public Component {
@@ -71,25 +92,25 @@ class LtcGen : public Component {
   // --- configuration (code generation) ---
   void set_pin(InternalGPIOPin *pin) { pin_ = pin; }
   void set_pps_pin(InternalGPIOPin *pin) { pps_pin_ = pin; }
-  void set_line_pin(InternalGPIOPin *pin) { line_pin_ = pin; }
-  void set_initial_level(uint8_t l) { level_ = l; }
-  void set_invert(bool v) { invert_ = v; }
-  void set_role(Role r) { role_ = r; }
-  void set_source(Source s) { source_ = s; }
-  void set_hotspot_ssid(const std::string &s) { hotspot_ssid_ = s; }
-  void set_rate(uint8_t r) { rate_ = (ltc_core::Rate) r; }
-  void set_channel(uint8_t c) {
-    channel_ = c;
-    cfg_channel_ = c;
+  void set_line_pin(InternalGPIOPin *pin) {
+    line_pin_ = pin;
+    cfg_.has_line_pin = pin != nullptr;
   }
-  void set_initial_window(uint32_t ms) { initial_window_ms_ = ms; }
-  void set_window(uint32_t ms) { window_ms_ = ms; }
-  void set_log_stats(uint32_t ms) { log_stats_ms_ = ms; }
-  void set_resync_interval(uint32_t ms) { resync_ms_ = ms; }
-  void set_temperature_compensation(bool v) { temp_comp_ = v; }
-  void set_persist_model(bool v) { persist_model_ = v; }
-  void set_output_offset(int32_t us) { output_offset_us_ = us; }
-  void set_start_timecode_frames(int64_t f) { start_frames_ = f; }
+  void set_initial_level(uint8_t l) { cfg_.output_level = l; }
+  void set_invert(bool v) { cfg_.invert = v; }
+  void set_role(Role r) { cfg_.role = r; }
+  void set_source(Source s) { cfg_.source = s; }
+  void set_hotspot_ssid(const std::string &s) { cfg_.hotspot_ssid = s; }
+  void set_rate(uint8_t r) { cfg_.rate = (ltc_core::Rate) r; }
+  void set_channel(uint8_t c) { cfg_.channel = c; }
+  void set_initial_window(uint32_t ms) { cfg_.initial_window_ms = ms; }
+  void set_window(uint32_t ms) { cfg_.window_ms = ms; }
+  void set_log_stats(uint32_t ms) { cfg_.log_stats_ms = ms; }
+  void set_resync_interval(uint32_t ms) { cfg_.resync_ms = ms; }
+  void set_temperature_compensation(bool v) { cfg_.temperature_compensation = v; }
+  void set_persist_model(bool v) { cfg_.persist_model = v; }
+  void set_output_offset(int32_t us) { cfg_.output_offset_us = us; }
+  void set_start_timecode_frames(int64_t f) { cfg_.start_frames = f; }
 #ifdef LTC_GEN_USE_TIME
   void set_time(time::RealTimeClock *t) { time_ = t; }
 #endif
@@ -122,20 +143,20 @@ class LtcGen : public Component {
   void set_ota_active(bool a) { ota_active_ = a; }
   bool is_online() const { return !hybrid_ || online_; }
   // Synced settings (hotspot / wifi nodes): change on one node, all follow.
-  void set_sync_group(const std::string &g) { sync_group_ = g; }
-  void set_settings_sync(bool v) { settings_sync_ = v; }
+  void set_sync_group(const std::string &g) { cfg_.sync_group = g; }
+  void set_settings_sync(bool v) { cfg_.settings_sync = v; }
   float get_resync_minutes() const { return resync_ms_ / 60000.0f; }
   void set_resync_minutes(float m);
   float get_online_minutes() const { return online_timeout_ms_ / 60000.0f; }
   void set_online_minutes(float m);
   uint32_t settings_rev() const { return settings_.rev; }
   void reset_settings();
-  void set_online_timeout(uint32_t ms) { online_timeout_ms_ = ms; }
-  void set_after_change(uint32_t ms) { after_change_ms_ = ms; }
-  void set_usb_keeps_online(bool v) { usb_keeps_online_ = v; }
+  void set_online_timeout(uint32_t ms) { cfg_.online_timeout_ms = ms; }
+  void set_after_change(uint32_t ms) { cfg_.after_change_ms = ms; }
+  void set_usb_keeps_online(bool v) { cfg_.usb_keeps_online = v; }
   // Hybrid: stay online all the time (keeps an iPhone hotspot from hiding, as
   // the phone sees a connected device). Per node, saved in flash, not synced.
-  void set_always_online_default(bool v) { always_online_ = v; }
+  void set_always_online_default(bool v) { cfg_.always_online = v; }
   void set_always_online(bool v);
   bool get_always_online() const { return always_online_; }
   // Output level (per node, saved in flash): "mic" or "line" (needs line_pin).
@@ -180,25 +201,20 @@ class LtcGen : public Component {
   void forget_bssid_();
   void save_model_();
 
-  // config
+  // config (from YAML; validated in setup)
+  ltc_params::Config cfg_;
+  PrefStore store_;
+  void apply_config_();
   InternalGPIOPin *pin_{nullptr};
   InternalGPIOPin *pps_pin_{nullptr};
   int pps_gpio_{-1};
   InternalGPIOPin *line_pin_{nullptr};
   uint8_t level_{0};
   volatile int pending_level_{-1};
-  ESPPreferenceObject level_pref_;
   bool build_channel_(uint8_t level);
-  bool invert_{false};
-  Role role_{Role::NODE};
-  Source source_{Source::HOTSPOT};
   std::string hotspot_ssid_;
-  uint8_t cfg_channel_{0};  // 0 = scan for the hotspot
   ltc_core::Rate rate_{ltc_core::Rate::FPS_30};
   uint8_t channel_{1};
-  uint32_t initial_window_ms_{12000};
-  uint32_t window_ms_{3000};
-  uint32_t log_stats_ms_{0};
   uint32_t last_stats_ms_{0};
   // window progress, written by the real-time task
   int win_samples_{0};
@@ -206,10 +222,6 @@ class LtcGen : public Component {
   bool win_needs_span_{true};
   uint32_t win_start_ms_{0};
   uint32_t resync_ms_{600000};
-  bool temp_comp_{true};
-  bool persist_model_{true};
-  int32_t output_offset_us_{0};
-  int64_t start_frames_{0};
 #ifdef LTC_GEN_USE_TIME
   time::RealTimeClock *time_{nullptr};
 #endif
@@ -280,7 +292,7 @@ class LtcGen : public Component {
   bool usb_host_connected_();
   void settings_changed_();
   void start_beacon_capture_();
-  bool wifi_phase_() const { return source_ == Source::WIFI || (hybrid_ && online_); }
+  bool wifi_phase_() const { return cfg_.source == Source::WIFI || (hybrid_ && online_); }
   bool hybrid_{false};
   bool online_{false};
   bool want_online_{false};
@@ -289,19 +301,12 @@ class LtcGen : public Component {
   bool ota_active_{false};
   uint32_t online_until_ms_{0};
   uint32_t online_timeout_ms_{1800000};
-  uint32_t after_change_ms_{120000};
-  bool usb_keeps_online_{true};
   bool always_online_{false};
-  ESPPreferenceObject always_pref_;
   std::string learned_ssid_;
   bool ssid_configured_{false};  // hotspot_ssid set in YAML (wins over the learned one)
-  struct SsidPref {
-    char ssid[33];
-  };
-  ESPPreferenceObject ssid_pref_;
   wifi_ps_type_t saved_ps_{WIFI_PS_NONE};
   // settings sync
-  bool settings_enabled_() const { return settings_sync_ && role_ == Role::NODE && source_ != Source::ESPNOW; }
+  bool settings_enabled_() const { return cfg_.settings_sync && cfg_.role == Role::NODE && cfg_.source != Source::ESPNOW; }
   void load_settings_();
   void apply_settings_(const ltc_core::SettingsPacket &s, bool save);
   void local_change_(ltc_core::SettingsPacket s);
@@ -309,8 +314,6 @@ class LtcGen : public Component {
   void settings_loop_();
   void espnow_online_start_();
   void espnow_online_stop_();
-  bool settings_sync_{true};
-  std::string sync_group_{"ltc"};
   uint32_t group_hash_{0};
   uint32_t my_id_{0};
   ltc_core::SettingsPacket settings_{};
@@ -320,8 +323,6 @@ class LtcGen : public Component {
   int64_t jam_origin_{0};
   bool espnow_online_{false};
   uint32_t last_settings_tx_ms_{0};
-  ESPPreferenceObject settings_pref_;
-  ESPPreferenceObject pref_;
 
   static LtcGen *instance_;
 

@@ -1,0 +1,183 @@
+// Unit tests for ltc_params.h (parameters, validation, storage interface).
+#include "../components/ltc_gen/ltc_params.h"
+
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+
+using namespace ltc_params;
+using ltc_core::Rate;
+
+static int failures = 0;
+#define CHECK(cond, ...)                         \
+  do {                                           \
+    if (!(cond)) {                               \
+      failures++;                                \
+      printf("FAIL %s:%d: ", __FILE__, __LINE__); \
+      printf(__VA_ARGS__);                       \
+      printf("\n");                              \
+    }                                            \
+  } while (0)
+
+// The defaults must match the ESPHome schema defaults (__init__.py).
+static void test_defaults() {
+  Config c;
+  CHECK(validate(c) == nullptr, "defaults invalid: %s", validate(c));
+  CHECK(c.role == Role::NODE && c.source == Source::HOTSPOT, "role/source");
+  CHECK(c.rate == Rate::FPS_30, "fps");
+  CHECK(c.initial_window_ms == 12000 && c.window_ms == 3000, "windows");
+  CHECK(c.resync_ms == 600000, "resync");
+  CHECK(c.online_timeout_ms == 1800000 && c.after_change_ms == 120000, "online times");
+  CHECK(c.usb_keeps_online && !c.always_online, "online flags");
+  CHECK(c.settings_sync && c.sync_group == "ltc", "settings sync");
+  CHECK(c.temperature_compensation && c.persist_model, "temperature");
+  CHECK(default_resync_ms(Source::WIFI) == 60000 && default_resync_ms(Source::ESPNOW) == 600000, "resync default");
+}
+
+static void test_validate() {
+  struct Case {
+    const char *name;
+    void (*edit)(Config &);
+    bool ok;
+  };
+  const Case cases[] = {
+      {"initial window 9 s", [](Config &c) { c.initial_window_ms = 9000; }, true},
+      {"initial window < 9 s", [](Config &c) { c.initial_window_ms = 8999; }, false},
+      {"window 1 s", [](Config &c) { c.window_ms = 1000; }, true},
+      {"window < 1 s", [](Config &c) { c.window_ms = 999; }, false},
+      {"channel 13", [](Config &c) { c.channel = 13; }, true},
+      {"channel 14", [](Config &c) { c.channel = 14; }, false},
+      {"ssid 32", [](Config &c) { c.hotspot_ssid = std::string(32, 'a'); }, true},
+      {"ssid 33", [](Config &c) { c.hotspot_ssid = std::string(33, 'a'); }, false},
+      {"line without pin", [](Config &c) { c.output_level = 1; }, false},
+      {"line with pin",
+       [](Config &c) {
+         c.output_level = 1;
+         c.has_line_pin = true;
+       },
+       true},
+      {"level 2", [](Config &c) { c.output_level = 2; }, false},
+      {"rate 4", [](Config &c) { c.rate = (Rate) 4; }, false},
+      {"role 2", [](Config &c) { c.role = (Role) 2; }, false},
+      {"source 3", [](Config &c) { c.source = (Source) 3; }, false},
+      {"last frame of the day", [](Config &c) { c.start_frames = (int64_t) ltc_core::frames_per_day(c.rate) - 1; },
+       true},
+      {"one day", [](Config &c) { c.start_frames = (int64_t) ltc_core::frames_per_day(c.rate); }, false},
+      {"negative start", [](Config &c) { c.start_frames = -1; }, false},
+      {"offset +100 ms", [](Config &c) { c.output_offset_us = 100000; }, true},
+      {"offset > 100 ms", [](Config &c) { c.output_offset_us = 100001; }, false},
+      {"offset < -100 ms", [](Config &c) { c.output_offset_us = -100001; }, false},
+      {"empty group", [](Config &c) { c.sync_group.clear(); }, false},
+  };
+  for (const auto &k : cases) {
+    Config c;
+    k.edit(c);
+    const char *err = validate(c);
+    CHECK((err == nullptr) == k.ok, "%s: expected %s, got %s", k.name, k.ok ? "valid" : "invalid",
+          err ? err : "valid");
+  }
+}
+
+static void test_names() {
+  Rate r;
+  const char *names[] = {"24", "25", "29.97df", "30"};
+  for (int i = 0; i < 4; i++) {
+    CHECK(parse_fps(names[i], &r) && (int) r == i, "parse %s", names[i]);
+    CHECK(strcmp(fps_name((Rate) i), names[i]) == 0, "name %d", i);
+  }
+  CHECK(parse_fps("29.97", &r) && r == Rate::FPS_2997_DF, "29.97 alias");
+  CHECK(!parse_fps("60", &r) && !parse_fps("", &r), "bad fps accepted");
+  CHECK(parse_level("mic") == 0 && parse_level("line") == 1 && parse_level("LINE") == -1, "levels");
+  CHECK(strcmp(level_name(0), "mic") == 0 && strcmp(level_name(1), "line") == 0, "level names");
+}
+
+static void test_minutes() {
+  CHECK(minutes_to_ms(10) == 600000, "10 min");
+  CHECK(minutes_to_ms(0.5f) == 30000, "0.5 min");
+  CHECK(minutes_to_ms(0) == 0, "0");
+  CHECK(minutes_to_ms(-5) == 0, "negative");
+  CHECK(minutes_to_ms(NAN) == 0, "NaN");
+  CHECK(minutes_to_ms(1e9f) == 1440u * 60000u, "clamped to a day");
+}
+
+// Group ids and preference ids must equal ESPHome's fnv1_hash()
+// (checked against esphome.helpers.fnv1_hash in Python).
+static void test_hash() {
+  CHECK(fnv1_hash("ltc") == 0x3781d8a4u, "fnv1 ltc %08x", fnv1_hash("ltc"));
+  CHECK(fnv1_hash("ltc_gen_settings") == 0xf8dd1d3du, "fnv1 settings");
+  CHECK(fnv1_hash("ltc_gen_temp_model") == 0x28b7153eu, "fnv1 model");
+  CHECK(fnv1_hash("") == 2166136261u, "fnv1 empty");
+}
+
+// Every parameter has a unique key; the storage keys are unique too.
+static void test_tables() {
+  const size_t n = sizeof(PARAMS) / sizeof(PARAMS[0]);
+  for (size_t i = 0; i < n; i++)
+    for (size_t j = i + 1; j < n; j++) CHECK(strcmp(PARAMS[i].key, PARAMS[j].key) != 0, "dup %s", PARAMS[i].key);
+  const char *k[] = {keys::SETTINGS, keys::OUTPUT_LEVEL, keys::ALWAYS_ONLINE, keys::HOTSPOT_SSID, keys::TEMP_MODEL};
+  for (size_t i = 0; i < 5; i++)
+    for (size_t j = i + 1; j < 5; j++) CHECK(fnv1_hash(k[i]) != fnv1_hash(k[j]), "key hash clash %s", k[i]);
+}
+
+// A Store as a native build would write it (here: in memory).
+class MemStore : public Store {
+ public:
+  using Store::load;
+  using Store::save;
+  bool load(const char *key, void *data, size_t len) override {
+    auto it = m_.find(key);
+    if (it == m_.end() || it->second.size() != len) return false;  // size change = different record
+    memcpy(data, it->second.data(), len);
+    return true;
+  }
+  bool save(const char *key, const void *data, size_t len) override {
+    auto p = static_cast<const uint8_t *>(data);
+    m_[key].assign(p, p + len);
+    return true;
+  }
+  void flush() override { flushes++; }
+  int flushes = 0;
+
+ private:
+  std::map<std::string, std::vector<uint8_t>> m_;
+};
+
+static void test_store() {
+  MemStore st;
+  uint8_t lv = 0;
+  CHECK(!st.load(keys::OUTPUT_LEVEL, &lv), "empty store loaded");
+  CHECK(st.save(keys::OUTPUT_LEVEL, (uint8_t) 1), "save");
+  CHECK(st.load(keys::OUTPUT_LEVEL, &lv) && lv == 1, "level round trip");
+  TempModelRecord m = {TEMP_MODEL_MAGIC, 1.5, -0.25, 0.003, 22.0, 41.0};
+  st.save(keys::TEMP_MODEL, m);
+  TempModelRecord r{};
+  CHECK(st.load(keys::TEMP_MODEL, &r) && r.magic == TEMP_MODEL_MAGIC && r.c1 == -0.25 && r.hi == 41.0, "model");
+  uint32_t wrong;
+  CHECK(!st.load(keys::TEMP_MODEL, &wrong), "loaded a record with another size");
+  SsidRecord s{};
+  strncpy(s.ssid, "wide", sizeof(s.ssid) - 1);
+  st.save(keys::HOTSPOT_SSID, s);
+  SsidRecord s2{};
+  CHECK(st.load(keys::HOTSPOT_SSID, &s2) && strcmp(s2.ssid, "wide") == 0, "ssid");
+  st.flush();
+  CHECK(st.flushes == 1, "flush");
+}
+
+int main() {
+  test_defaults();
+  test_validate();
+  test_names();
+  test_minutes();
+  test_hash();
+  test_tables();
+  test_store();
+  if (failures) {
+    printf("test_params: %d failure(s)\n", failures);
+    return 1;
+  }
+  printf("test_params: all passed\n");
+  return 0;
+}

@@ -4,6 +4,9 @@
 
 - `ltc-node-lowpower.yaml` and `ltc-node-online.yaml` are deprecated (removed in the next release): use `ltc-node.yaml` with `online_timeout: 0s` or the Always Online switch. Model and role plan in docs/models.md (receiver / base, one firmware, automatic time-source failover).
 - Hybrid node: `always_online` option and "Always Online" switch (per node, saved, not synced, off by default): the node never goes to low power and stays connected to the hotspot, which also keeps an iPhone hotspot from hiding. "Enter Low Power" turns it off.
+- Parameters decoupled from ESPHome: `components/ltc_gen/ltc_params.h` holds the option list, defaults, validation, name parsing, storage keys and record layouts and a small `Store` interface, with host tests (`test_params`, and a check that the list matches the YAML schema). The ESPHome component fills a `Config` and implements `Store` on its preferences; storage ids are unchanged, so saved settings and temperature models carry over. Groundwork for a native ESP-IDF firmware.
+- Number entities for resync / online minutes: negative or huge values are clamped (0..24 h) instead of wrapping.
+- Fix: the "Always online" line of the config dump was printed on non-hybrid nodes too.
 - Removed `examples/hotspot-keeper.yaml` (not needed; keep the phone on the hotspot screen or keep one device connected).
 
 ## v0.3.0 (2026-12-06) — functional tests on hardware (LTC recording comparison still pending)
