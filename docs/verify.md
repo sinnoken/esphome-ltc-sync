@@ -5,7 +5,7 @@
 ## 需要的東西
 
 - 兩顆燒好 node 韌體的板子（同一份韌體即可，名稱會自動加 MAC 後綴）
-- 一台能錄立體聲的錄音機，或電腦的 line-in（48 kHz 以上）
+- 一台能錄立體聲的錄音機，或電腦的 line-in（48 kHz 以上）；手持錄音機可以接 Mac 當 USB 音效卡（雙聲道輸入），用 `ffmpeg -f avfoundation` 錄。錄音機的輸入要關掉 plug-in power，能選的話設成 line
 - 兩條衰減線（line level 版，見 [hardware.md](hardware.md)）；開發期只做功能測試時可以不用，見下方免元件接線
 
 ## 開發期的免元件接線（只做功能測試）
@@ -18,7 +18,7 @@
 - 只能接 **line 輸入**（3.3 V p-p 方波；削波不影響 LTC 解碼）。
 - **絕對不要接相機的 mic 輸入或任何有 plug-in power 的輸入**：2–5 V 的偏壓會灌進 GPIO。
 - 兩顆板子從同一台電腦或同一個 USB hub 供電，地線才是共用的。⚠️ 混合版插著電腦 USB 會一直保持上線（`usb_keeps_online`），要測省電模式時見 [functional-tests.md](functional-tests.md) 第 3–5 項的供電說明。
-- 沒接電池分壓（220 kΩ / 220 kΩ）時，Battery Voltage 的讀值是浮接的，沒有意義。
+- 沒接電池分壓（220 kΩ / 220 kΩ）時，Battery Voltage 的讀值是浮接的，沒有意義；**`ltc_gen:` 要加 `low_battery_cutoff: 0`、`low_battery_warning: 0`**，否則不接 USB 供電時可能被誤判沒電而停機。
 - 鎖定 LED 預設是閃燈（每 2 秒閃一下），不是恆亮；要恆亮設 `led_mode: steady`。
 - 只測一顆時接 Tip 就好。音訊參考軌模式的功能測試，用 PDM / SDM 腳取代 GPIO5。
 

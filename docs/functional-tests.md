@@ -26,7 +26,7 @@ python3 tools/hwtest.py --compare rec.wav                              # 只印 
 python3 tools/hwtest.py --batch F1 --simulate A=a.log --simulate B=b.log   # 用錄好的 log 乾跑，不接硬體
 ```
 
-- **測試韌體**（兩塊相同）：把 `ltc-node.yaml` 複製成 `local/hwtest.yaml`（`local/` 不進 repo），加熱點帳密，`ltc_gen:` 加 `log_stats: 10s`（腳本從 `stats:` 行讀 Sync State、timecode、locked、sync err）和 `usb_keeps_online: false`（插電腦 USB 才不會一直上線）；其他保持預設（Role receiver、Time Source hotspot、Power Mode hybrid、`online_idle_timeout` 預設 5 分鐘）。第 20 項要另一份 `time_of_day: "true"` 的韌體，F2 的第 3、4 項用預設的 `usb_keeps_online: true`。腳本**不需要也不讀取** Wi-Fi 帳密，板子的 log 也不印密碼。
+- **測試韌體**（兩塊相同）：把 `ltc-node.yaml` 複製成 `local/hwtest.yaml`（`local/` 不進 repo），加熱點帳密，`ltc_gen:` 加 `log_stats: 10s`（腳本從 `stats:` 行讀 Sync State、timecode、locked、sync err）和 `usb_keeps_online: false`（插電腦 USB 才不會一直上線）；**裸 XIAO（沒有底板的電池分壓）再加 `low_battery_cutoff: 0`、`low_battery_warning: 0`**（電池腳浮接，讀值沒有意義，不接 USB 時可能被誤判沒電而停機）；其他保持預設（Role receiver、Time Source hotspot、Power Mode hybrid、`online_idle_timeout` 預設 5 分鐘）。第 20 項要另一份 `time_of_day: "true"` 的韌體，F2 的第 3、4 項用預設的 `usb_keeps_online: true`。腳本**不需要也不讀取** Wi-Fi 帳密，板子的 log 也不印密碼。
 - 改設定（Role、Time Source、Power Mode、Frame Rate、「Enter Low Power」…）由你在板子的網頁（`http://<名稱>.local`）或 HA 操作；腳本把要做的事印出來，等你按 Enter，之後才開始看 log。**「做完再按 Enter」**：按 Enter 之前出現的 log 不計。
 - 打開序列埠會讓 ESP32-C3（USB-Serial-JTAG）重開機，腳本把「開埠」當成一次開機，開機 log 一起錄；`reset` 步驟用 RTS 重設（盡力而為，不行時腳本會請你按板子的 reset 鍵）。
 - 輸出在 `logs/hwtest-YYYYmmdd-HHMMSS/`（已在 `.gitignore`）：每塊板子完整 log（`log_A.txt`…，每行前是電腦時間，格式同 `serial_log.py`）、`runner.log`、`results.md`（測試 / 結果 / 證據 log 行 / 備註的表格，可直接貼進下方「實測紀錄」）。電腦時間只能看「發生了什麼」，不能量兩塊之間的時間差。
