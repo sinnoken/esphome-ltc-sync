@@ -19,3 +19,6 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
 # XIAO ESP32C3 has 4 MB flash (the merged image header must say so)
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# app grew past 1 MB (audio, codec): 1.5 MB single app partition, NVS stays at 0x9000
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y

@@ -6,6 +6,7 @@ Two separate tracks (see "統一實測階段" in docs/functional-tests.md):
   fw  firmware functional tests, recorded per firmware version
         batch F1: two bare XIAO ESP32C3 + phone hotspot + Mac (scripted)
         batch F2: LTC recordings (tests 1, 3, 4); runs tools/ltc_compare.py on the WAV
+        batch F3: audio reference track step 2 (base + 1-2 receivers, bare XIAO)
   hw  circuit / hardware tests, recorded per hardware version (hw-* tag + boards/ profile)
         batch H1: carrier board + bench supply (battery, low battery, LED, USB detect)
         batch H2: recorder / scope (output level, mic noise)
@@ -61,9 +62,18 @@ STATS_FULL = (r"stats: .+ \| tc \d{2}[:;]\d{2}[:;]\d{2}[:;]\d{2} \| locked (?:ye
               r"sync err -?[\d.]+ us \| phase rms -?[\d.]+ us \| -?[\d.]+ C \| model (?:learned|not yet) "
               r"\(\d+ pts, [\d.]+ C spread\)(?: \| bat [\d.]+ V)?")
 BAD = (r"Guru Meditation|abort\(\) was called|Brownout|esp_now_init failed|rmt_new_tx_channel failed|"
-       r"Invalid configuration|Temperature sensor unavailable|ltc_gen took a long time")
+       r"Invalid configuration|Temperature sensor unavailable|ltc_gen took a long time|Audio could not start")
 LOWPOWER = r"Entering low-power mode"
 TC_RE = re.compile(r"stats: .*?\btc (\d{2}):(\d{2}):(\d{2})[:;](\d{2})")
+# audio reference track (components/ltc_gen/ltc_audio.cpp; INFO with log_stats, else DEBUG every 10 s)
+AU_TX = r"audio tx: sent \d+, failed \d+, restarts \d+, encode errors \d+ \| packet \d+ B \| encode \d+ us/frame avg"
+AU_RX = (r"audio rx: (?:playing|waiting for stream|waiting for clock) \| packets \d+ \(queue drop \d+, bad \d+, "
+         r"before sync \d+\) \| blocks \d+ played, \d+ concealed \([\d.]+%\), recovered \d+, late \d+, lost \d+, "
+         r"primary>D \d+ \| margin min -?[\d.]+ ms \| decode \d+ us/frame avg, \d+ max \| phase [-+][\d.]+ smp, "
+         r"ratio [-+][\d.]+ ppm, resync \d+ \| dac [-+][\d.]+ ppm, underrun \d+ \| click (?:-|[-+]\d+ smp) \| "
+         r"heap free \d+, min \d+")
+AU_PLAY = r"audio rx: playing \|"
+AU_BAD = r"Audio could not start|SBC (?:en|de)coder open failed|i2s_\w+ failed|Audio output failed|underrun [1-9]|queue drop [1-9]"
 
 
 # ---------------------------------------------------------------------------
@@ -357,6 +367,62 @@ TESTS.append(T("4", "混合版切換：上線 -> 省電 -> 插 USB 回上線", "
     ASK("省電期間 HA 顯示 B 離線？", soft=True),
 ], requires="錄音機；用 usb_keeps_online: true 的韌體（預設）；最後一步才接 USB", long=True, doc="#4-混合版切換"))
 
+# ---- firmware track, batch F3: audio reference track step 2 (bare XIAO, no analog circuit) ----
+TESTS.append(T("AU1", "音訊：基地台送測試訊號、接收器開始播放", "fw", "F3", 6, [
+    P("A：Role = base、Audio = on；B：Time Source = espnow（或 hotspot，基地台跟熱點時）、Audio = on（選單會自動重開機）。"
+      "韌體要 log_stats: 10s；B 的 audio_pin 預設 GPIO7。設好後按 Enter，程式重設兩塊。"),
+    R("A"), R("B"),
+    X("A", r"Audio: sending the test signal", 30, label="A 開始送"),
+    X("A", AU_TX, 120, label="A audio tx 統計行格式"),
+    X("A", r"audio tx: sent [1-9]\d*, failed", 120, label="A 有送出封包"),
+    X("B", r"Audio: receiving", 30, label="B 開始收"),
+    X("B", r"Audio: stream [0-9A-F]{8}", 150, label="B 收到串流"),
+    X("B", AU_RX, 150, label="B audio rx 統計行格式"),
+    X("B", AU_PLAY, 150, label="B 播放中（AR-6：串流開始後 <= 30 s；這裡含開機鎖定）"),
+    N("B", AU_BAD, 30, label="B 沒有音訊錯誤"),
+    N("A", AU_BAD, 30, label="A 沒有音訊錯誤"),
+    X("B", r"audio rx: playing .*click ([-+]\d+) smp", 60, save="click", soft=True,
+      label="解碼後 click 相對取樣索引的位移（編解碼延遲，記錄）"),
+], requires="兩塊相同韌體；A 基地台、B 接收器；同一個熱點（或基地台與 B 同頻道）", doc="#批次-f3音訊參考軌第-2-步裸-xiao不需要類比電路"))
+
+TESTS.append(T("AU2", "音訊：10 分鐘統計（掉包、超過 D、解碼負擔、LTC 不受影響）", "fw", "F3", 12, [
+    P("接續 AU1（B 播放中）。按 Enter 後程式觀察 10 分鐘。"),
+    N("B", AU_BAD, 600, label="10 分鐘沒有 underrun / queue drop / 錯誤"),
+    P("10 分鐘到了，按 Enter 讀統計。"),
+    X("B", r"audio rx: playing .*concealed \(([\d.]+)%\)", 30, save="conc", abs_max=1.0, label="補償比例 <= 1 %（桌上）"),
+    X("B", r"audio rx: playing .*primary>D (\d+)", 30, save="pod", soft=True, abs_max=0,
+      label="主封包超過 D 才到（PROGRESS 待測；記錄）"),
+    X("B", r"audio rx: playing .*margin min (-?[\d.]+) ms", 30, save="margin", soft=True, label="最小餘裕（記錄）"),
+    X("B", r"audio rx: playing .*decode (\d+) us/frame avg", 30, save="dec", abs_max=1067,
+      label="解碼 <= 40 % CPU（AR-8：每幀 2.67 ms 的 40 % = 1067 us）"),
+    X("B", r"audio rx: playing .*heap free \d+, min (\d+)", 30, save="heap", soft=True, label="最少剩餘 heap（AR-8 >= 30 KB，記錄）"),
+    X("A", r"audio tx: .*encode (\d+) us/frame avg", 30, save="enc", abs_max=1333, label="編碼 <= 50 % CPU（AR-9）"),
+    X("B", r"stats: .*locked yes", 30, label="B 的 LTC 仍鎖定"),
+    X("B", r"stats: .*phase rms ([\d.]+) us", 30, save="prms", soft=True, abs_max=500,
+      label="LTC 相位 RMS（AR-10，和音訊關閉時比較；記錄）"),
+    ASK("（選做）GPIO7 接 RC 低通 + 耳機 / 示波器：聽得到 1 kHz 與每秒一個 click？", soft=True),
+], requires="AU1 之後", long=True, doc="#批次-f3音訊參考軌第-2-步裸-xiao不需要類比電路"))
+
+TESTS.append(T("AU3", "音訊：基地台重開機後恢復（AR-7）", "fw", "F3", 4, [
+    P("B 播放中。按 Enter 後程式重設 A（基地台）。"),
+    R("A"),
+    X("A", r"Audio: sending the test signal", 30, label="A 重新送"),
+    X("B", r"Audio: stream [0-9A-F]{8}", 90, label="B 收到新的串流"),
+    X("B", AU_PLAY, 60, rel="prev", label="B 恢復播放（AR-7：基地台恢復後 <= 5 s 出聲；這裡含重新對時）"),
+    X("B", r"stats: .*locked yes", 120, soft=True, label="B 的 LTC 仍鎖定（基地台重開機 timecode 會跳號，已知）"),
+], requires="AU1 之後", doc="#批次-f3音訊參考軌第-2-步裸-xiao不需要類比電路"))
+
+TESTS.append(T("AU4", "音訊：兩塊接收器的 click 對齊（AR-3）", "fw", "F3", 10, [
+    P("第三塊 C 同 B 的設定，兩塊都用 audio_click_pin（例如 GPIO4 = D2）的韌體；兩塊的 click 腳與 GND 接到邏輯分析儀"
+      "（或示波器兩個通道）。按 Enter，程式重設 C。"),
+    R("C"),
+    X("C", AU_PLAY, 180, label="C 播放中"),
+    X("B", AU_PLAY, 30, label="B 播放中"),
+    INP("click_diff_us", "邏輯分析儀量 B、C 的 click 脈衝上升緣差（us，量 1 分鐘取峰對峰最大的一邊）"),
+    ASK("B、C 的 click 差 <= 1 ms（AR-3 暫定；預期約 0.1 ms 以內）？"),
+    ASK("（選做）把 C 的 Audio 關掉再打開、或重設 C，回來後差值仍相同？", soft=True),
+], requires="三塊 XIAO（A 基地台、B、C 接收器）、邏輯分析儀；--port C=...", doc="#批次-f3音訊參考軌第-2-步裸-xiao不需要類比電路"))
+
 # ---- hardware track (recorded per hardware version) ----
 TESTS.append(T("bat", "電池電壓讀值準確度", "hw", "H1", 10, [
     P("載板 + 可調電源供應器接在 BAT，不接電池。韌體要能看到 Battery Voltage（網頁 / HA）。電源設 4.00 V。"),
@@ -441,6 +507,7 @@ TESTS.append(T("pcb", "底板 PCB 打樣檢查", "hw", "H3", 30, [
 BATCHES = {
     "F1": "韌體：兩塊 XIAO + 手機熱點 + Mac（腳本）",
     "F2": "韌體：錄音介面 / 立體聲錄音機（ltc_compare）",
+    "F3": "韌體：音訊參考軌第 2 步（基地台 + 1–2 塊接收器，裸 XIAO；AU4 要邏輯分析儀）",
     "H1": "硬體：載板 + 可調電源供應器",
     "H2": "硬體：示波器 / 錄音介面",
     "H3": "硬體：電流計 / 外殼 / PCB（清單）",
@@ -1008,7 +1075,7 @@ def main():
     ap.add_argument("--port", action="append", help="TAG=/dev/cu.usbmodemXXXX (A, B, ...)")
     ap.add_argument("--simulate", action="append", help="TAG=FILE: replay a recorded log per board (no hardware)")
     ap.add_argument("--test", help="comma list of test ids (smoke,9,12)")
-    ap.add_argument("--batch", help="F1 | F2 | H1 | H2 | H3 (comma list ok)")
+    ap.add_argument("--batch", help="F1 | F2 | F3 | H1 | H2 | H3 (comma list ok)")
     ap.add_argument("--track", choices=["fw", "hw"], help="all batches of one track")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--out", help="output folder (default logs/hwtest-YYYYmmdd-HHMMSS)")

@@ -243,6 +243,10 @@ inline const ParamDef PARAMS[] = {
      LTC_P_SET(char *end = nullptr; float f = strtof(v.c_str(), &end);
                if (end == v.c_str() || (*end != 0 && strcmp(end, "V") != 0)) return "low_battery_cutoff: volts like 3.3";
                s.cfg.low_battery_cutoff_v = f; return nullptr;)},
+    {"audio", Scope::NODE, Kind::CHOICE, "off|on", 0, 0, false,
+     "audio reference track: base sends (test signal), receiver plays it on audio_pin; LTC unchanged",
+     LTC_P_GET(audio_name(s.cfg.audio)),
+     LTC_P_SET(Audio a; if (!parse_audio(v, &a)) return "audio must be off or on"; s.cfg.audio = a; return nullptr;)},
     {"pin", Scope::BOARD, Kind::INT, nullptr, 0, 48, false, "GPIO of the LTC output (mic-level tap)",
      LTC_P_GET(num(s.board.pin)),
      LTC_P_SET(int64_t x; if (!parse_int(v, 0, 48, &x)) return "pin: GPIO 0..48"; s.board.pin = (int) x; return nullptr;)},
@@ -262,6 +266,16 @@ inline const ParamDef PARAMS[] = {
      LTC_P_GET(num(s.board.battery_pin)),
      LTC_P_SET(int64_t x; if (!parse_int(v, -1, 48, &x)) return "battery_pin: GPIO 0..48 or -1";
                s.board.battery_pin = (int) x; return nullptr;)},
+    {"audio_pin", Scope::BOARD, Kind::INT, nullptr, -1, 48, false,
+     "GPIO of the audio reference track (I2S PDM, receiver); -1 = none (decode and statistics only)",
+     LTC_P_GET(num(s.board.audio_pin)),
+     LTC_P_SET(int64_t x; if (!parse_int(v, -1, 48, &x)) return "audio_pin: GPIO 0..48 or -1"; s.board.audio_pin = (int) x;
+               return nullptr;)},
+    {"audio_click_pin", Scope::BOARD, Kind::INT, nullptr, -1, 48, false,
+     "test: GPIO that pulses 1 ms when the receiver plays the click (once per second); -1 = none",
+     LTC_P_GET(num(s.board.audio_click_pin)),
+     LTC_P_SET(int64_t x; if (!parse_int(v, -1, 48, &x)) return "audio_click_pin: GPIO 0..48 or -1";
+               s.board.audio_click_pin = (int) x; return nullptr;)},
     {"battery_divider", Scope::BOARD, Kind::FLOAT, nullptr, 1, 10, false, "battery voltage = ADC voltage x this",
      LTC_P_GET([&] { char b[16]; snprintf(b, sizeof b, "%.3g", s.board.battery_divider); return std::string(b); }()),
      LTC_P_SET(char *end = nullptr; float f = strtof(v.c_str(), &end);
@@ -291,9 +305,11 @@ inline const char *set_param(Settings &s, const std::string &key, const std::str
 inline const char *finalize(Settings &s) {
   s.cfg.has_line_pin = s.board.line_pin >= 0;
   if (s.board.pin < 0) return "pin (the LTC output GPIO) is required";
-  const int pins[] = {s.board.pin, s.board.line_pin, s.board.pps_pin, s.board.led_pin, s.board.battery_pin};
-  for (int i = 0; i < 5; i++)
-    for (int j = i + 1; j < 5; j++)
+  const int pins[] = {s.board.pin,         s.board.line_pin,  s.board.pps_pin,        s.board.led_pin,
+                      s.board.battery_pin, s.board.audio_pin, s.board.audio_click_pin};
+  const int npins = (int) (sizeof(pins) / sizeof(pins[0]));
+  for (int i = 0; i < npins; i++)
+    for (int j = i + 1; j < npins; j++)
       if (pins[i] >= 0 && pins[i] == pins[j]) return "two functions use the same GPIO";
   const char *e = parse_timecode(s.start_timecode.c_str(), s.cfg.rate, &s.cfg.start_frames);
   if (e != nullptr) return e;

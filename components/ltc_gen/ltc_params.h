@@ -36,6 +36,10 @@ enum class Source : uint8_t { HOTSPOT = 0, ESPNOW = 1, WIFI = 2, AUTO = 3 };
 enum class PowerMode : uint8_t { HYBRID = 0, LOW_POWER = 1, ALWAYS_ONLINE = 2 };
 // Locked LED: always on while locked (~4 mA), or a short blink every 2 s.
 enum class LedMode : uint8_t { STEADY = 0, BLINK = 1 };
+// Audio reference track (docs/audio-reference.md), per node, applied at boot.
+// One option for both roles: on a base ON = send (test signal for now), on a
+// receiver ON = receive and play on audio_pin. Independent of the LTC output.
+enum class Audio : uint8_t { OFF = 0, ON = 1 };
 // BOARD: wiring (GPIO numbers); a build / settings-file value like BUILD.
 enum class Scope : uint8_t { BUILD, SYNCED, NODE, BOARD };
 
@@ -77,6 +81,8 @@ struct Config {
   LedMode led_mode = LedMode::BLINK;
   float low_battery_warning_v = 3.5f;  // 0 = off
   float low_battery_cutoff_v = 3.3f;   // below this: stop LTC, deep sleep; 0 = off
+  // audio reference track: base sends, receiver plays (NODE, applied at boot)
+  Audio audio = Audio::OFF;
   // diagnostics
   uint32_t log_stats_ms = 0;
 };
@@ -89,6 +95,8 @@ struct Board {
   int led_pin = -1;    // "locked" LED (on = locked)
   int battery_pin = -1;  // ADC input for the battery voltage
   float battery_divider = 2.0f;  // battery voltage = ADC voltage x divider
+  int audio_pin = -1;        // audio reference track: I2S PDM output (receiver)
+  int audio_click_pin = -1;  // test: 1 ms pulse when the click sample is played (receiver)
 };
 
 // FNV-1 32-bit, identical to ESPHome's fnv1_hash(): sync group ids and
@@ -156,6 +164,16 @@ inline const char *power_mode_name(PowerMode m) {
   return m == PowerMode::LOW_POWER ? "low_power" : m == PowerMode::ALWAYS_ONLINE ? "always_online" : "hybrid";
 }
 
+// "off" / "on"; "receive" and "send" are accepted for "on" (what it does
+// depends on the role)
+inline bool parse_audio(const std::string &s, Audio *a) {
+  if (s == "off" || s == "false") *a = Audio::OFF;
+  else if (s == "on" || s == "true" || s == "receive" || s == "send") *a = Audio::ON;
+  else return false;
+  return true;
+}
+inline const char *audio_name(Audio a) { return a == Audio::ON ? "on" : "off"; }
+
 // Minutes from a number entity / UI -> ms, clamped to 0..24 h (NaN and negatives -> 0).
 constexpr float MAX_MINUTES = 1440.0f;
 inline uint32_t minutes_to_ms(float m) {
@@ -177,6 +195,7 @@ inline const char *validate(const Config &c) {
   if (c.output_level > 1) return "output_level must be mic or line";
   if ((uint8_t) c.power_mode > 2) return "power_mode must be hybrid, low_power or always_online";
   if ((uint8_t) c.led_mode > 1) return "led_mode must be steady or blink";
+  if ((uint8_t) c.audio > 1) return "audio must be off or on";
   auto volt_ok = [](float v) { return v == 0.0f || (v >= 2.5f && v <= 4.5f); };
   if (!volt_ok(c.low_battery_warning_v) || !volt_ok(c.low_battery_cutoff_v))
     return "low battery voltages must be 0 (off) or 2.5..4.5 V";
@@ -201,6 +220,7 @@ constexpr const char *SOURCE = "ltc_gen_source";                // uint8_t Sourc
 constexpr const char *ALWAYS_ONLINE = "ltc_gen_always_online";  // uint8_t, before power_mode: read once to migrate
 constexpr const char *HOTSPOT_SSID = "ltc_gen_ssid";            // char[33] (learned)
 constexpr const char *TEMP_MODEL = "ltc_gen_temp_model";        // temperature model (learned)
+constexpr const char *AUDIO = "ltc_gen_audio";                  // uint8_t Audio (NODE, applied at boot)
 }  // namespace keys
 
 // Stored records. Layout is part of the flash format: change the magic when it changes.

@@ -83,8 +83,9 @@ extern "C" void app_main(void) {
            from_file ? "file" : "Kconfig defaults", ltc_params::role_name(cfg.role),
            cfg.source == Source::ESPNOW ? "espnow" : "hotspot", cfg.hotspot_ssid.c_str(), (unsigned) cfg.channel,
            fps_name(cfg.rate), settings.start_timecode.c_str(), cfg.sync_group.c_str());
-  ESP_LOGI(TAG, "gpio ltc=%d line=%d pps=%d led=%d battery=%d level=%s", hw.pin, hw.line_pin, hw.pps_pin, hw.led_pin,
-           hw.battery_pin, level_name(cfg.output_level));
+  ESP_LOGI(TAG, "gpio ltc=%d line=%d pps=%d led=%d battery=%d audio=%d click=%d level=%s audio=%s", hw.pin,
+           hw.line_pin, hw.pps_pin, hw.led_pin, hw.battery_pin, hw.audio_pin, hw.audio_click_pin,
+           level_name(cfg.output_level), audio_name(cfg.audio));
 
   // 3. the device layer (shared with the ESPHome build); the radio is the device's own
   static ltc_device::LtcDevice dev;

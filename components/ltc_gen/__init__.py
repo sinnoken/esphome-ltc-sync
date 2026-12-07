@@ -70,6 +70,9 @@ CONF_LOW_BATTERY_CUTOFF = "low_battery_cutoff"
 CONF_LED_MODE = "led_mode"
 CONF_ONLINE_IDLE_TIMEOUT = "online_idle_timeout"
 CONF_TIME_OF_DAY = "time_of_day"
+CONF_AUDIO = "audio"
+CONF_AUDIO_PIN = "audio_pin"
+CONF_AUDIO_CLICK_PIN = "audio_click_pin"
 
 # receiver / base; node / master are the older names
 ROLES = {"receiver": Role.NODE, "base": Role.MASTER, "node": Role.NODE, "master": Role.MASTER}
@@ -111,6 +114,18 @@ def _tc_to_frames(tc, rate):
     return frames
 
 
+def _audio(value):
+    """off / on (YAML turns a bare off / on into a boolean); receive / send = on."""
+    if isinstance(value, bool):
+        return "on" if value else "off"
+    value = cv.string(value).lower()
+    if value in ("on", "true", "receive", "send"):
+        return "on"
+    if value in ("off", "false"):
+        return "off"
+    raise cv.Invalid("audio must be off or on")
+
+
 def _validate_config(config):
     if CONF_TIME_OF_DAY in config and config[CONF_TIME_OF_DAY] and CONF_TIME_ID not in config:
         raise cv.Invalid("time_of_day needs time_id (a time source such as sntp or homeassistant)")
@@ -124,7 +139,8 @@ def _validate_config(config):
     if CONF_BATTERY_VOLTAGE in config and CONF_BATTERY_PIN not in config:
         raise cv.Invalid("battery_voltage needs battery_pin")
     used = {}
-    for key in (CONF_PIN, CONF_LINE_PIN, CONF_PPS_PIN, CONF_LED_PIN, CONF_BATTERY_PIN):
+    for key in (CONF_PIN, CONF_LINE_PIN, CONF_PPS_PIN, CONF_LED_PIN, CONF_BATTERY_PIN, CONF_AUDIO_PIN,
+                CONF_AUDIO_CLICK_PIN):
         if key in config:
             num = config[key]["number"]
             if num in used:
@@ -221,6 +237,13 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_ONLINE_IDLE_TIMEOUT, default="5min"): cv.positive_time_period_milliseconds,
             # timecode = time of day: an online node with time_id sets the group's origin
             cv.Optional(CONF_TIME_OF_DAY, default=False): cv.boolean,
+            # audio reference track (first-boot default, "Audio" select saves per node):
+            # base: sends (a test signal for now), receiver: plays it on audio_pin. LTC unchanged.
+            cv.Optional(CONF_AUDIO, default="off"): _audio,
+            # receiver: I2S PDM output of the reference track (XIAO ESP32C3: GPIO7 = D5)
+            cv.Optional(CONF_AUDIO_PIN): pins.internal_gpio_output_pin_schema,
+            # test: 1 ms pulse whenever the receiver outputs the click (once per second)
+            cv.Optional(CONF_AUDIO_CLICK_PIN): pins.internal_gpio_output_pin_schema,
             cv.Optional(CONF_PPM): sensor.sensor_schema(
                 unit_of_measurement="ppm",
                 accuracy_decimals=3,
@@ -310,6 +333,9 @@ async def to_code(config):
     esp32.include_builtin_idf_component("esp_netif")
     esp32.include_builtin_idf_component("esp_driver_usb_serial_jtag")
     esp32.include_builtin_idf_component("esp_adc")
+    esp32.include_builtin_idf_component("esp_driver_i2s")
+    # audio reference track: SBC encoder / decoder (only SBC is linked)
+    esp32.add_idf_component(name="espressif/esp_audio_codec", ref="2.6.2")
 
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
@@ -382,6 +408,13 @@ async def to_code(config):
     cg.add(var.set_led_mode(1 if config[CONF_LED_MODE] == "blink" else 0))
     cg.add(var.set_online_idle(config[CONF_ONLINE_IDLE_TIMEOUT].total_milliseconds))
     cg.add(var.set_time_of_day(config[CONF_TIME_OF_DAY]))
+    cg.add(var.set_audio_default(1 if config[CONF_AUDIO] == "on" else 0))
+    if CONF_AUDIO_PIN in config:
+        ap = await cg.gpio_pin_expression(config[CONF_AUDIO_PIN])
+        cg.add(var.set_audio_pin(ap))
+    if CONF_AUDIO_CLICK_PIN in config:
+        cp = await cg.gpio_pin_expression(config[CONF_AUDIO_CLICK_PIN])
+        cg.add(var.set_audio_click_pin(cp))
     for key, setter in (
         (CONF_PPM, "set_ppm_sensor"),
         (CONF_SYNC_ERROR, "set_sync_error_sensor"),

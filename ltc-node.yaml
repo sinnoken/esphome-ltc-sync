@@ -39,11 +39,15 @@ substitutions:
   time_of_day: "false"          # true: timecode = time of day (SNTP), synced to the whole group
   output_offset_us: "0"
   output_level: mic             # mic (cameras) or line (recorders); saved per node
+  # Audio reference track (docs/audio-reference.md; first-boot default, "Audio" in HA, saved per node)
+  audio: "off"                  # off | on (base: sends a test signal; receiver: plays it on audio_pin). LTC unchanged
   # Hardware (Seeed XIAO ESP32C3 on the carrier PCB, hardware/README.md)
   ltc_pin: GPIO5                # D3: mic-level tap (220k)
   line_pin: GPIO6               # D4: line-level tap (4.7k), see docs/hardware.md
   led_pin: GPIO20               # D7, "locked" LED (carrier PCB, hardware/pcb)
   battery_pin: GPIO3            # D1, VBAT/2 (carrier PCB)
+  audio_pin: GPIO7              # D5, audio reference track (I2S PDM -> RC filter -> R track)
+  cpu_frequency: 80MHZ          # audio on: 160MHZ until SBC decoding at 80 MHz is measured
   # Network
   wifi_power_save: light
   timezone: ""
@@ -62,7 +66,7 @@ esphome:
 
 esp32:
   board: seeed_xiao_esp32c3
-  cpu_frequency: 80MHZ
+  cpu_frequency: ${cpu_frequency}
   framework:
     type: esp-idf
 
@@ -120,6 +124,8 @@ ltc_gen:
   led_pin: ${led_pin}             # on = locked
   battery_pin: ${battery_pin}     # carrier PCB: VBAT/2
   battery_divider: 2.0
+  audio: ${audio}
+  audio_pin: ${audio_pin}         # receiver with audio: on
   output_level: ${output_level}
   fps: "${fps}"
   start_timecode: "${start_timecode}"
@@ -179,6 +185,18 @@ select:
     update_interval: 60s
     set_action:
       - lambda: id(ltc).set_source(x);
+  - platform: template
+    # per node, NOT synced; restarts to apply. base: sends the audio reference
+    # track (test signal for now); receiver: plays it on audio_pin. The radio
+    # stays on while audio is on (~80 mA). LTC is not affected.
+    name: "Audio"
+    icon: mdi:waveform
+    options: ["off", "on"]
+    entity_category: config
+    lambda: return id(ltc).get_audio();
+    update_interval: 60s
+    set_action:
+      - lambda: id(ltc).set_audio(x);
   - platform: template
     # per node, NOT synced. hybrid: online after power-on, then low power;
     # low_power: no online phase (USB / charging still bring it online);

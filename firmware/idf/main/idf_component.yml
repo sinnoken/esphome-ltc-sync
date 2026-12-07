@@ -1,0 +1,4 @@
+# ESP-IDF component manager: downloaded into managed_components/ at the first build.
+# Same version as the ESPHome build (components/ltc_gen/__init__.py) and the A1 / A2 benches.
+dependencies:
+  espressif/esp_audio_codec: "2.6.2"   # SBC encoder / decoder of the audio reference track

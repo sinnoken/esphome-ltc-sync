@@ -40,6 +40,7 @@
 | 低電量保護、LED 閃燈、沒人連線早點下線、時刻當 timecode（`time_of_day`） | ✅ | ✅ Mac 本機（ltc-node、ltc-master、原生） | ✅ 參數表 | ⬜ 功能測試第 17–20 項 |
 | 網頁燒錄（GitHub Pages，ESP Web Tools） | ✅ | — | ✅ `build_flasher.py` | ⬜ Pages workflow 尚未跑 |
 | 音訊參考軌第 1 步：主機端音訊核心 `audio_core.h`（封包含冗餘、時間軸、抖動緩衝、兩種掉包補償、重新取樣、播放相位控制） | ✅ | — | ✅ `test_audio`：相位 1 樣本內收斂、click 時間誤差 ≤ 0.06 樣本、5 % 隨機掉包冗餘救回 97 % | — 第 2 步才上裝置 |
+| 音訊參考軌第 2 步：韌體（選項 `audio`；基地台送 SBC 測試訊號、接收端解碼後 GPIO7 PDM 輸出、統計、點擊標記腳） | ✅ | ✅ Mac 本機（ltc-node、ltc-master、原生） | ✅ 測試訊號、DAC 時脈估計、FIFO | ⬜ 韌體功能測試 AU1–AU4 |
 | 鎖定 LED、電池電壓搬進元件（`led_pin`、`battery_pin`、`battery_voltage`；原生版同樣有） | ✅ | ✅ Mac 本機 | — | ⬜ |
 | 電源模式選項 `power_mode`（hybrid / low_power / always_online，取代 lowpower、online 兩份 YAML） | ✅ | ✅ Mac 本機 | ✅ 參數表 | ⬜ 功能測試第 9 項 |
 | 原生版設定檔（NVS 裡的 JSON）與 USB 序列埠指令（show/get/set/save/export/import…） | ✅ | ✅ Mac 本機 idf.py，無警告 | ✅ 參數表、JSON、native_check | ⬜ |
@@ -320,3 +321,6 @@
 | 2026-12-07 | 音訊參考軌分三步：1 主機端音訊核心（`audio_core.h`：封包、抖動緩衝、掉包補償、重新取樣，主機測試）；2 韌體（基地台送測試訊號、接收端 SBC 解碼後 I2S PDM 輸出，裸 XIAO 可測，屬韌體功能測試）；3 類比（基地台 line-in、PDM 濾波、SNR、實錄，屬電路與硬體測試）。順序：第三類（不需硬體）做完再進統一實測 | 使用者：先完成第三類再排測試，除非分工並行 |
 | 2026-12-07 | 音訊輸出腳位 GPIO7（D5，I2S PDM，之後底板加 RC 濾波接 R 軌）；音訊模式用新選項 `audio: off / receive`（每台設定，預設 off，不影響 LTC 模式；基地台開 audio 時送音訊） | 使用者決定；GPIO7 未被底板 v0.4 使用、也不是開機綁定腳 |
 | 2026-12-07 | 音訊掉包補償用「重複上一包加交叉淡化」（掉 1 包維持約 83 % 音量，連續掉包慢慢降到約 -30 dB，不靜音）；延遲 D 定為 60 ms（取代暫定的約 50 ms） | 第 1 步主機模擬：兩種接縫一樣平順，淡出淡入每次掉包約 -8 dB；50 ms 時冗餘副本只剩 7–9 ms 餘裕，傳輸長尾下 0.16 % 主封包超時，60 ms 為 0 %。最終仍要實機試聽 |
+| 2026-12-07 | 音訊選項的值改成 `audio: off / on`（取代 off / receive；`receive`、`send` 仍接受）：基地台開 on 就送、接收器開 on 就收並播放 | 同一個選項在基地台與接收器意思不同，on 比 receive 不易誤會；第 2 步實作時調整 |
+| 2026-12-07 | 原生版改用 1.5 MB 單一 app 分割（`CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE`），NVS 位置不變 | 加入音訊與 SBC 後 app 只剩 2 % 空間；XIAO 有 4 MB flash |
+| 2026-12-07 | 音訊第 2 步的已知限制：接收端要和基地台同一條時間軸；音訊開啟時基地台的廣播計時器等無線電最多 3 ms、設定同步廣播不經送出鎖（約每秒一次，50 ms 內自動恢復）；音訊模式無線電常開，溫度模型不學習；只輸出第 1 軌；輸出延遲未校正 | 程式審閱；音訊關閉時已實測的路徑行為不變 |

@@ -863,4 +863,142 @@ class Playout {
   bool started_ = false;
 };
 
+// ---------------------------------------------------------------------------
+// 7. Step 2 helpers: test signal, output (DAC) clock, click marker
+// ---------------------------------------------------------------------------
+// The base's test signal (no line-in yet) is a pure function of the sample
+// index on the common timeline, so every packet is reproducible and the click
+// marks known net times: L = sine (1 kHz, -12 dBFS), R = sine (440 Hz,
+// -12 dBFS), and on both channels a short full-scale pulse at every index that
+// is a multiple of `click_every` (48000 = once per second of net time).
+struct TestSignalConfig {
+  uint32_t rate_hz = 48000;
+  uint32_t l_hz = 1000;
+  uint32_t r_hz = 440;
+  double level = 0.25118864;  // -12 dBFS
+  int64_t click_every = 48000;
+  int click_len = 4;          // samples at full scale (83 µs at 48 kHz)
+};
+
+class TestSignal {
+ public:
+  static const int MAXT = 2400;  // longest table: one exact period of each tone
+  // false: a tone does not repeat within MAXT samples (frequency not supported)
+  bool init(const TestSignalConfig &c) {
+    cfg_ = c;
+    if (c.rate_hz == 0 || c.click_every <= 0 || c.click_len < 0) return false;
+    for (int ch = 0; ch < 2; ch++) {
+      uint32_t f = ch == 0 ? c.l_hz : c.r_hz;
+      uint32_t g = gcd_(c.rate_hz, f);
+      uint32_t period = f == 0 ? 1 : c.rate_hz / g;
+      if (period > (uint32_t) MAXT) return false;
+      len_[ch] = (int) period;
+      for (uint32_t i = 0; i < period; i++) {
+        double ph = 2.0 * 3.14159265358979323846 * (double) ((uint64_t) i * f % c.rate_hz) / c.rate_hz;
+        tab_[ch][i] = (int16_t) std::lround(std::sin(ph) * c.level * 32767.0);
+      }
+    }
+    return true;
+  }
+  bool is_click(int64_t idx) const {
+    int64_t m = idx % cfg_.click_every;
+    if (m < 0) m += cfg_.click_every;
+    return m < cfg_.click_len;
+  }
+  int16_t sample(int64_t idx, int ch) const {
+    if (is_click(idx)) return 32767;
+    int64_t m = idx % len_[ch];
+    if (m < 0) m += len_[ch];
+    return tab_[ch][m];
+  }
+  // n interleaved stereo frames starting at stream index `first`
+  void fill(int64_t first, int n, int16_t *out) const {
+    for (int i = 0; i < n; i++) {
+      out[2 * i] = sample(first + i, 0);
+      out[2 * i + 1] = sample(first + i, 1);
+    }
+  }
+  // First click index >= idx
+  int64_t next_click(int64_t idx) const { return floor_div(idx + cfg_.click_every - 1, cfg_.click_every) * cfg_.click_every; }
+  const TestSignalConfig &config() const { return cfg_; }
+
+ private:
+  static uint32_t gcd_(uint32_t a, uint32_t b) {
+    while (b) {
+      uint32_t t = a % b;
+      a = b;
+      b = t;
+    }
+    return a;
+  }
+  TestSignalConfig cfg_;
+  int len_[2] = {1, 1};
+  int16_t tab_[2][MAXT] = {{0}};
+};
+
+// A chunk of n output frames starts at stream position pos0 (fractional) and
+// advances `ratio` stream frames per output frame. Returns the output frame
+// offset (fractional, 0 <= off < n) at which the first stream index that is a
+// multiple of `every` plays, or -1 if none falls in this chunk. Used for the
+// click marker pin.
+inline double click_in_chunk(double pos0, double ratio, int n, int64_t every) {
+  if (every <= 0 || ratio <= 0 || n <= 0) return -1;
+  double k = std::ceil(pos0 / (double) every);
+  double idx = k * (double) every;
+  if (idx >= pos0 + n * ratio) return -1;
+  return (idx - pos0) / ratio;
+}
+
+// Output sample clock measured against the local clock (esp_timer): the DMA
+// reports "frames output so far" with a local timestamp at every finished
+// buffer. The rate comes from the longest span seen (both clocks come from the
+// same crystal, so it is a constant ratio, but the I2S divider is fractional),
+// the time anchor is low-pass filtered against interrupt-latency jitter.
+// time_of(frame) = local µs at which output frame `frame` leaves the DAC.
+class DacClock {
+ public:
+  void reset(double nominal_hz, int64_t t0_us, int64_t frames0 = 0) {
+    nominal_ = fs_ = nominal_hz;
+    a_t_ = (double) t0_us;
+    a_f_ = frames0;
+    n_ = 0;
+  }
+  void on_done(int64_t t_us, int64_t frames) {
+    if (n_ == 0) {
+      ref_t_ = t_us;
+      ref_f_ = frames;
+    }
+    n_++;
+    double span = (double) (t_us - ref_t_);
+    if (span >= min_span_us && frames > ref_f_) {
+      double fs = (double) (frames - ref_f_) * 1e6 / span;
+      double lim = nominal_ * max_ppm * 1e-6;
+      if (fs > nominal_ - lim && fs < nominal_ + lim) fs_ = fs;
+    }
+    if (n_ <= 2) {  // the first callbacks: take the timestamps as they are
+      a_t_ = (double) t_us;
+      a_f_ = frames;
+      return;
+    }
+    double pred = time_of(frames);
+    a_t_ = pred + gain * ((double) t_us - pred);
+    a_f_ = frames;
+  }
+  double time_of(int64_t frame) const { return a_t_ + (double) (frame - a_f_) * 1e6 / fs_; }
+  double rate_hz() const { return fs_; }
+  double ppm() const { return (fs_ / nominal_ - 1.0) * 1e6; }
+  uint32_t updates() const { return n_; }
+
+  double min_span_us = 2e6;  // rate estimate only over at least this span
+  double max_ppm = 2000;     // estimates further off than this are ignored
+  double gain = 0.02;        // anchor filter (time constant ~50 buffers)
+
+ private:
+  double nominal_ = 48000, fs_ = 48000;
+  double a_t_ = 0;
+  int64_t a_f_ = 0;
+  int64_t ref_t_ = 0, ref_f_ = 0;
+  uint32_t n_ = 0;
+};
+
 }  // namespace audio_core

@@ -160,6 +160,20 @@ menu "LTC node"
             help
                 1.0 .. 10.0. A string because Kconfig has no float type.
 
+        config LTC_AUDIO_GPIO
+            int "Audio reference track GPIO, I2S PDM (-1 = none)"
+            range -1 21
+            default 7
+            help
+                7 = D5 on the XIAO ESP32C3 (receiver with audio on). -1: decode and statistics only.
+
+        config LTC_AUDIO_CLICK_GPIO
+            int "Audio click marker GPIO, test only (-1 = none)"
+            range -1 21
+            default -1
+            help
+                1 ms pulse whenever the receiver outputs the test signal's click (once per second).
+
         config LTC_INVERT
             bool "Invert output polarity"
             default n

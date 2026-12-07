@@ -60,12 +60,19 @@ const char *settings_from_kconfig(ltc_params::Settings *out) {
 #endif
   c.sync_group = CONFIG_LTC_SYNC_GROUP;
   c.log_stats_ms = (uint32_t) CONFIG_LTC_LOG_STATS_MS;
+#ifdef CONFIG_LTC_AUDIO
+  c.audio = Audio::ON;
+#else
+  c.audio = Audio::OFF;
+#endif
 
   s.board.pin = CONFIG_LTC_GPIO;
   s.board.line_pin = CONFIG_LTC_LINE_GPIO;
   s.board.pps_pin = CONFIG_LTC_PPS_GPIO;
   s.board.led_pin = CONFIG_LTC_LED_GPIO;
   s.board.battery_pin = CONFIG_LTC_BATTERY_GPIO;
+  s.board.audio_pin = CONFIG_LTC_AUDIO_GPIO;
+  s.board.audio_click_pin = CONFIG_LTC_AUDIO_CLICK_GPIO;
   const char *e = set_param(s, "battery_divider", CONFIG_LTC_BATTERY_DIVIDER);
   if (e != nullptr) return e;
 

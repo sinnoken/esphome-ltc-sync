@@ -19,7 +19,8 @@ ESPHome external component（`components/ltc_gen`）：ESP32 產生 SMPTE LTC，
 - `components/ltc_gen/ltc_device.{h,cpp}`：只依賴 ESP-IDF 的裝置層（RMT、無線電、即時任務、對時排程、混合版電源管理、設定同步、溫度模型存檔）；ESPHome 版與原生版共用。需要外部提供的東西走 `Host`（Wi-Fi 元件開關、連線狀態、系統時間是否有效），儲存走 `ltc_params::Store`；log 經 `ltc_log.h`（在 ESPHome 裡用 ESPHome 的 log）
 - `components/ltc_gen/ltc_gen.{h,cpp}`：ESPHome 轉接層（YAML setter、HA 實體、wifi / time 元件、preferences 版 Store、lambda API 轉呼叫）
 - `components/ltc_gen/ltc_params.h`：參數定義、預設值、驗證、儲存 key 與 Store 介面（不依賴 ESPHome，供未來原生 ESP-IDF 韌體共用）
-- `components/ltc_gen/audio_core.h`：音訊參考軌的主機端核心（封包、時間軸、抖動緩衝、掉包補償、重新取樣、播放相位控制），不依賴 ESP-IDF，`test/test_audio.cpp` 測試；尚未接上裝置
+- `components/ltc_gen/audio_core.h`：音訊參考軌的主機端核心（封包、時間軸、抖動緩衝、掉包補償、重新取樣、播放相位控制、測試訊號、DAC 時脈估計），不依賴 ESP-IDF，`test/test_audio.cpp` 測試
+- `components/ltc_gen/ltc_audio.{h,cpp}`：音訊參考軌的裝置端（ESP-IDF + esp_audio_codec SBC）：基地台送測試訊號、接收端解碼後 I2S PDM 輸出（GPIO7）；兩種韌體共用，選項 `audio: off / on`
 - `components/ltc_gen/__init__.py`：YAML schema 與驗證
 - 根目錄 `ltc-node.yaml`：唯一的產品 YAML；角色（receiver / base）、時間來源（hotspot / espnow / wifi）、電源模式（hybrid / low_power / always_online）都是每台的設定，不再分檔。型號規劃見 `docs/models.md`
 - `examples/`：`ltc-master.yaml`（沒有熱點時的基地台，經典 ESP32；自動切換時間來源完成後併入 `ltc-node.yaml`）、`secrets.example.yaml`。ESP-NOW 接收器與接 HA 的基地台已併入 `ltc-node.yaml`（角色、時間來源是選項）

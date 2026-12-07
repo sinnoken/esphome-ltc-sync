@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Audio reference track (step 1 + 2, not yet tested on hardware): host-tested audio core (`audio_core.h`: packets with redundancy, jitter buffer, loss concealment by repeat + crossfade, resampler, playout phase control; D = 60 ms) and the device side (`ltc_audio.*`): option `audio: off / on` — a base sends an SBC test signal (1 kHz / 440 Hz with a click every second) over ESP-NOW at 11 Mbps, a receiver decodes and plays it with I2S PDM on GPIO7 (`audio_pin`), optional `audio_click_pin`, statistics in the log. Off by default; LTC unaffected.
+- Native firmware: 1.5 MB app partition.
 - Low-battery protection (with `battery_pin`): `low_battery_warning` (3.5 V, "Low Battery" binary sensor) and `low_battery_cutoff` (3.3 V: three readings below it -> LTC off, deep sleep until reset). Not while USB or the charging input power the node, not without a battery.
 - Locked LED blinks by default (`led_mode: blink`, a 60 ms flash every 2 s; `steady` = always on).
 - `online_idle_timeout` (5 min): a hybrid node goes to low power if no Home Assistant client connected after power-on.

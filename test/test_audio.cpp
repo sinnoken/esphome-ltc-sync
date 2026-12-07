@@ -715,7 +715,111 @@ static void test_e2e() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Step 2 helpers (firmware): test signal, click marker, DAC clock, device FIFO size
+// ---------------------------------------------------------------------------
+static void test_step2() {
+  printf("step 2 helpers:\n");
+  static TestSignal sig;
+  TestSignalConfig tc;
+  CHECK(sig.init(tc), "test signal init");
+  // clicks exactly at multiples of 48000 (both channels, click_len samples), nowhere else
+  int clicks = 0, wrong = 0;
+  for (int64_t i = -96000; i < 5 * 48000; i++) {
+    bool c = sig.sample(i, 0) == 32767 && sig.sample(i, 1) == 32767;
+    if (c) clicks++;
+    int64_t m = ((i % 48000) + 48000) % 48000;
+    if (c != (m < tc.click_len)) wrong++;
+  }
+  CHECK(clicks == 7 * tc.click_len && wrong == 0, "clicks %d, wrong %d", clicks, wrong);
+  CHECK(sig.next_click(1) == 48000 && sig.next_click(0) == 0 && sig.next_click(-1) == 0 && sig.next_click(48001) == 96000,
+        "next_click");
+  // tones: exact frequency and level, independent of where a block starts
+  double maxdev = 0;
+  int peak = 0;
+  for (int64_t i = 10; i < 48000; i++) {
+    if (sig.is_click(i)) continue;
+    double l = 0.25118864 * 32767 * std::sin(2 * PI * 1000.0 * (double) i / FS);
+    double r = 0.25118864 * 32767 * std::sin(2 * PI * 440.0 * (double) i / FS);
+    maxdev = std::max(maxdev, std::max(std::fabs(sig.sample(i, 0) - l), std::fabs(sig.sample(i, 1) - r)));
+    peak = std::max(peak, (int) std::abs(sig.sample(i, 0)));
+  }
+  CHECK(maxdev <= 1.0 && peak > 8200 && peak < 8240, "tones: deviation %.2f, peak %d", maxdev, peak);
+  int16_t a[2 * 1000], b[2 * 1000];
+  sig.fill(123456789LL, 1000, a);
+  for (int i = 0; i < 1000; i++) {
+    b[2 * i] = sig.sample(123456789LL + i, 0);
+    b[2 * i + 1] = sig.sample(123456789LL + i, 1);
+  }
+  CHECK(memcmp(a, b, sizeof a) == 0, "fill == sample");
+  TestSignalConfig bad = tc;
+  bad.l_hz = 997;  // period 48000 samples: not a supported tone
+  TestSignal *t2 = new TestSignal;
+  CHECK(!t2->init(bad), "unsupported tone refused");
+  delete t2;
+  printf("  test signal: clicks only at k*48000 (%d samples), tone deviation %.2f LSB, L peak %d\n", clicks, maxdev,
+         peak);
+
+  // click marker: offset of the click inside a chunk
+  CHECK(std::fabs(click_in_chunk(47990.0, 1.0, 240, 48000) - 10.0) < 1e-9, "click at +10");
+  CHECK(click_in_chunk(48000.5, 1.0, 240, 48000) < 0, "click just passed");
+  CHECK(std::fabs(click_in_chunk(48000.0, 1.0, 240, 48000)) < 1e-9, "click at 0");
+  CHECK(std::fabs(click_in_chunk(-10.0, 1.0001, 240, 48000) - 10.0 / 1.0001) < 1e-9, "click at origin, ratio");
+  CHECK(click_in_chunk(1000.0, 1.0, 240, 48000) < 0, "no click");
+
+  // DAC clock: true rate +37 ppm, timestamps with 0..40 µs interrupt latency
+  std::mt19937 rng(7);
+  std::uniform_real_distribution<double> lat(0, 40);
+  DacClock dc;
+  const double fs_true = FS * (1 + 37e-6);
+  int64_t t_en = 1000000;
+  dc.reset(FS, t_en, 0);
+  double err_max = 0;
+  for (int k = 1; k <= 200 * 120; k++) {  // 240-frame buffers for 120 s
+    int64_t f = (int64_t) k * 240;
+    double t = t_en + f * 1e6 / fs_true;
+    dc.on_done((int64_t) (t + lat(rng)), f);
+    if (k > 200 * 10) {  // after 10 s: predict the play time of a frame 30 ms ahead
+      int64_t w = f + 1440;
+      double truth = t_en + w * 1e6 / fs_true + 20;  // + mean latency (a constant offset)
+      err_max = std::max(err_max, std::fabs(dc.time_of(w) - truth));
+    }
+  }
+  printf("  DAC clock: rate %+.3f ppm (true +37), time error after 10 s max %.1f us (latency jitter 0..40 us)\n",
+         dc.ppm(), err_max);
+  CHECK(std::fabs(dc.ppm() - 37) < 0.5 && err_max < 12, "dac clock %.3f ppm, %.1f us", dc.ppm(), err_max);
+
+  // the device's smaller resampler FIFO (2048 frames) never overflows, also through a resync
+  typedef Playout<8, B, CH, 2048> PO2;
+  PO2 *po = new PO2;
+  Config cfg;
+  Timeline tl;
+  tl.origin_net_us = 0;
+  ConcealConfig cc;
+  po->configure(cfg, tl, cc);
+  static int16_t blk[B * CH], out[240 * CH];
+  double t = 5e6;
+  po->start(t);
+  int64_t next_put = po->jb.next_block();
+  for (int i = 0; i < 200 * 30; i++) {  // 30 s of 5 ms chunks
+    while (next_put < po->jb.next_block() + 4) {
+      fill_sine(next_put * B, 1000, 8000, blk);
+      po->jb.put(next_put * B, blk, B, false, 0);
+      next_put++;
+    }
+    if (i == 200 * 15) t += 20000;  // a 20 ms jump: resync
+    po->render(out, 240, t);
+    t += 5000;
+  }
+  printf("  device playout (FIFO 2048): overflows %u, resyncs %u\n", (unsigned) po->rs.overflows,
+         (unsigned) po->stats.resyncs);
+  CHECK(po->rs.overflows == 0 && po->stats.resyncs == 1, "fifo 2048: overflows %u resyncs %u", (unsigned) po->rs.overflows,
+        (unsigned) po->stats.resyncs);
+  delete po;
+}
+
 int main() {
+  test_step2();
   test_packet();
   test_timeline();
   test_jitter();

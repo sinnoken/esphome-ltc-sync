@@ -26,6 +26,7 @@
 #include <esp_adc/adc_cali.h>
 #include <esp_adc/adc_oneshot.h>
 
+#include "ltc_audio.h"
 #include "ltc_core.h"
 #include "ltc_params.h"
 
@@ -79,7 +80,7 @@ struct Snapshot {
   std::string state;  // Sync State text
 };
 
-class LtcDevice {
+class LtcDevice : private ltc_audio::Link {
  public:
   // Validates cfg (ltc_params::validate) and starts output, radio and task.
   // false: invalid configuration or a driver failed (see the log).
@@ -114,6 +115,10 @@ class LtcDevice {
   std::string get_role() const { return ltc_params::role_name(cfg_.role); }
   bool set_source(const std::string &source);
   std::string get_source() const { return ltc_params::source_name(cfg_.source); }
+  // Audio reference track "off" / "on" (base: send, receiver: play), saved
+  // per node, applied at the next boot (the caller restarts).
+  bool set_audio(const std::string &audio);
+  std::string get_audio() const { return ltc_params::audio_name(cfg_.audio); }
   bool set_output_level(const std::string &level);
   std::string get_output_level() const { return ltc_params::level_name(level_); }
   std::string timecode() const;
@@ -172,6 +177,26 @@ class LtcDevice {
   void battery_check_(float v);
   void low_battery_shutdown_();
   void tod_check_();  // timecode = time of day on the hotspot timeline (synced origin)
+
+  // audio reference track (ltc_audio.h): the device is its Link
+  bool net_time(int64_t local_us, double *net_us, double *rate) override;
+  uint32_t timeline_id() override;
+  bool send(const uint8_t *data, size_t len) override;
+  void audio_start_();
+  void audio_rate_();  // ESP-NOW broadcast at 11M (base with audio)
+  // One ESP-NOW frame in flight at a time while the base sends audio, so the
+  // send callback can be matched to the beacon (two-step timestamps).
+  enum TxKind : uint8_t { TX_BEACON, TX_AUDIO, TX_OTHER };
+  bool tx_acquire_(TxKind kind, int wait_ms);
+  void tx_release_();
+  bool espnow_send_(TxKind kind, const uint8_t *data, size_t len, int wait_ms);
+  ltc_audio::AudioEngine *audio_{nullptr};
+  bool audio_rx_{false};  // receiver with audio on: radio stays on, frequent windows
+  bool audio_tx_{false};  // base with audio on
+  bool tx_busy_{false};   // guarded by lock_
+  int64_t tx_busy_since_{0};
+  TxKind tx_kind_{TX_OTHER};
+  uint32_t last_audio_log_ms_{0};
 
   // config
   ltc_params::Config cfg_;

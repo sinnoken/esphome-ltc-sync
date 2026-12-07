@@ -3,6 +3,7 @@
 
 #include <cinttypes>
 #include <cstring>
+#include <new>
 #include <sys/time.h>
 #include <time.h>
 
@@ -31,6 +32,8 @@ static const uint32_t TOD_CHECK_MS = 60000;
 static const uint32_t OFFLINE_GRACE_MS = 120000;
 static const uint32_t BASE_NO_WIFI_MS = 30000;    // base: run the radio itself after this long without Wi-Fi
 static const uint32_t BASE_PROBE_MS = 60000;      // base on its own radio: look for the hotspot this often
+static const uint32_t AUDIO_RESYNC_MS = 10000;    // receiver with audio: radio stays on, a window every 10 s
+static const uint32_t AUDIO_LOG_MS = 10000;       // audio statistics at DEBUG
 
 LtcDevice *LtcDevice::instance_ = nullptr;
 
@@ -64,6 +67,7 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   uint8_t rec;
   if (store_->load(ltc_params::keys::ROLE, &rec) && rec <= 1) cfg_.role = (Role) rec;
   if (store_->load(ltc_params::keys::SOURCE, &rec) && rec <= 3) cfg_.source = (Source) rec;
+  if (store_->load(ltc_params::keys::AUDIO, &rec) && rec <= 1) cfg_.audio = (ltc_params::Audio) rec;
   if (cfg_.role == Role::NODE && cfg_.source == Source::WIFI && own_wifi_) {
     ESP_LOGE(TAG, "source wifi needs a Wi-Fi connection (not available here): using the hotspot source");
     cfg_.source = Source::HOTSPOT;
@@ -77,6 +81,9 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   instance_ = this;
   boot_ms_ = now_ms_();
   apply_config_();
+  // audio reference track: a base sends, a receiver plays (ltc_audio.h)
+  audio_tx_ = cfg_.audio == ltc_params::Audio::ON && cfg_.role == Role::MASTER;
+  audio_rx_ = cfg_.audio == ltc_params::Audio::ON && cfg_.role == Role::NODE;
 
   // timebase defaults from YAML, possibly replaced by synced settings
   shared_rate_ = rate_;
@@ -205,6 +212,7 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   // --- real-time task (high priority, small) ---
   xTaskCreate(task_entry_, "ltc_gen", 6144, this, configMAX_PRIORITIES - 3, &task_handle_);
   started_ = true;
+  audio_start_();  // after the LTC task: its own task, lower priority
   return true;
 }
 
@@ -266,6 +274,7 @@ void LtcDevice::radio_on_() {
     esp_wifi_get_ps(&saved_ps_);
     esp_wifi_set_ps(WIFI_PS_NONE);  // receive every beacon during the window
     start_beacon_capture_();
+    if (audio_rx_) espnow_online_start_();  // audio packets on the AP's channel
     radio_on_flag_ = true;
     return;
   }
@@ -294,7 +303,7 @@ void LtcDevice::radio_on_() {
     if (!keep_bssid_) hs_bssid_known_ = false;
     start_beacon_capture_();
     esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);
-    if (auto_src) {
+    if (auto_src || audio_rx_) {  // base beacons (auto) / audio packets on the same channel
       if (esp_now_init() == ESP_OK) esp_now_register_recv_cb(recv_cb_);
       else ESP_LOGE(TAG, "esp_now_init failed");
     }
@@ -320,6 +329,7 @@ void LtcDevice::radio_on_() {
     peer.ifidx = (mode == WIFI_MODE_AP) ? WIFI_IF_AP : WIFI_IF_STA;
     peer.encrypt = false;
     esp_now_add_peer(&peer);
+    audio_rate_();
   } else {
     esp_now_register_recv_cb(recv_cb_);
   }
@@ -336,7 +346,7 @@ void LtcDevice::radio_off_() {
   }
   if (cfg_.role == Role::NODE && hears_hotspot_()) {
     esp_wifi_set_promiscuous(false);
-    if (cfg_.source == Source::AUTO) esp_now_deinit();
+    if (cfg_.source == Source::AUTO || audio_rx_) esp_now_deinit();
     if (own_wifi_ || hybrid_) esp_wifi_stop();
     return;
   }
@@ -406,6 +416,14 @@ void LtcDevice::recv_cb_(const esp_now_recv_info_t *info, const uint8_t *data, i
   int64_t now = esp_timer_get_time();  // first thing: this is the receive timestamp
   LtcDevice *self = instance_;
   if (self == nullptr) return;
+  if (len >= (int) sizeof(audio_core::PacketHeader)) {  // audio packets: told apart by their magic
+    uint32_t magic;
+    memcpy(&magic, data, 4);
+    if (magic == audio_core::AUDIO_MAGIC) {
+      if (self->audio_rx_ && self->audio_ != nullptr) self->audio_->on_packet(data, len, now);
+      return;
+    }
+  }
   if (len == (int) sizeof(ltc_core::SettingsPacket)) {
     self->receive_settings_(data);
     return;
@@ -428,8 +446,12 @@ void LtcDevice::send_cb_(const uint8_t *mac, esp_now_send_status_t status) {
   LtcDevice *self = instance_;
   if (self == nullptr) return;
   portENTER_CRITICAL(&self->lock_);
-  self->tx_stamp_ = now;
-  self->tx_stamp_seq_ = self->last_sent_seq_;
+  // with audio, other frames are sent too: only a beacon's callback is its send time
+  if (!self->audio_tx_ || self->tx_kind_ == TX_BEACON) {
+    self->tx_stamp_ = now;
+    self->tx_stamp_seq_ = self->last_sent_seq_;
+  }
+  self->tx_busy_ = false;
   portEXIT_CRITICAL(&self->lock_);
 }
 
@@ -437,6 +459,8 @@ void LtcDevice::beacon_timer_cb_(void *arg) { static_cast<LtcDevice *>(arg)->sen
 
 void LtcDevice::send_beacon_() {
   if (!radio_on_flag_) return;
+  // audio on: wait (briefly) for the audio frame in flight; else skip this beacon
+  if (audio_tx_ && !tx_acquire_(TX_BEACON, 3)) return;
   ltc_core::Beacon b = {};
   b.magic = ltc_core::BEACON_MAGIC;
   b.version = ltc_core::BEACON_VERSION;
@@ -452,9 +476,94 @@ void LtcDevice::send_beacon_() {
   b.prev_tx_net = prev;
   last_sent_seq_ = b.seq;
   portEXIT_CRITICAL(&lock_);
-  if (tsf && !valid) return;  // hotspot timeline not measured yet: stay silent
-  if (!espnow_up_) return;
-  esp_now_send(BROADCAST, (const uint8_t *) &b, sizeof(b));
+  bool ok = !(tsf && !valid) && espnow_up_;  // hotspot timeline not measured yet: stay silent
+  if (ok) ok = esp_now_send(BROADCAST, (const uint8_t *) &b, sizeof(b)) == ESP_OK;
+  if (!ok && audio_tx_) tx_release_();
+}
+
+// ---------------------------------------------------------------------------
+// audio reference track (ltc_audio.h): start, the Link the engine uses
+// ---------------------------------------------------------------------------
+void LtcDevice::audio_start_() {
+  if (!audio_tx_ && !audio_rx_) return;
+  audio_ = new (std::nothrow) ltc_audio::AudioEngine;
+  bool ok = audio_ != nullptr &&
+            (audio_tx_ ? audio_->start_sender(this) : audio_->start_receiver(this, hw_.audio_pin, hw_.audio_click_pin));
+  if (!ok) {
+    ESP_LOGE(TAG, "Audio could not start; LTC continues without it");
+    audio_ = nullptr;  // (not freed: a half-started engine may hold driver handles)
+    audio_tx_ = audio_rx_ = false;
+    return;
+  }
+  if (audio_rx_) ESP_LOGI(TAG, "Audio: the radio stays on, sync window every %u s", (unsigned) (AUDIO_RESYNC_MS / 1000));
+}
+
+bool LtcDevice::net_time(int64_t local_us, double *net_us, double *rate) {
+  portENTER_CRITICAL(&lock_);
+  bool valid = nm_valid_;
+  double n = nm_net_ + nm_rate_ * (double) (local_us - nm_local_);
+  double r = nm_rate_;
+  portEXIT_CRITICAL(&lock_);
+  if (!valid) return false;
+  *net_us = n;
+  *rate = r;
+  return true;
+}
+
+uint32_t LtcDevice::timeline_id() {
+  portENTER_CRITICAL(&lock_);
+  uint32_t s = session_;
+  portEXIT_CRITICAL(&lock_);
+  return s;
+}
+
+bool LtcDevice::send(const uint8_t *data, size_t len) { return espnow_send_(TX_AUDIO, data, len, 20); }
+
+void LtcDevice::audio_rate_() {
+  if (!audio_tx_) return;
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 0)
+  // 11 Mbps DSSS: ~13 % airtime for the audio stream instead of 70-80 % at 1M (A3)
+  esp_now_rate_config_t rc = {};
+  rc.phymode = WIFI_PHY_MODE_11B;
+  rc.rate = WIFI_PHY_RATE_11M_L;
+  esp_err_t err = esp_now_set_peer_rate_config(BROADCAST, &rc);
+  if (err != ESP_OK) ESP_LOGW(TAG, "ESP-NOW 11M rate: %s", esp_err_to_name(err));
+#else
+  ESP_LOGW(TAG, "ESP-IDF < 5.4: ESP-NOW stays at 1M (audio needs ~75 %% airtime)");
+#endif
+}
+
+bool LtcDevice::tx_acquire_(TxKind kind, int wait_ms) {
+  for (int i = 0;; i++) {
+    int64_t now = esp_timer_get_time();
+    portENTER_CRITICAL(&lock_);
+    // a lost send callback must not block the radio forever
+    bool ok = !tx_busy_ || now - tx_busy_since_ > 50000;
+    if (ok) {
+      tx_busy_ = true;
+      tx_busy_since_ = now;
+      tx_kind_ = kind;
+    }
+    portEXIT_CRITICAL(&lock_);
+    if (ok) return true;
+    if (i >= wait_ms) return false;
+    vTaskDelay(1);
+  }
+}
+
+void LtcDevice::tx_release_() {
+  portENTER_CRITICAL(&lock_);
+  tx_busy_ = false;
+  portEXIT_CRITICAL(&lock_);
+}
+
+bool LtcDevice::espnow_send_(TxKind kind, const uint8_t *data, size_t len, int wait_ms) {
+  if (!tx_acquire_(kind, wait_ms)) return false;
+  if (!espnow_up_ || esp_now_send(BROADCAST, data, len) != ESP_OK) {
+    tx_release_();
+    return false;
+  }
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -768,6 +877,10 @@ void LtcDevice::loop() {
     last_temp_ms_ = now;
     read_temperature_();
   }
+  if (audio_ != nullptr && cfg_.log_stats_ms == 0 && now - last_audio_log_ms_ >= AUDIO_LOG_MS) {
+    last_audio_log_ms_ = now;
+    audio_->log(false);  // DEBUG every 10 s (with log_stats: INFO next to the stats line)
+  }
   if (cfg_.log_stats_ms > 0 && now - last_stats_ms_ >= cfg_.log_stats_ms) {
     last_stats_ms_ = now;
     portENTER_CRITICAL(&lock_);
@@ -825,13 +938,16 @@ void LtcDevice::node_schedule_() {
       ESP_LOGD(TAG, "Sync window closed after %u ms: %d samples, %s", (unsigned) (t - win_start_ms_), wn,
                r > 0 ? "ok" : "failed");
       if (r > 0) {
-        win_radio_off_();
+        if (!audio_rx_) win_radio_off_();  // audio: the radio stays on for the stream
         if (!ever_synced_) {
           ever_synced_ = true;
           sched_.restart();
           ESP_LOGI(TAG, "Initial sync done, free-running");
         }
         next_win_ms_ = sched_.after_success(t, resync_ms_, wifi_phase_() || cfg_.role == Role::MASTER);
+        // audio: keep the clock fresh from the beacons (the radio is on anyway)
+        if (audio_rx_ && (next_win_ms_ == ltc_core::NodeSchedule::NEVER || next_win_ms_ - t > AUDIO_RESYNC_MS))
+          next_win_ms_ = t + AUDIO_RESYNC_MS;
       } else if (cfg_.source == Source::HOTSPOT && !hs_channel_known_) {
         // hotspot not found: rescan on the next window
         win_radio_off_();
@@ -879,12 +995,17 @@ void LtcDevice::node_schedule_() {
           ESP_LOGW(TAG, "No master beacons received yet (channel %u)", channel_);
         }
         break;
+      } else if (audio_rx_ && !hears_hotspot_()) {
+        // audio from a base: stay on its channel, it may come back any moment
+        next_win_ms_ = t + AUDIO_RESYNC_MS;
+        ESP_LOGW(TAG, "Sync window failed, retrying in %u s (audio: radio stays on)", (unsigned) (AUDIO_RESYNC_MS / 1000));
       } else {
         win_radio_off_();
         hs_channel_known_ = false;  // the hotspot may have moved channel
         forget_bssid_();            // ... and a restarted phone hotspot has a new BSSID
-        next_win_ms_ = t + 60000;   // retry in a minute
-        ESP_LOGW(TAG, "Sync window failed, retrying in 60 s");
+        uint32_t retry = audio_rx_ ? AUDIO_RESYNC_MS : 60000;  // retry in a minute (audio: sooner)
+        next_win_ms_ = t + retry;
+        ESP_LOGW(TAG, "Sync window failed, retrying in %u s", (unsigned) (retry / 1000));
       }
       win_state_ = WinState::IDLE;
       break;
@@ -945,11 +1066,13 @@ void LtcDevice::go_low_power_() {
   }
   keep_bssid_ = hs_bssid_known_;  // same hotspot session as while online
   ESP_LOGI(TAG, "Entering low-power mode (hotspot '%s', channel %u)", hotspot_ssid_.c_str(), channel_);
+  if (audio_rx_) radio_off_();  // the online radio (kept on for audio) is handed back first
   espnow_online_stop_();
   online_ = false;
   host_->wifi_disable();
   // resync on the normal low-power schedule from now on
   next_win_ms_ = sched_.on_low_power(now_ms_() - boot_ms_, resync_ms_, next_win_ms_, ever_synced_);
+  if (audio_rx_) next_win_ms_ = now_ms_() - boot_ms_ + 1000;  // own radio back on for the stream
 }
 
 // A phone hotspot that was switched off and on comes back with a new random
@@ -997,6 +1120,16 @@ bool LtcDevice::set_source(const std::string &source) {
   if (!store_->save(ltc_params::keys::SOURCE, b)) return false;
   store_->flush();
   ESP_LOGI(TAG, "Time source: %s (applied after restart)", ltc_params::source_name(x));
+  return true;
+}
+
+bool LtcDevice::set_audio(const std::string &audio) {
+  ltc_params::Audio a;
+  if (!ltc_params::parse_audio(audio, &a)) return false;
+  uint8_t b = (uint8_t) a;
+  if (!store_->save(ltc_params::keys::AUDIO, b)) return false;
+  store_->flush();
+  ESP_LOGI(TAG, "Audio: %s (applied after restart)", ltc_params::audio_name(a));
   return true;
 }
 
@@ -1216,7 +1349,10 @@ void LtcDevice::settings_loop_() {
     uint32_t now = now_ms_();
     if (last_settings_tx_ms_ == 0 || now - last_settings_tx_ms_ >= SETTINGS_TX_MS) {
       last_settings_tx_ms_ = now;
-      esp_now_send(BROADCAST, (const uint8_t *) &settings_, sizeof(settings_));
+      if (audio_tx_)
+        espnow_send_(TX_OTHER, (const uint8_t *) &settings_, sizeof(settings_), 0);  // busy: next second
+      else
+        esp_now_send(BROADCAST, (const uint8_t *) &settings_, sizeof(settings_));
     }
     return;
   }
@@ -1372,6 +1508,7 @@ void LtcDevice::log_stats_(const ltc_core::Stats &st, bool synced, int64_t ancho
   int npts = model_points_;
   double spread = model_spread_;
   portEXIT_CRITICAL(&lock_);
+  if (audio_ != nullptr) audio_->log(true);
   if (cfg_.role == Role::MASTER) {
     ESP_LOGI(TAG, "stats: %s, tc %s", state_text_(st, synced, anchor).c_str(), tc);
     return;
@@ -1458,6 +1595,7 @@ void LtcDevice::base_espnow_up_() {
   peer.ifidx = WIFI_IF_STA;
   peer.encrypt = false;
   esp_now_add_peer(&peer);
+  audio_rate_();
   espnow_up_ = true;
   if (beacon_timer_ != nullptr && !esp_timer_is_active(beacon_timer_)) esp_timer_start_periodic(beacon_timer_, 100000);
 }
@@ -1465,8 +1603,10 @@ void LtcDevice::base_espnow_up_() {
 void LtcDevice::base_espnow_down_() {
   if (!espnow_up_) return;
   if (beacon_timer_ != nullptr) esp_timer_stop(beacon_timer_);  // no send while deinit runs
+  bool held = audio_tx_ && tx_acquire_(TX_OTHER, 50);           // ... nor an audio frame
   espnow_up_ = false;
   esp_now_deinit();
+  if (held) tx_release_();
 }
 
 void LtcDevice::base_reconnect_() {

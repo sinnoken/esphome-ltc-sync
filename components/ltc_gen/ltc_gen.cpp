@@ -86,6 +86,8 @@ void LtcGen::setup() {
   hw.led_pin = led_pin_ != nullptr ? led_pin_->get_pin() : -1;
   hw.battery_pin = battery_pin_ != nullptr ? battery_pin_->get_pin() : -1;
   hw.battery_divider = battery_divider_;
+  hw.audio_pin = audio_pin_ != nullptr ? audio_pin_->get_pin() : -1;
+  hw.audio_click_pin = audio_click_pin_ != nullptr ? audio_click_pin_->get_pin() : -1;
   if (!dev_.start(cfg_, hw, store_, &host_)) this->mark_failed();
 }
 
@@ -108,6 +110,13 @@ bool LtcGen::set_role(const std::string &role) {
 bool LtcGen::set_source(const std::string &source) {
   if (source == dev_.get_source()) return true;
   if (!dev_.set_source(source)) return false;
+  this->set_timeout("ltc_restart", 1000, []() { App.safe_reboot(); });
+  return true;
+}
+
+bool LtcGen::set_audio(const std::string &audio) {
+  if (audio == dev_.get_audio()) return true;
+  if (!dev_.set_audio(audio)) return false;
   this->set_timeout("ltc_restart", 1000, []() { App.safe_reboot(); });
   return true;
 }
@@ -163,6 +172,10 @@ void LtcGen::dump_config() {
     }
   }
   ESP_LOGCONFIG(TAG, "  Frame rate: %s", dev_.get_fps().c_str());
+  ESP_LOGCONFIG(TAG, "  Audio reference track: %s%s", dev_.get_audio().c_str(),
+                c.audio == ltc_params::Audio::OFF ? "" : c.role == Role::MASTER ? " (sending test signal)" : " (receiving)");
+  if (audio_pin_ != nullptr) LOG_PIN("  Audio pin (PDM): ", audio_pin_);
+  if (audio_click_pin_ != nullptr) LOG_PIN("  Audio click pin: ", audio_click_pin_);
   ESP_LOGCONFIG(TAG, "  ESP-NOW channel: %u%s", dev_.channel(), dev_.own_wifi() ? "" : " (follows the wifi component)");
   if (c.role == Role::NODE) {
     ESP_LOGCONFIG(TAG, "  Initial window: %" PRIu32 " ms, window: %" PRIu32 " ms, resync: %" PRIu32 " ms",

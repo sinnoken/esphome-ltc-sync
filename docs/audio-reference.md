@@ -2,7 +2,7 @@
 
 同一台 node 多一種用法：ESP-NOW 廣播導播音 / 節目音（發送端一次送兩軌），相機在 R 軌錄兩軌混音當**參考軌**（L 照舊 LTC）；有 timecode 輸入的錄音機可改成 L / R 各錄一軌。音質不是重點，聽得清楚、所有相機一致就好。
 
-> 狀態：只有設計，尚未實作、尚未實機驗證。數字都是估計值。
+> 狀態：第 1 步（主機端音訊核心）與第 2 步（韌體：基地台送測試訊號、接收器 SBC 解碼後 PDM 輸出）已實作，尚未實機驗證；第 3 步（類比）未做。見文末「實作狀態」。下面設計章節的數字多是估計值。
 
 ## 原則
 
@@ -377,13 +377,72 @@ node 接相機照常錄影，把影片檔複製到電腦，抽出音軌分析 SN
 - **D 的餘裕**：D = 50 ms 時，主封包的餘裕 = D − 一包 18.7 ms − 補償延遲 3 ms − 傳輸 ≈ 25 ms，但**冗餘複本**在下一包才送出，餘裕只剩約 7–9 ms（最小餘裕 8.7 ms）；抖動尾巴一長，冗餘就來不及。D = 60 ms 時餘裕約 18 ms，抖動尾巴 0–30 ms 的測試中不再有主封包超過 D。所以 D 約 50 ms 在 A3 / A4 的實測抖動（平均 2–4 ms、偶爾 30 ms）下可用，但偏緊；實機若看到長尾，建議 D 拉到 60 ms。
 - 連續掉包時冗餘只救回約 59 %（掉包平均 20 ms ≈ 一包以上，下一包也常常在同一串裡），其餘由補償接住（2.4 %）；要更好就得時間分散（偏移 2–3 包，但 1470 B 放不下，見上方「保護」）。
 
+
+### 步驟 2：韌體（2026-12-07，已編譯，未上實機）
+
+基地台送**測試訊號**（還沒有 line-in），接收器收 ESP-NOW、SBC 解碼、經第 1 步的 `Playout`（抖動緩衝、`REPEAT_XFADE` 補償、重新取樣、相位控制）從 I2S PDM 輸出。裸 XIAO ESP32C3 就能測，不需要類比電路。程式在 [`components/ltc_gen/ltc_audio.{h,cpp}`](../components/ltc_gen/ltc_audio.h)（只依賴 ESP-IDF 與 `esp_audio_codec`，ESPHome 版與原生版共用），純邏輯（測試訊號、DAC 時脈估計、click 位置）加在 `audio_core.h` 並有主機測試。
+
+**選項**：`audio: off | on`（每台、預設 `off`、存 flash、改了自動重開機；HA 的「Audio」下拉選單；原生版設定檔 key `audio`、Kconfig `LTC_AUDIO`）。同一個選項依角色決定做什麼：**基地台 `on` = 送**、**接收器 `on` = 收並播放**（也接受 `receive` / `send`，都等於 `on`）。不影響 LTC 的任何設定或模式。腳位是板子設定：`audio_pin`（PDM 輸出，`ltc-node.yaml` 與兩份 `boards/` 設定檔預設 GPIO7 = D5；設 -1 就只解碼與統計、不輸出）、`audio_click_pin`（測試用，預設無）。
+
+| 項目 | 做法 |
+|---|---|
+| 測試訊號 | 立體聲 48 kHz：L = 1 kHz、R = 440 Hz，皆 -12 dBFS；兩聲道在每個 48000 的倍數的取樣索引放 4 個取樣的滿幅脈衝（click，每秒一次）。訊號是取樣索引的函數（查表，不算 sin），可重現 |
+| 時間軸 | `Timeline` 的取樣 0 = 基地台淨時間 0（自己當時鐘時 = 基地台的 esp_timer；跟熱點時 = 熱點 TSF 時間軸）。所以 click 落在淨時間的整秒，播出時間 = 整秒 + D。LTC 的起點（`start_timecode`、jam、時刻）若不在整秒上，click 相對 LTC 秒邊界還差「起點 mod 1 秒」這個常數（預設 `start_timecode` 00:00:00:00、沒 jam 時為 0） |
+| 編碼 | `esp_audio_codec` 2.6.2 的 SBC 編碼器直接呼叫（只連結 SBC，不註冊其他編解碼）：48 kHz、dual channel、bitpool 20、loudness、8 子頻帶、16 區塊；7 幀一包（896 取樣，18.7 ms，主負載 644 B）、冗餘夾前 1 包，封包 1322 B |
+| 送出節奏 | 基地台獨立的 `ltc_audio_tx` 任務：等到一包的最後一個取樣的淨時間過了才編碼送出（模擬 line-in 收滿一包），所以平均每 18.7 ms 一包、跟著淨時間走；落後或時間軸跳動超過 4 包就在新的區塊邊界重新開始（新 session，接收端重來） |
+| 無線電 | 廣播 peer 設成 11M（`esp_now_set_peer_rate_config`，同 A3 / A4）。音訊開著時**一次只有一個 ESP-NOW 封包在送**：beacon、音訊、設定共用一個「送出中」旗標，送出回呼只在對應的是 beacon 時才記成 beacon 的發射時刻（兩段式時間戳不被音訊封包的回呼弄錯）；beacon 最多等 3 ms，等不到就跳過這一次（序號不增加）。所以音訊開著時 beacon 與設定也是 11M |
+| 接收分派 | `recv_cb_` 先看長度 ≥ 32 且魔數 `LTA1` 就交給音訊（複製進 4 格的佇列，Wi-Fi 任務不解碼），其他照舊（beacon / 設定的長度與魔數不同，`BeaconPairer` 不受影響） |
+| 接收端對時 | 無線電一直開；對時視窗照常用 beacon（或熱點 TSF），但**每 10 秒一窗**（約 1.5 s 收滿 12 筆就提早結束），成功後不關無線電。選這個是因為最不動排程：沿用同一個視窗狀態機，只改「成功後關不關無線電」和下一窗的時間；失敗時（跟基地台）10 秒後重試且不關無線電。耗電：無線電常開，估計約 80 mA 以上（設計時的估計，未量）；溫度補償在無線電開著時本來就不取樣，所以音訊模式下溫度模型不更新 |
+| 解碼 | `ltc_audio_rx` 任務：先處理佇列裡的封包（照舊的先解，只解抖動緩衝還要的區塊），每包記錄每幀解碼時間（平均、最大）；解出的 L 聲道找 click，記下相對 48000 倍數的位移（= 編解碼延遲，每台相同） |
+| 輸出 | I2S PDM TX、DAC 單線模式、單聲道（`I2S_PDM_TX_SLOT_DAC_DEFAULT_CONFIG(16, MONO)`，C3 有 `SOC_I2S_SUPPORTS_PDM_TX` 與 PCM→PDM），48 kHz、不輸出 PDM 時脈；目前輸出第 1 軌（L，1 kHz）。DMA 6 × 240 幀（30 ms），每次寫 240 幀（5 ms），`auto_clear`：沒資料時送 0 |
+| 輸出時脈 | 每個 DMA 緩衝送完（`on_sent` 回呼）記錄 esp_timer 時間與累計幀數，`DacClock` 用最長跨距算實際取樣率（C3 的 I2S 分頻是小數，不一定剛好 48000），時間錨點做低通濾掉中斷延遲抖動；每一塊要寫的 240 幀，其第一幀的播出時間 = `DacClock` 推算的本地時間 → 用時鐘快照換成淨時間交給 `Playout::render()`；前饋比例 = `SyncClock` 速度 × 48000 / 實際取樣率，PI 只修剩下的相位。DMA 回呼代表「已搬進 FIFO」，到腳位還有一小段固定延遲（`OUTPUT_LATENCY_US`，目前 0，第 3 步校正） |
+| 欠載 | `on_send_q_ovf`（所有緩衝都空了）時重新開始 DMA（先預載 30 ms 靜音），`DacClock` 重設，相位由 `Playout` 自己追回（超過 10 ms 就重新對齊） |
+| click 標記腳（選用） | `audio_click_pin`：每一塊輸出算出「取樣索引 48000 的倍數」落在第幾幀，用 esp_timer 在那一刻拉高 1 ms。這是接收端認為 click 被播出的時刻（不含編解碼延遲與類比路徑），兩台接收器各接一隻腳到邏輯分析儀即可量 AR-3 |
+| 優先權 | LTC 即時任務維持 `configMAX_PRIORITIES - 3`（最高的應用任務）；音訊任務固定 10（低於 LTC、Wi-Fi、lwIP，高於 ESPHome 主迴圈 1）。RMT 與現有中斷路徑沒改；I2S 用 GDMA，中斷優先權預設（低） |
+| 記憶體（接收器） | `Playout<8, 896, 2, 2048>` 約 43 KB（開機 log「playout N B」印實際大小）（抖動緩衝 8 格，3 格在後、5 格在前；D = 60 ms 時封包在播出前約 2–3 格到，5 格有餘裕；重新取樣 FIFO 從 4096 降到 2048 幀，主機測試確認啟動與重新對齊都不溢位）；封包佇列 4 × 1.5 KB；任務堆疊 12 KB（`render()` 內有兩個 3.5 KB 的區塊陣列）；SBC 解碼器約 1 KB。全部只在 `audio: on` 時配置 |
+| 記憶體（基地台） | 測試訊號表 9.6 KB、封包器 3 KB、SBC 編碼器、任務堆疊 6 KB |
+
+**編譯（Mac 本機，ESP-IDF 5.5.6 / ESPHome 2026.10）**：三份都沒有警告。`ltc-node.yaml`（C3）靜態 RAM 130,576 B（音訊前約 129,256 B；音訊的緩衝都在 `audio: on` 時才從 heap 配置），flash 1,076,904 B（約 +78 KB：SBC 編解碼、I2S 驅動）；`examples/ltc-master.yaml`（經典 ESP32）照常編過；原生版 app 0xFA820 B，**1 MB 的 app 分割區只剩 2 %**（見待決定）。
+
+**統計**（`log_stats` 設定時每次和 `stats:` 行一起印 INFO；沒設定時每 10 秒一行 DEBUG）：
+
+```
+audio rx: playing | packets 3210 (queue drop 0, bad 0, before sync 12) | blocks 3200 played, 3 concealed (0.09%), recovered 2, late 0, lost 1, primary>D 0 | margin min 18.3 ms | decode 512 us/frame avg, 640 max | phase +0.03 smp, ratio -12.3 ppm, resync 0 | dac +1.25 ppm, underrun 0 | click +73 smp | heap free 81234, min 70000
+audio tx: sent 532, failed 0, restarts 0, encode errors 0 | packet 1322 B | encode 480 us/frame avg, 700 max | heap free 100000, min 90000
+```
+
+（數字是格式範例，不是實測。）`primary>D` 就是 PROGRESS 的「統計超過延遲 D 才到的封包」，`margin min` 是最小餘裕；`decode` 是每幀（128 取樣 = 2.67 ms）的解碼時間，除以 2667 µs 就是 CPU 比例（AR-8 的 40 % ≈ 1067 µs）；解碼與編碼時間每印一行歸零重算，其他計數從串流開始累計（換 session 時重來）。`before sync` 是時鐘還沒對上時收到、丟掉的封包。
+
+**怎麼測（裸 XIAO，2–3 塊）**：自動化步驟在 `tools/hwtest.py --batch F3`（AU1–AU4，[functional-tests.md](functional-tests.md)）。
+
+1. 韌體：`ltc-node.yaml` 的測試版（`local/hwtest.yaml`，熱點帳密、`log_stats: 10s`、`usb_keeps_online: false`）。音訊建議先用 `cpu_frequency: 160MHZ`（80 MHz 的解碼負擔是待測項目，統計行的 `decode` 會告訴我們）。
+2. A：Role `base`、Audio `on`（連上手機熱點後跟熱點時間軸、在熱點頻道廣播）。B（、C）：Time Source `espnow`（或 `hotspot`／`auto`，只要和基地台在同一條時間軸）、Audio `on`。
+3. 看 log：A 有「Audio: sending the test signal」與 `audio tx: sent N`；B 有「Audio: receiving」、「Audio: the radio stays on, sync window every 10 s」、「Audio: stream XXXXXXXX」，然後 `audio rx: playing`；`concealed`、`late`、`lost`、`underrun`、`queue drop` 應接近 0，`resync` 不增加，`phase` 在 ±1 取樣內，`click` 是一個固定的小位移（編解碼延遲）。B 的 `stats:` 行仍是 `locked yes`、phase rms 與音訊關閉時差不多（AR-10）。
+4. click 時間：B、C 各加 `audio_click_pin: GPIO4`（D2，或其他空腳），兩隻腳接邏輯分析儀，量上升緣的差（AR-3，預期遠小於 1 ms）。要量 D 本身（AR-1）：同一台再接 `pps_pin`（LTC 秒邊界），click 腳應晚 60 ms（加上「LTC 起點 mod 1 秒」，預設 0）；實際音訊的 click 再晚 `click` 欄位那幾個取樣（編解碼延遲）與 RC 濾波延遲，第 3 步錄音時量。
+5. 選做：GPIO7 接簡單的 RC 低通（例如 1 kΩ + 100 nF）到耳機或示波器，聽 / 看 1 kHz 與每秒一個 click。
+
+沒有熱點時：基地台用原生韌體（role base、`channel`、`audio on`）或 `examples/ltc-master.yaml`（無 Wi-Fi 元件，自己控制頻道）；ESPHome 版的接收器要 `source: espnow`、`power_mode: low_power`、`usb_keeps_online: false`、`channel:` 與基地台相同，否則上線中的 Wi-Fi 會掃頻道，聽不到基地台。
+
+**已知限制**：
+
+- 接收器必須和基地台在同一條時間軸：基地台自己當時鐘時，接收器要跟基地台（`espnow`，或 `auto` 跟到基地台）；基地台跟熱點時，`hotspot` / `espnow` / `auto` 都可以。`hotspot` 接收器 + 自己當時鐘的基地台會收得到封包但永遠對不上（相位誤差大於 10 ms 就不停重新對齊）。
+- 混合版上線 ↔ 省電切換、插 USB 上線、基地台換時間軸（跟熱點 ↔ 自己當時鐘）、基地台重開機時，音訊會斷一下再重新開始（新 session）；LTC 不受影響。
+- 音訊開著時 beacon、設定封包也走 11M（同一個廣播 peer），距離比 1M 短；beacon 偶爾會因為正在送音訊而跳過一次（10 Hz 中的一筆）。
+- 只輸出第 1 軌（L）單聲道；選軌、mode 2（L / R 兩軌）、R 軌混音等類比相關的事放第 3 步。
+- `OUTPUT_LATENCY_US`（DMA 回呼到腳位）與 PDM / RC 的延遲尚未校正：只影響 D 的絕對值，各台相同，不影響台與台之間的同步。
+- 80 MHz（`ltc-node.yaml` 預設）跑不跑得動未知，先用 160 MHz 測，看統計行的 `decode` 與 `underrun`。
+- `rx_ctrl.timestamp` 的硬體接收時間戳沒用：接收時間取 `recv_cb_` 一開始的 esp_timer（和 beacon 相同），只用在統計（餘裕、晚到），播放時間只看淨時間，不受影響。
+
 ### 待決定
+
+- 原生版 app 分割區：加了音訊後只剩約 22 KB；下一個功能前要改用較大的分割區（例如 `CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y`，NVS 位置不變），release 的 merged bin 也跟著變。
+- 音訊模式的 CPU 頻率：`ltc-node.yaml` 預設 80 MHz；實測 `decode` 後決定音訊開著時要不要 160 MHz（或執行期升頻）。
 
 - 補償方式：建議 `REPEAT_XFADE`（見上），要聽過實機輸出才能定案；兩者共用同一個實作，換設定即可。
 - D：50 ms（餘裕緊，見上）或 60 ms；實機量測 `margin_min_us` / `primary_over_d` 之後再決定。
 - 目前的補償對週期訊號（正弦、持續音）是用單純的循環重複，沒有做音高對齊；對人聲 / 音樂的聽感沒測，之後可加相關性搜尋讓交叉淡化的相位對得更準。
 - SBC 解碼器有狀態（濾波器記憶）：冗餘複本只在主封包沒到時解碼，解碼出來的第一個區塊邊界會有一小段暫態；`ingest_packet` 已照時間順序（舊的先）解碼，實機要確認這段暫態是否聽得到。
-- 步驟 2：把 SBC 編解碼與 I2S PDM 輸出接進 `Playout`，再實機驗證（尚未做）。
+- 步驟 2：已接上裝置（見上方「步驟 2」），待實機驗證。
 
 ## 參考專案（依 README，2026-12-03 查證）
 

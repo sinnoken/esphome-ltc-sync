@@ -56,6 +56,10 @@ python3 tools/hwtest.py --batch F1 --simulate A=a.log --simulate B=b.log   # 用
 | 1 | LTC 輸出（4 種 fps） | F2 | ltc_compare | v0.4.0 | ⬜ |
 | 3 | 兩顆同步 >= 30 分鐘 | F2 | ltc_compare + 1 個目視 | v0.4.0 | ⬜ |
 | 4 | 混合版切換 | F2 | ltc_compare + 序列埠 | v0.4.0 | ⬜ |
+| AU1 | 音訊參考軌：基地台送測試訊號、接收器開始播放 | F3 | 自動 | 音訊第 2 步的韌體（未發版） | ⬜ |
+| AU2 | 音訊：10 分鐘統計（補償、超過 D、解碼負擔、LTC 不受影響） | F3 | 自動 + 1 個目視 | 同上 | ⬜ |
+| AU3 | 音訊：基地台重開機後恢復（AR-7） | F3 | 自動 | 同上 | ⬜ |
+| AU4 | 音訊：兩塊接收器的 click 對齊（AR-3） | F3 | 邏輯分析儀 + 輸入數值 | 同上 | ⬜ |
 
 R4 用新韌體重跑（溫度模型剔除變溫區間後尚未重跑）不在 `hwtest.py` 裡：要加熱器與 35 分鐘連續 log，照 [R4](#r4-溫度補償功能) 的流程，建議在 F1 跑完後另外做，仍記在 v0.4.0。
 
@@ -94,6 +98,21 @@ R4 用新韌體重跑（溫度模型剔除變溫區間後尚未重跑）不在 `
 | **1** LTC 輸出 | 單顆 node，同一個 LTC 腳接錄音機左右兩聲道（免元件接線，只接 line-in）；Frame Rate 24 / 25 / 29.97df / 30 各錄 1 分鐘 | 存 4 個 WAV | `--wav 1-24=… 1-25=… 1-29.97=… 1-30=…`：`ltc_compare` 解出比例 >= 99 %、1 幀長度符合 fps | 4 種 fps 都解得出、fps 對 |
 | **3** 兩顆同步 | 兩顆左右聲道，同一台錄音機；**行動電源 / 電池供電**（不接電腦 USB）；測試韌體，預設 `usb_keeps_online: true` 沒關係 | 錄 >= 30 分鐘 | `--wav 3=…`：解出 >= 99 %、matched >= 99 %、峰對峰 <= 15 ms（超過 1 ms 記警告）；目視：對照「Saved temperature model」時間點有沒有尖峰 | 見 [第 3 項](#3-兩顆同步) |
 | **4** 混合版切換 | 可和 3 同時錄；B 上線 → Enter Low Power → 最後插 USB 資料線 | 同上；腳本在 B 的序列埠出現後接上 | `--wav 4=…`：解出 >= 99.9 %（不中斷、不跳號）；B `Going online (Wi-Fi, API, OTA)`（60 s，記錄；開序列埠本身會重設板子，看到的也可能是開機 log）；目視：省電時 HA 顯示離線 | 見 [第 4 項](#4-混合版切換) |
+
+#### 批次 F3：音訊參考軌第 2 步（裸 XIAO，不需要類比電路）
+
+準備：測試韌體（同 F1，`log_stats: 10s`、`usb_keeps_online: false`），音訊建議 `cpu_frequency: 160MHZ`；手機熱點開著。A = 基地台（Role `base`、Audio `on`），B（AU4 再加 C）= 接收器（Time Source `espnow`、Audio `on`；`audio_pin` 預設 GPIO7）。設計與 log 格式見 [audio-reference.md 的「步驟 2」](audio-reference.md#步驟-2韌體2026-12-07已編譯未上實機)。
+
+| 順序 | 項目 | 你要做的 | 腳本檢查（逾時） | 通過 |
+|---|---|---|---|---|
+| 1 | **AU1** 串流開始 | 選單設好角色與 Audio，Enter（程式重設 A、B） | A `Audio: sending the test signal`（30 s）、`audio tx: sent N` 格式與 N > 0（120 s）；B `Audio: receiving`、`Audio: stream XXXXXXXX`、`audio rx:` 整行格式、`audio rx: playing`（150 s）；30 s 內沒有音訊錯誤（`Audio could not start`、編解碼開啟失敗、`i2s_… failed`、`underrun` / `queue drop` 非 0）；`click ±N smp`（記錄，編解碼延遲） | B 播放、無錯誤 |
+| 2 | **AU2** 10 分鐘統計 | 等 10 分鐘 | 10 分鐘內沒有音訊錯誤；`concealed` <= 1 %；`primary>D`（記錄，期望 0）；`margin min`（記錄）；`decode` 平均 <= 1067 us/幀（AR-8，40 % CPU）；最少剩餘 heap（記錄，AR-8 >= 30 KB）；A `encode` <= 1333 us/幀（AR-9）；B `stats:` 仍 `locked yes`、phase rms（記錄，與音訊關閉時比較，AR-10）；選做：GPIO7 經 RC 聽 1 kHz 與每秒 click | 掉包與負擔在門檻內、LTC 照舊 |
+| 3 | **AU3** 基地台重開機 | Enter（程式重設 A） | A 重新送；B `Audio: stream`（新 session，90 s）→ `audio rx: playing`（60 s）；B `locked yes`（記錄） | 自動恢復 |
+| 4 | **AU4** 兩台 click 對齊 | B、C 用加了 `audio_click_pin`（例如 GPIO4 = D2）的韌體，兩隻腳 + GND 接邏輯分析儀；`--port C=…` | C、B `audio rx: playing`；輸入 click 上升緣差（us）；目視判斷 <= 1 ms | AR-3（預期遠小於 1 ms） |
+
+- 頻道：B 跟基地台時，上線中（混合版）在熱點頻道聽、省電中用自己的無線電在同一頻道聽；音訊開著時無線電不關，每 10 秒一個對時窗。
+- AR-1（D 本身）：同一台加 `pps_pin`，click 腳應比 PPS 晚 60 ms（+「LTC 起點 mod 1 秒」，預設 0）；不在腳本內，有邏輯分析儀時順便量。
+- 80 MHz 是否跑得動（PROGRESS 待測「降到 80 MHz 是否跑得動」）：AU2 用 160 MHz 通過後，再用預設 80 MHz 的韌體跑一次 AU1–AU2，記錄 `decode` 與 `underrun`。
 
 ### 電路與硬體測試（依硬體版本）
 

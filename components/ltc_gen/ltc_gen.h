@@ -54,7 +54,7 @@ class PrefStore : public ltc_params::Store {
     size_t len;
     ESPPreferenceObject pref;
   };
-  static const int SLOTS = 8;
+  static const int SLOTS = 12;  // ltc_params::keys has 9 records
   Slot slots_[SLOTS];
   int used_{0};
 };
@@ -91,6 +91,9 @@ class LtcGen : public Component {
   void set_led_pin(InternalGPIOPin *pin) { led_pin_ = pin; }
   void set_battery_pin(InternalGPIOPin *pin) { battery_pin_ = pin; }
   void set_battery_divider(float d) { battery_divider_ = d; }
+  void set_audio_pin(InternalGPIOPin *pin) { audio_pin_ = pin; }
+  void set_audio_click_pin(InternalGPIOPin *pin) { audio_click_pin_ = pin; }
+  void set_audio_default(uint8_t a) { cfg_.audio = (ltc_params::Audio) a; }
   void set_initial_level(uint8_t l) { cfg_.output_level = l; }
   void set_invert(bool v) { cfg_.invert = v; }
   void set_role(Role r) { cfg_.role = r; }
@@ -170,6 +173,10 @@ class LtcGen : public Component {
   bool set_source(const std::string &source);
   std::string get_source() const { return dev_.get_source(); }
   std::string get_power_mode() const { return dev_.get_power_mode(); }
+  // Audio reference track "off" / "on" (base: sends, receiver: plays), per
+  // node, saved: the node restarts 1 s later to apply it ("Audio" select).
+  bool set_audio(const std::string &audio);
+  std::string get_audio() const { return dev_.get_audio(); }
   void set_always_online(bool v) { dev_.set_always_online(v); }
   bool get_always_online() const { return dev_.get_always_online(); }
   // Output level (per node, saved in flash): "mic" or "line" (needs line_pin).
@@ -191,6 +198,8 @@ class LtcGen : public Component {
   InternalGPIOPin *line_pin_{nullptr};
   InternalGPIOPin *led_pin_{nullptr};
   InternalGPIOPin *battery_pin_{nullptr};
+  InternalGPIOPin *audio_pin_{nullptr};
+  InternalGPIOPin *audio_click_pin_{nullptr};
   float battery_divider_{2.0f};
   uint32_t last_publish_ms_{0};
   uint32_t battery_published_{0};
