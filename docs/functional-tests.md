@@ -66,6 +66,9 @@
 | 11 | 對時視窗提早結束 | ⬜（尚未在實機測） |
 | 12 | Role / Time Source 切換 | ⬜（尚未在實機測） |
 | 13 | 連不到 Wi-Fi 滿 2 分鐘進省電 | ⬜（尚未在實機測） |
+| 14 | 接收器 auto：熱點與基地台切換 | ⬜（已實作、已編譯，尚未在實機測） |
+| 15 | 基地台：沒有熱點時當時鐘、熱點出現後切換（全組跳一次） | ⬜（已實作、已編譯，尚未在實機測） |
+| 16 | 基地台：熱點消失後沿用時間軸 | ⬜（已實作、已編譯，尚未在實機測） |
 | R1 | ESP-NOW 對時 | ✅ 2026-12-06 |
 | R2 | ESP-NOW 頻寬基準 | ✅ 2026-12-06（基準已記錄） |
 | R3 | 參考中斷與恢復 | ✅ 2026-12-06（ESP-NOW 與熱點版；熱點版找到並修正一個 bug） |
@@ -144,7 +147,7 @@
 ### 10. log_stats 狀態行
 
 - 步驟：在 `ltc_gen:` 加 `log_stats: 30s`，用 `esphome logs` 或 `tools/serial_log.py` 看序列埠。
-- 預期 log：每 30 秒一行「stats: <Sync State> | tc … | locked yes/no | ppm … | sync err … us | phase rms … us | … C | model learned/not yet (N pts, X C spread)」；master 只印「stats: master, tc …」。不設或設 `0s` 則不印。
+- 預期 log：每 30 秒一行「stats: <Sync State> | tc … | locked yes/no | ppm … | sync err … us | phase rms … us | … C | model learned/not yet (N pts, X C spread)」；基地台印「stats: <狀態>, tc …」（狀態是「base, own clock」等，見 [verify.md](verify.md)）。不設或設 `0s` 則不印。
 - 通過：行數與間隔正確，數值和 HA 的感測器一致。
 
 ### 11. 對時視窗提早結束
@@ -155,20 +158,58 @@
 
 ### 12. Role / Time Source 切換
 
-- 設定：三塊（一塊當基地台、兩塊當接收器）或兩塊輪流換角色；手機熱點開著，三塊都連上同一個熱點（`ltc-node.yaml`，目前基地台在熱點的頻道上廣播，所以要有熱點）。
+- 設定：三塊（一塊當基地台、兩塊當接收器）或兩塊輪流換角色；手機熱點開著，三塊都連上同一個熱點（`ltc-node.yaml`；基地台有熱點時跟熱點、用熱點時間廣播）。
 - 步驟：
-  1. 一塊在 HA 把「Role」選成 `base`；看 log「Role: base (applied after restart)」，約 1 秒後自動重開機；重開後 Role 顯示 `base`、Sync State 顯示 `master`；改回 `receiver` 同樣重開機並保留。
+  1. 一塊在 HA 把「Role」選成 `base`；看 log「Role: base (applied after restart)」，約 1 秒後自動重開機；重開後 Role 顯示 `base`、Sync State 顯示「base, hotspot timeline」（連得上熱點時；沒有熱點是「base, own clock」）；改回 `receiver` 同樣重開機並保留。
   2. 另一塊把「Time Source」選成 `espnow`：log「Time source: espnow (applied after restart)」，重開機後保留；在上線期間（連著熱點）應該聽得到基地台並鎖定；再選 `wifi`、`hotspot` 各測一次，確認重開機後都保留。
   3. `espnow` 接收器進省電（按「Enter Low Power」或等 `online_timeout`）：Wi-Fi 關閉後仍會每個對時窗收到基地台的信標，頻道沿用上線時學到的。
-  4. 基地台改 Frame Rate，記下重開機後是否保留（已知限制：目前不保留，也還不參與設定同步）。
+  4. 基地台改 Frame Rate，記下重開機後是否保留（基地台在熱點時間軸上參與設定同步，預期會保留並同步給接收器；這項是新行為，尚未實機驗證）。
 - 預期：Role / Time Source 每台各自存 flash、不同步（改一台，其他台不變）；三種 Time Source 各自對得到時；LTC 在切換重開機以外不中斷。
-- 通過：兩個設定都能改、重開機後保留；`espnow` 接收器在上線與省電兩種狀態都鎖定。第 4 點只記錄、不當作失敗。
+- 通過：兩個設定都能改、重開機後保留；`espnow` 接收器在上線與省電兩種狀態都鎖定。第 4 點只記錄、不當作失敗（細項放在第 15 項）。
 
 ### 13. 連不到 Wi-Fi 滿 2 分鐘進省電
 
 - 步驟：混合版（任何 Time Source，含 `espnow`）開機上線、已對到時，把手機熱點關掉（或把 node 帶到收不到的地方），等 2 分鐘。接著再開熱點，確認回到上線 / 對時。另測：同樣情況下插著電腦 USB（或 `power_mode: always_online`），確認不進省電。
 - 預期 log：「No Wi-Fi connection for 120 s」，接著「Entering low-power mode」；插 USB、充電、OTA、`always_online` 時不會進省電。
 - 通過：關熱點滿 2 分鐘後自己進省電並繼續對時（不必等 `online_timeout`），LTC 不中斷；有保持上線條件時不進省電。
+
+### 14. 接收器 auto：熱點與基地台切換
+
+- 狀態：已實作、已編譯，尚未實機測試。
+- 設定：三塊（一塊基地台、兩塊接收器）；接收器 Time Source 選 `auto`（改了會自動重開機）；手機熱點開著，基地台放在收得到熱點的地方。
+- 步驟：
+  1. 接收器開機，看 log 與 Sync State：開機還沒對到時顯示「waiting for hotspot or base」；對到熱點後 log「Time source: following the hotspot」。
+  2. 關掉手機熱點，等幾個對時窗：接收器改跟基地台，log「Time source: following the base (ESP-NOW)」，timecode 跳一次；free-run 時 Sync State 後面有「, base」。
+  3. 跟著基地台期間，記下掃描熱點的頻率（每第 6 個窗一次、一次約 2 秒）。
+  4. 再開熱點：下一次掃到熱點後 log「Time source: following the hotspot」，timecode 再跳一次。
+  5. 沒有熱點時的頻道：記下用的是上次熱點的頻道（再用 `channel:`、再用 1 的情形可用新板子或 erase flash 測）。
+- 預期：窗內有熱點 beacon 就只用熱點；沒有才用基地台；兩種來源切換各跳一次，沒有來回抖動。
+- 通過：兩個方向都能切換、各只跳一次、LTC 不中斷；所有接收器切換後仍對齊。
+- 實測結果：（未測）
+
+### 15. 基地台：沒有熱點時當時鐘、熱點出現後切換（全組跳一次）
+
+- 狀態：已實作、已編譯，尚未實機測試。
+- 設定：`ltc-node.yaml`，基地台和接收器各一塊以上（接收器可選 `espnow` 或 `auto`）；基地台已學過熱點名稱（先連一次熱點），或在 YAML 設 `hotspot_ssid`。
+- 步驟：
+  1. 熱點關著，基地台開機：Sync State 顯示「base, own clock」，ESPHome 基地台 30 秒沒有 Wi-Fi 後 log「Base: no Wi-Fi for 30 s, broadcasting on channel N」，接收器跟著基地台鎖定。
+  2. 開熱點：基地台約每 60 秒找一次（廣播暫停約 2 秒），找到後 log「Base: hotspot found, reconnecting」，Home Assistant 回來。
+  3. 第一個對時窗成功（約 12 秒）前基地台的 LTC 輸出暫停；成功後 log「Base: following the hotspot timeline (receivers jump once)」，Sync State 變「base, hotspot timeline」，全組 timecode 跳一次、之後對齊，接收器自動重新配對。
+  4. 在熱點時間軸上，基地台改 Frame Rate：重開機後保留、同步給接收器；按 Jam 全組一起重新開始。
+  5. 有 `time_id`（SNTP）且這一組還沒有起點：log「Timecode anchored to time of day (group origin)」只出現一次。
+  6. 沒有任何熱點名稱的基地台（例如 `examples/ltc-master.yaml`）：確認從不掃描，Sync State 一直是「base, own clock」。
+- 預期：Sync State 與 log 依上述順序出現；全組只跳一次；沒有熱點名稱的基地台行為和以前相同。
+- 通過：切換後基地台與接收器、以及跟熱點的接收器，timecode 一致。
+- 實測結果：（未測）
+
+### 16. 基地台：熱點消失後沿用時間軸
+
+- 狀態：已實作、已編譯，尚未實機測試。
+- 設定：同第 15 項步驟 3 之後，基地台在熱點時間軸上（「base, hotspot timeline」）。
+- 步驟：關掉手機熱點，持續錄 log 與 Sync State 幾十分鐘（含 30 秒後切到自己的無線電、每 60 秒找熱點）；再開熱點，看基地台是否回到熱點。
+- 預期：Sync State 變「base, hotspot lost, free-run」，timecode 不跳號，ESP-NOW 廣播不中斷，跟著基地台的接收器不受影響；熱點回來後基地台重新校到熱點。
+- 通過：熱點消失與回來的過程中，基地台與接收器的 timecode 都沒有跳號。
+- 實測結果：（未測）
 
 ### R1. ESP-NOW 對時
 

@@ -55,7 +55,7 @@ class Host {
 // Everything the real-time task receives goes through one queue so it can
 // block on a single object.
 struct Event {
-  enum Type : uint8_t { FRAME_DONE, BEACON, TSF_SAMPLE, WINDOW_BEGIN, WINDOW_END, TEMPERATURE, TIMEBASE, JAM, SET_LEVEL };
+  enum Type : uint8_t { FRAME_DONE, BEACON, TSF_SAMPLE, WINDOW_BEGIN, WINDOW_END, TEMPERATURE, TIMEBASE, JAM, SET_LEVEL, BASE_FOLLOW, BASE_OWN };
   Type type;
   int64_t local_us;
   int64_t aux;  // TSF_SAMPLE: the hotspot's TSF
@@ -271,6 +271,33 @@ class LtcDevice {
   Follow following_shared_{Follow::NONE};
   bool win_tsf_{false};  // this window has hotspot samples (task-owned)
   bool follow_changed_{false};  // set by the task, logged by loop()
+  // --- base: follows the hotspot timeline when there is one, else is the clock ---
+  void base_manager_();
+  void base_start_tsf_();
+  void base_own_clock_();  // back to the own clock (first hotspot window never succeeded)
+  void base_espnow_down_();
+  void base_reconnect_();  // own radio -> host Wi-Fi (Home Assistant) again
+  bool net_now_(int64_t *net);  // hotspot-timeline time now, from the task's snapshot
+  void base_radio_up_();   // own radio: STA started, channel, ESP-NOW
+  void base_espnow_up_();  // ESP-NOW broadcast peer, send / receive callbacks
+  void win_radio_on_();    // sync window radio: receivers switch the radio, a base only captures
+  void win_radio_off_();
+  bool win_radio_active_() const { return cfg_.role == Role::MASTER ? capture_on_ : radio_on_flag_; }
+  bool base_tsf_{false};        // loop-owned: the base disciplines its clock to the hotspot
+  volatile bool base_tsf_shared_{false};  // for the beacon timer
+  bool base_own_radio_{false};  // the base switched the host's Wi-Fi off and runs the radio itself
+  bool espnow_up_{false};
+  bool capture_on_{false};
+  uint32_t base_lost_ms_{0};    // last time the host's Wi-Fi was connected (or boot)
+  uint32_t last_probe_ms_{0};
+  int64_t own_origin_{0};       // the base's origin on its own clock, kept for a fallback
+  uint8_t base_fail_{0};        // failed first windows after starting to follow
+  uint8_t rearm_{0};            // AUTO receiver: re-armed first windows (rescan every 3rd)
+  // net time = nm_net_ + nm_rate_ * (local - nm_local_), published by the task (lock_)
+  int64_t nm_local_{0};
+  double nm_net_{0};
+  double nm_rate_{1.0};
+  bool nm_valid_{false};
   void follow_(Follow f);
   uint8_t scan_skip_{0};  // AUTO following a base: scan for the hotspot every few windows
   bool hybrid_{false};
@@ -291,9 +318,12 @@ class LtcDevice {
   wifi_ps_type_t saved_ps_{WIFI_PS_NONE};
 
   // settings sync
-  bool settings_enabled_() const {
-    return cfg_.settings_sync && cfg_.role == Role::NODE && cfg_.source != Source::ESPNOW;
+  // group member for settings sync: receivers that follow the hotspot timeline,
+  // and a base once it follows the hotspot (base_tsf_)
+  bool settings_member_() const {
+    return cfg_.settings_sync && (cfg_.role == Role::MASTER || cfg_.source != Source::ESPNOW);
   }
+  bool settings_enabled_() const { return settings_member_() && (cfg_.role == Role::NODE || base_tsf_); }
   void load_settings_();
   void apply_settings_(const ltc_core::SettingsPacket &s, bool save);
   void local_change_(ltc_core::SettingsPacket s);

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Receiver `source: auto` (optional, default stays `hotspot`): listens to the hotspot and a base in the same window; the hotspot wins, the base is used when no hotspot is heard. Log "Time source: following the hotspot / base (ESP-NOW)".
+- Base failover: with a hotspot the base disciplines its clock to the hotspot and relays on its channel in hotspot time (it also joins settings sync, so its fps change is saved and synced); when the hotspot is gone it keeps that timeline in free-run; a base that has not seen a hotspot since boot is the clock on the last hotspot channel / `channel:` / 1 and looks for the hotspot (by name) every minute. An ESPHome base without Wi-Fi for 30 s switches the Wi-Fi component off to hold its channel. Without a hotspot name a base behaves as before. Sync State of a base: "base, own clock" / "base, hotspot timeline" / "base, hotspot lost, free-run".
+
 - Role and time source are per-node runtime options: `role: receiver | base` (`node` / `master` still accepted), `source: hotspot | espnow | wifi`; Home Assistant selects "Role" and "Time Source" (saved, the node restarts 1 s later). API: `set_role()` / `get_role()`, `set_source()` / `get_source()`. `time_id` may be used with any role (used as a base).
 - ESP-NOW receivers have the online / low-power behavior too (listen on the hotspot's channel while online, on their own radio in low power; a configured `channel:` wins). `examples/ltc-node-espnow.yaml` and `examples/ltc-master-wifi.yaml` are merged into `ltc-node.yaml` and removed; `examples/ltc-master.yaml` (base without a hotspot) stays until automatic source failover.
 - Hybrid receivers that are online but have no Wi-Fi connection for 2 minutes go to low power instead of waiting for `online_timeout`.

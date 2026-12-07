@@ -69,12 +69,16 @@
 
 | 字串 | 意思 |
 |---|---|
-| `waiting for hotspot` / `waiting for wifi` / `waiting for master`（時間來源 `espnow` 時，等基地台） | 還沒對到時 |
+| `waiting for hotspot` / `waiting for wifi` / `waiting for master`（時間來源 `espnow` 時，等基地台）/ `waiting for hotspot or base`（時間來源 `auto`） | 還沒對到時 |
 | `syncing` | 對時視窗進行中 |
-| `free-run (N min since sync)` | 省電中，自己跑，距上次對時 N 分鐘 |
+| `free-run (N min since sync)` | 省電中，自己跑，距上次對時 N 分鐘。時間來源 `auto` 且現在跟的是基地台時，後面多「, base」 |
 | `online, low power in N min` | 混合版上線中，N 分鐘後進省電 |
 | `online (always)` | `power_mode: always_online`，上線中且已對到時（不進省電） |
 | `online, waiting for sync` | 混合版上線中，還沒對到時。只有「熱點名稱未知、而且從沒對時成功過」時才不會進省電；已知名稱或對時成功過就照常進省電 |
 | `online (beacon sync)` | 一直連著 AP 的 node（`source: wifi`）正常運作 |
 | `wifi lost, free-run` | 一直連著 AP 的 node 失去 AP，自己跑 |
-| `master` | 基地台角色（`role: base`） |
+| `base, own clock` | 基地台（`role: base`），自己當時鐘（從沒看過熱點，或沒有熱點名稱） |
+| `base, hotspot timeline` | 基地台，時鐘已校到熱點的時間軸，用熱點時間廣播 |
+| `base, hotspot lost, free-run` | 基地台，熱點消失，沿著熱點時間軸自己跑（不跳號） |
+
+`source: auto` 與基地台備援已實作、尚未實機測試，上面這幾個字串還沒在實機上確認。基地台的 `log_stats` 行是「stats: <上面的狀態>, tc …」。
