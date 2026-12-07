@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `ltc-node-lowpower.yaml` and `ltc-node-online.yaml` are deprecated (removed in the next release): use `ltc-node.yaml` with `online_timeout: 0s` or the Always Online switch. Model and role plan in docs/models.md (receiver / base, one firmware, automatic time-source failover).
 - Hybrid node: `always_online` option and "Always Online" switch (per node, saved, not synced, off by default): the node never goes to low power and stays connected to the hotspot, which also keeps an iPhone hotspot from hiding. "Enter Low Power" turns it off.
 - Removed `examples/hotspot-keeper.yaml` (not needed; keep the phone on the hotspot screen or keep one device connected).
 

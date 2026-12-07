@@ -60,8 +60,10 @@ repo 根目錄有三份「產品 YAML」，可調的東西都集中在最上面�
 | 檔案 | 行為 | 電流（估計） |
 |---|---|---|
 | [`ltc-node.yaml`](ltc-node.yaml) | **預設，混合版**：開機上線 30 分鐘（HA、網頁、OTA），之後自動進省電模式 | 上線時較高，省電時約 16 mA，加上常亮的鎖定 LED 約 20 mA（[估計](docs/hardware.md#電池估計值請實測)） |
-| [`ltc-node-lowpower.yaml`](ltc-node-lowpower.yaml) | 純省電：完全不連 Wi-Fi，只在對時視窗被動收 beacon | 約 16 mA（含 LED 約 20 mA） |
-| [`ltc-node-online.yaml`](ltc-node-online.yaml) | 一直上線（像插座一樣） | 約 2 倍以上 |
+| [`ltc-node-lowpower.yaml`](ltc-node-lowpower.yaml) | **過渡，下個版本移除**：純省電。改用 `ltc-node.yaml` 並把上線時間設成 0（YAML `online_timeout: 0s`，或 HA 的 Online Time）：第一次上線學到熱點名稱後就不再上線 | 約 16 mA（含 LED 約 20 mA） |
+| [`ltc-node-online.yaml`](ltc-node-online.yaml) | **過渡，下個版本移除**：一直上線。改用 `ltc-node.yaml` 並打開「Always Online」 | 約 2 倍以上 |
+
+型號與角色的整體規劃（只有一種韌體，接收器 / 基地台用設定切換）見 [docs/models.md](docs/models.md)。
 
 ### 混合版的狀態切換
 
@@ -171,6 +173,7 @@ Lambda API：`set_fps("25")`、`set_output_level("line")`、`jam()`、`sync_now(
 
 ## 文件
 
+- [docs/models.md](docs/models.md)：型號與角色（接收器 / 基地台、一種韌體、時間來源自動切換）
 - [docs/hardware.md](docs/hardware.md)：板子、電池、接線與電平（麵包板 / 洞洞板）
 - [docs/functional-tests.md](docs/functional-tests.md)：功能測試的準備、逐項步驟與實測紀錄
 - [docs/verify.md](docs/verify.md)：量測方法（免元件接線、`ltc_compare.py` 兩顆比對、序列埠 log）

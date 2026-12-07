@@ -1,3 +1,6 @@
+# DEPRECATED (removed in the next release): use ltc-node.yaml with the
+# "Always Online" switch (always_online: true). See docs/models.md.
+#
 # ESPHome LTC timecode node - optional "always online" edition (like a smart
 # plug), for when convenience matters more than battery (~2x the current):
 # stays on Wi-Fi, Home Assistant API, OTA, web UI, adoptable in the

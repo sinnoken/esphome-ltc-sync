@@ -1,3 +1,6 @@
+# DEPRECATED (removed in the next release): use ltc-node.yaml with
+# online_timeout: 0s (or Online Time 0 in HA). See docs/models.md.
+#
 # ESPHome LTC timecode node - pure low-power edition (~16 mA, ~20 mA with the lock LED), no Wi-Fi at all.
 # (The default ltc-node.yaml is the hybrid edition: online for setup/OTA,
 #  then this same low-power behaviour.)
