@@ -49,6 +49,8 @@
 
 ## 在 JLCPCB 下單
 
+下單前先檢查料件的庫存與 Basic / Extended（Extended 另收組裝費），做法與要查的料號見 [docs/jlcpcb.md](../docs/jlcpcb.md)。
+
 1. 到 jlcpcb.com 上傳 `ltc-node-pcb-gerber.zip`，參數用預設即可（2 層、1.6 mm、HASL 或無鉛）。
 2. 確認線上預覽：外框 50 × 34 mm、四角有 2.2 mm 孔、兩個插座位置有長圓孔。
 3. 要代焊的話勾 **PCB Assembly**（Top side），上傳 `bom_jlcpcb.csv` 和 `cpl_jlcpcb.csv`。
