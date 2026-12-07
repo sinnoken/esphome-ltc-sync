@@ -23,7 +23,7 @@ substitutions:
   friendly_name: "LTC Node"
   device_description: "Wireless SMPTE LTC timecode generator"
   project_name: "esphome-ltc-sync.ltc-node"
-  project_version: "v0.3.0"
+  project_version: "v0.4.0"
   ltc_source: "github://sinnoken/esphome-ltc-sync@main"
   # Role (first-boot defaults; "Role" / "Time Source" in HA, saved per node)
   role: receiver                # receiver | base (base: the group's clock over ESP-NOW)

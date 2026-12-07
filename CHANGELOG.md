@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.4.0 (2026-12-07) — one firmware (role, source, power mode are settings), native ESP-IDF firmware, source failover, releases per chip
 
 - Releases are per chip: `ltc-node-esphome-esp32c3-<tag>.factory.bin` / `.ota.bin` and the native `ltc-node-idf-esp32c3-<tag>.bin` (merged image, offset 0) plus `.app.bin`, with ESP Web Tools manifests; adding a chip is one line per build matrix. Hardware is released separately (`hw-*` tags, *Actions → Hardware release*, PCB and enclosure files). Board profiles in `boards/` (pins only; native firmware `import`), checked in CI by `tools/check_boards.py`.
 - Native firmware: flash size set to 4 MB (XIAO ESP32C3).

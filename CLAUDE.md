@@ -11,7 +11,7 @@ ESPHome external component（`components/ltc_gen`）：ESP32 產生 SMPTE LTC，
 
 - 每次工作有結果（功能完成、測試通過或失敗、使用者回報實測數據、決策改變），就更新 `PROGRESS.md`：狀態表、測試清單打勾並附結果摘要、最後更新日期。
 - 實機狀態只能依使用者提供的數據或 log 標 ✅；沒有就維持 ⬜。模擬或編譯通過不等於實機驗證。
-- 發版時同步更新 `CHANGELOG.md`，以及根目錄 `ltc-node.yaml` 的 `project_version`。
+- 發版時同步更新 `CHANGELOG.md`、根目錄 `ltc-node.yaml` 的 `project_version`，以及 `firmware/idf/CMakeLists.txt` 的 `PROJECT_VER`。
 
 ## 結構
 
