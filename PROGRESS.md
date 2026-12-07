@@ -13,7 +13,7 @@
 
 ## 目前版本
 
-- **v0.4.0**：發布（2026-12-07，正式版；依晶片分檔的 ESPHome 與原生韌體）。這版的重構部分尚未做開機冒煙確認，新功能（auto、基地台自動切換）尚未實測。前一版 v0.3.0（2026-12-06）。
+- **v0.4.0**：已發布（2026-12-07 02:53 UTC，正式版、Latest；Release workflow 第一次用新版面跑成功，附 ESPHome factory / ota、原生 merged / app 四個 C3 韌體與兩份 manifest）。這版的重構部分尚未做開機冒煙確認，新功能（auto、基地台自動切換）尚未實測。前一版 v0.3.0（2026-12-06）。
 - GitHub CI：全部通過（主機測試 + 所有 YAML 完整編譯，ESP-IDF 5.5.6 / ESPHome 2026.10.2，版本已固定）。CI 只在程式碼或 YAML 變動時執行。
 - 實機：功能測試第 2、5 項與 R1–R5、A1–A4 已通過（見下方階段 1）；1、3、4（要錄音機）與 7、8（要類比電路）待測。
 
@@ -36,7 +36,7 @@
 | 裝置層與 ESPHome 解耦（`ltc_device`，ESPHome 版只剩轉接） | ✅ | ✅ Mac 本機編譯 3 份 YAML | — | ⬜ 行為應不變，待燒錄確認 |
 | 原生 ESP-IDF 韌體（`firmware/idf`，Kconfig 參數、NVS） | ✅ | ✅ Mac 本機 idf.py | ✅ 時間碼解析與 Python 版比對 | ⬜ |
 | 本機 CI（`tools/local_ci.sh` + pre-push hook） | ✅ | — | ✅ Mac 上 quick / full 跑過 | — |
-| 依晶片分檔的 release、ESP Web Tools manifest、`boards/` 板子設定檔、硬體獨立發版（`hw-*`） | ✅ | — | ✅ `check_boards.py`；`merge-bin` 在 Mac 上確認 | ⬜ 第一次發版時確認（瀏覽器燒錄需要 GitHub Pages，未做） |
+| 依晶片分檔的 release、ESP Web Tools manifest、`boards/` 板子設定檔、硬體獨立發版（`hw-*`） | ✅ | ✅ v0.4.0 Release 跑成功 | ✅ `check_boards.py`；`merge-bin` 在 Mac 上確認 | 瀏覽器燒錄需要 GitHub Pages（未做）；Hardware release 尚未跑過 |
 | 鎖定 LED、電池電壓搬進元件（`led_pin`、`battery_pin`、`battery_voltage`；原生版同樣有） | ✅ | ✅ Mac 本機 | — | ⬜ |
 | 電源模式選項 `power_mode`（hybrid / low_power / always_online，取代 lowpower、online 兩份 YAML） | ✅ | ✅ Mac 本機 | ✅ 參數表 | ⬜ 功能測試第 9 項 |
 | 原生版設定檔（NVS 裡的 JSON）與 USB 序列埠指令（show/get/set/save/export/import…） | ✅ | ✅ Mac 本機 idf.py，無警告 | ✅ 參數表、JSON、native_check | ⬜ |
@@ -287,5 +287,6 @@
 | 2026-12-07 | 角色與時間來源改成每台的執行期選項（存在 flash、不同步、改了 1 秒後重開機套用）；ESP-NOW 接收器併入混合版（上線時在熱點頻道聽基地台，省電時用自己的無線電）；`ltc-node-espnow.yaml`、`ltc-master-wifi.yaml` 併入 `ltc-node.yaml` 後刪除；`ltc-master.yaml`（沒有熱點的基地台）留到自動切換完成 | 使用者：base / receiver 也是選項、只有一種韌體。自動切換（第 2 步）會動到無線電時序，分開做、分開驗證 |
 | 2026-12-07 | 混合版上線中連不到 Wi-Fi 滿 2 分鐘就進省電（USB、充電、OTA、always_online 仍保持上線） | 熱點沒開或不在範圍時一直上線只會耗電；省電排程照樣能在熱點出現後對時 |
 | 2026-12-07 | 時間來源自動切換的實作方式：接收器的 `auto` 先當選項（預設仍 hotspot，實測通過後再改預設）；基地台有熱點時把自己的時鐘對到熱點並把廣播時間換算成熱點時間軸，熱點消失後沿用熱點時間軸自由運轉（不跳），只有開機以來沒見過熱點時才自己當時鐘；ESPHome 版基地台連不到 Wi-Fi 30 秒就關掉 Wi-Fi 元件自己控制頻道（掃描中的 Wi-Fi 會換頻道） | 不影響已實測的路徑；基地台沒有熱點名稱時行為等於舊 master |
+| 2026-12-07 | CI / Release 的 actions 升到 Node 24 版本（checkout v7、setup-python v7、cache v6、upload-artifact v7、download-artifact v8、action-gh-release v3），Release 多一個 prerelease 選項 | Node 20 棄用警告；v0.4.0 用新版本發版成功 |
 | 2026-12-07 | 重構類的變更（參數 / 裝置層解耦、LED 與電池搬進元件、角色與來源改成選項）不重跑已通過的功能測試，只在下次燒錄時做開機冒煙確認：照常約 30 秒內鎖定、LED 亮、電池電壓有值、開機 log 讀回溫度模型與同步設定。新功能（`auto`、基地台自動切換、2 分鐘離線進省電）要用時再測 | 使用者判斷：從功能測試的角度差異很小 |
 | 2026-12-07 | 程式審查（B1 / B2）後修正：基地台第一窗連續 3 次失敗就退回自己的時鐘（一分鐘後再試）；沒有熱點名稱的 ESPHome 基地台不接管無線電（照舊一直重連）；自己無線電上聽得到熱點時回去連 HA；`settings_sync: false` 的基地台 Jam / 對時刻改用熱點時間軸；接時間的基地台每次開始跟熱點都重新對時刻，版本號用「1970 年起的分鐘數」以確保比群組新；`auto` 接收器存學到的熱點名稱、沒名稱時不跟任何 AP、開機時熱點未開會每 3 次重掃；切換瞬間不發錯誤時間軸的廣播；關 ESP-NOW 前先停廣播計時器；跟著基地台的 `auto` 接收器 Jam 只重新對時。已知限制（接受）：基地台會沿用當接收器時存下的同步 fps 與熱點名稱；沒有熱點時每分鐘掃描約 2 秒，期間廣播暫停 | 審查發現 8 個錯誤與 6 個風險，全在新路徑上；已實測的路徑不受影響 |
