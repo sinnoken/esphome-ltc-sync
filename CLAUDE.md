@@ -19,7 +19,7 @@ ESPHome external component（`components/ltc_gen`）：ESP32 產生 SMPTE LTC，
 - `components/ltc_gen/ltc_gen.{h,cpp}`：ESPHome / ESP-IDF 膠水（RMT、無線電、混合版電源管理、設定同步）
 - `components/ltc_gen/__init__.py`：YAML schema 與驗證
 - 根目錄 `ltc-node.yaml`（混合版，預設）、`ltc-node-lowpower.yaml`、`ltc-node-online.yaml`：Athom 風格的產品 YAML
-- `examples/`：ESP-NOW node、master、hotspot-keeper
+- `examples/`：ESP-NOW node、master
 - `test/`：主機測試；`tools/ltc_compare.py`：兩顆 node 立體聲比對工具
 
 ## 驗證

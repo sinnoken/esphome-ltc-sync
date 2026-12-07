@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Removed `examples/hotspot-keeper.yaml` (not needed; keep the phone on the hotspot screen or keep one device connected).
+
 ## v0.3.0 (2026-12-06) — functional tests on hardware (LTC recording comparison still pending)
 
 - Sync windows end early once they have enough samples: regular windows after
