@@ -53,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        file: [ltc-node.yaml, ltc-node-espnow.yaml, ltc-master.yaml, ltc-master-wifi.yaml]
+        file: [ltc-node.yaml, ltc-master.yaml]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

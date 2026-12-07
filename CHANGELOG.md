@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Role and time source are per-node runtime options: `role: receiver | base` (`node` / `master` still accepted), `source: hotspot | espnow | wifi`; Home Assistant selects "Role" and "Time Source" (saved, the node restarts 1 s later). API: `set_role()` / `get_role()`, `set_source()` / `get_source()`. `time_id` may be used with any role (used as a base).
+- ESP-NOW receivers have the online / low-power behavior too (listen on the hotspot's channel while online, on their own radio in low power; a configured `channel:` wins). `examples/ltc-node-espnow.yaml` and `examples/ltc-master-wifi.yaml` are merged into `ltc-node.yaml` and removed; `examples/ltc-master.yaml` (base without a hotspot) stays until automatic source failover.
+- Hybrid receivers that are online but have no Wi-Fi connection for 2 minutes go to low power instead of waiting for `online_timeout`.
+
 - One firmware: `ltc-node-lowpower.yaml` and `ltc-node-online.yaml` are removed. Their behavior is the new per-node option `power_mode` (`hybrid` default, `low_power`: no online phase, `always_online`: never low power), a "Power Mode" select in Home Assistant replacing the "Always Online" switch. `always_online: true` in YAML and an "Always Online" value saved by older firmware are converted automatically. API: `set_power_mode()` / `get_power_mode()`.
 - Locked LED and battery voltage are component options now (`led_pin`, `battery_pin`, `battery_divider`, `battery_voltage`), the same on the native firmware. Replace the YAML `output:` + `locked: on_press` LED and the `adc` battery sensor with them (an `adc` sensor together with `battery_pin` is rejected).
 - `components/ltc_gen/ltc_settings.h`: the full parameter table (types, ranges, scopes, text and JSON form), the source of the native settings file; key names equal the YAML options (checked in CI).

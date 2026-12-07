@@ -17,8 +17,9 @@
 ## 特色
 
 - **兩種時間來源**
-  - `source: hotspot`（預設）：手機熱點 beacon 的 TSF。不需要 master，node 也不連線。
-  - `source: espnow`：一顆 ESP32 跑 `role: master`，每 100 ms 廣播 ESP-NOW 信標（two-step，類似 PTP 的 sync + follow-up）。
+  - `source: hotspot`（預設）：手機熱點 beacon 的 TSF。不需要基地台，接收器也不連線。
+  - `source: espnow`：一顆基地台（`role: base`）每 100 ms 廣播 ESP-NOW 信標（two-step，類似 PTP 的 sync + follow-up），接收器聽它。
+  - 角色（`role`）與時間來源（`source`）都是每台各自的執行時設定，可在 HA 的「Role」、「Time Source」下拉選單改；YAML 裡的值只是第一次開機的預設值。
 - **省電的對時排程**：開機聽 12 秒 → 第 1、5、15 分鐘各再對一次（學 ppm）→ 之後每 `resync_interval` 醒來對一次（視窗最長 3 秒，收到 12 筆且至少 1.5 秒就提早結束；可設 `0s` 只校正一次）。
 - **軟體 TCXO**：C3/S3/C6 內建溫度感測器，每次對時記錄「溫度 ↔ ppm」，學出曲線後自己跑時依溫度修正；曲線存在 flash，隔天開機直接沿用。
 - **RMT 硬體輸出**：LTC 雙相波形由 RMT 產生，不吃 CPU 時序；相位控制器帶傳輸延遲補償，速度修正限制在 ±2 %。
@@ -31,7 +32,7 @@
 |---|---|---|---|---|
 | **1（首選）** | **手機熱點整天開著 + 定期對時** | `source: hotspot`、`resync_interval: 10min`（預設） | **約 0.14 ms** | 準度不靠晶振好壞，只要多開一個熱點，成本最低 |
 | 2 | 只校正一次 + 溫度補償 | `resync_interval: 0s` | 約 4 ms（模擬，實機可能較差） | 熱點只在開機 15 分鐘內需要；熱點中途斷掉時，模式 1 也會自動退回這個模式 |
-| 3 | ESP-NOW master | `source: espnow` | 約 0.14 ms | 沒有手機時使用，master 要一直供電 |
+| 3 | ESP-NOW 基地台 | 接收器 `source: espnow`，另一顆 `role: base` | 約 0.14 ms | 沒有手機時使用，基地台要一直供電；目前基地台要有熱點（它在熱點的頻道上廣播），沒有熱點的基地台用 [`examples/ltc-master.yaml`](examples/ltc-master.yaml) |
 | 4 | 一直連著 AP | `source: wifi` | 未模擬 | 方便（HA / OTA），但耗電約 2 倍以上；所有 node 必須連同一台 AP。接手機熱點時 `power_mode: always_online` 效果相同 |
 
 模式 1 的注意事項：
@@ -63,7 +64,19 @@ repo 根目錄只有一份「產品 YAML」`ltc-node.yaml`，可調的東西都�
 | `low_power` | 開機後不上線，一直省電。只有還不知道熱點名稱時會先上線一次學名稱；插電腦 USB、「充電」偵測腳為高、OTA 進行中仍會保持上線 | 約 16 mA（含 LED 約 20 mA） |
 | `always_online` | 一直上線、不進省電，連著熱點，iPhone 就不會把熱點收起來 | 約 2 倍以上 |
 
-原本的 `ltc-node-lowpower.yaml`（純省電版）和 `ltc-node-online.yaml`（online 版）已移除（2026-12-07），分別改用 `power_mode: low_power` 和 `power_mode: always_online`。注意：舊的 online 版用 `source: wifi`（跟著任何已連線的 AP，例如路由器）；接手機熱點時，`power_mode: always_online` 的效果相同。執行時選時間來源是下一步的規劃（見 [docs/models.md](docs/models.md) 第 2 步），還沒做。
+原本的 `ltc-node-lowpower.yaml`（純省電版）和 `ltc-node-online.yaml`（online 版）已移除（2026-12-07），分別改用 `power_mode: low_power` 和 `power_mode: always_online`。注意：舊的 online 版用 `source: wifi`（跟著任何已連線的 AP，例如路由器）；接手機熱點時，`power_mode: always_online` 的效果相同。角色與時間來源現在是每台各自的執行時設定（不同步）：
+
+| 設定 | 選項 | HA 實體 |
+|---|---|---|
+| 角色（`role`） | `receiver`（跟著時間來源，預設）/ `base`（基地台：這一組的時鐘，用 ESP-NOW 廣播）；舊名稱 `node` / `master` 仍可用 | Role |
+| 時間來源（`source`，接收器用） | `hotspot`（手機熱點 beacon，預設）/ `espnow`（基地台）/ `wifi`（任何已連線的 AP，例如路由器） | Time Source |
+
+- 改了其中一項會存進這台的 flash，**1 秒後自動重開機**套用（log：「Role: base (applied after restart)」、「Time source: espnow (applied after restart)」）。不同步，要每台各自改。
+- `ltc-node.yaml` 最上面的 substitutions `role`、`source` 是第一次開機的預設值。
+- ESP-NOW 接收器（`source: espnow`）和熱點接收器一樣有 `power_mode`：上線（連著熱點）時在熱點的頻道上聽基地台；省電時用自己的無線電聽，頻道用上線時學到的，沒有就用 `channel:`，再沒有就是 1。所以 ESP-NOW 接收器不用另外一份沒有 `wifi:` 的 YAML。
+- 基地台目前要有熱點才能在 `ltc-node.yaml` 運作（它在熱點的頻道上廣播）。自動換時間來源（接收器同一窗聽熱點與基地台、基地台有熱點就跟熱點、沒有就當時鐘）是下一步（見 [docs/models.md](docs/models.md) 第 2 步），還沒做。
+- 已知限制：基地台的 Frame Rate 改了，重開機後還不會保留（基地台目前不參與設定同步）；預計和第 2 步一起做。
+- 原生韌體：`role`、`source` 是設定檔的值（`set role base`、`save`、重開機）。
 
 型號與角色的整體規劃（只有一種韌體，接收器 / 基地台用設定切換）見 [docs/models.md](docs/models.md)。
 
@@ -79,10 +92,12 @@ repo 根目錄只有一份「產品 YAML」`ltc-node.yaml`，可調的東西都�
         上線（可以 OTA）
 ```
 
+- **上線但連不到 Wi-Fi 滿 2 分鐘**（熱點關了、走遠了）：不等 `online_timeout`，直接進省電模式去對時（log「No Wi-Fi connection for 120 s」，接著是一般的「Entering low-power mode」）。這條規則對所有混合版接收器都有效，包括 ESP-NOW 接收器。USB、充電、OTA、`always_online` 的保持上線條件照舊優先。
+
 - Wi-Fi 請設定成**手機熱點**（2.4 GHz），所有 node 連同一個。上線時就在熱點的頻道上收 beacon，省電時收的也是同一個熱點，兩種模式用同一個時間基準，LTC 輸出全程不中斷。
 - 第一次設定 Wi-Fi：像 Athom 插座一樣，用 ESPHome 的 improv（USB）或 node 自己開的備援熱點（captive portal；YAML 的 `ap: {}` 沒指定 ssid，名稱用 ESPHome 預設值，含裝置名稱）。
 - OTA 進行中、插著電腦 USB、「充電」偵測腳為高、power_mode: always_online 時都不會進省電模式。要偵測「接上充電器」（沒有資料線也算），可以把 XIAO 的 5V 腳經 100 kΩ/100 kΩ 分壓接到 GPIO10（D10），YAML 裡已經有註解掉的範例。
-- 有 `wifi:` 的設定（`ltc-node.yaml`、`ltc-master-wifi`）都需要 `api: reboot_timeout: 0s` 和 `wifi: reboot_timeout: 0s`（範本已設好；少了會在設定檢查時擋下來）。否則 Wi-Fi 關掉、現場沒有 HA 連進來、或熱點暫時消失時，ESPHome 預設 15 分鐘後會自動重開機，LTC 會中斷。
+- 有 `wifi:` 的設定（`ltc-node.yaml`）都需要 `api: reboot_timeout: 0s` 和 `wifi: reboot_timeout: 0s`（範本已設好；少了會在設定檢查時擋下來）。否則 Wi-Fi 關掉、現場沒有 HA 連進來、或熱點暫時消失時，ESPHome 預設 15 分鐘後會自動重開機，LTC 會中斷。
 
 ### 設定同步：改一台，全部跟著變
 
@@ -114,7 +129,7 @@ repo 根目錄只有一份「產品 YAML」`ltc-node.yaml`，可調的東西都�
 4. 相機關閉 AGC，把 LTC 錄在一個聲道，電平約 -20 dBFS；錄音機那台把 Output Level 切到 line。
 5. 後製：DaVinci Resolve 選片段 → *Clip Attributes / Update Timecode from Audio Track*，或用 Tentacle Sync Studio 等工具依 LTC 對齊。
 
-沒有手機時改用 ESP-NOW：一顆 ESP32 燒 [`examples/ltc-master.yaml`](examples/ltc-master.yaml)，node 用 [`examples/ltc-node-espnow.yaml`](examples/ltc-node-espnow.yaml)。要接 Home Assistant、用 NTP 時刻當 timecode，用 [`examples/ltc-master-wifi.yaml`](examples/ltc-master-wifi.yaml)。
+沒有手機時改用 ESP-NOW：接收器在 HA 把「Time Source」選成 `espnow`（或 YAML 的 `source: espnow`）；基地台用 `ltc-node.yaml` 把 Role 設成 `base`（接 Home Assistant，連上 SNTP 後 timecode 對上當地時刻；目前要有熱點），或燒 [`examples/ltc-master.yaml`](examples/ltc-master.yaml)（沒有熱點、固定頻道、不接 Wi-Fi，原版 ESP32 也行）。原本的 `examples/ltc-node-espnow.yaml` 和 `examples/ltc-master-wifi.yaml` 已移除（2026-12-07）。
 
 ## 在你自己的 YAML 裡使用
 
@@ -143,25 +158,25 @@ ltc_gen:
 | `pin` | 必填 | LTC 輸出腳位（mic 抽頭） |
 | `line_pin` | — | line 抽頭腳位；設了之後可用軟體切換 mic / line（[接線](docs/hardware.md)） |
 | `output_level` | `mic` | `mic` 或 `line`，每台各自記在 flash，不同步；設成 `line` 必須有 `line_pin` |
-| `role` | `node` | `node` 或 `master` |
-| `source` | `hotspot` | node 的時間來源：`hotspot` / `espnow` / `wifi`（需要 `wifi:` 元件，讀已連線 AP 的 TSF） |
+| `role` | `receiver` | `receiver`（跟著時間來源）或 `base`（基地台，用 ESP-NOW 廣播）；舊名稱 `node` / `master` 仍可用。這是第一次開機的預設值；之後以 HA 的「Role」下拉選單為準，每台各自記在 flash、不同步，改了 1 秒後自動重開機套用 |
+| `source` | `hotspot` | 接收器的時間來源：`hotspot` / `espnow`（基地台）/ `wifi`（需要 `wifi:` 元件，讀已連線 AP 的 TSF）。第一次開機的預設值；之後以 HA 的「Time Source」下拉選單為準，每台各自記在 flash、不同步，改了 1 秒後自動重開機套用。`espnow` 可以和 `wifi:` 一起用（上線時在熱點頻道聽基地台，省電時用自己的無線電聽） |
 | `hotspot_ssid` | — | 沒有 `wifi:` 時必填；有 `wifi:`（混合版）可省略，上線時自動學到已連線熱點的名稱並存進 flash（YAML 有設定則以 YAML 為準） |
-| `channel` | 自動 | 1–13。hotspot：留空則掃描；espnow：須與 master 相同（預設 1） |
-| `fps` | `30` | `24`、`25`、`29.97df`、`30`（espnow 模式由 master 決定） |
+| `channel` | 自動 | 1–13。hotspot：留空則掃描；espnow：須與基地台相同（省電時的頻道：上線時學到的，沒有才用這個，預設 1） |
+| `fps` | `30` | `24`、`25`、`29.97df`、`30`（espnow 模式由基地台決定） |
 | `initial_window` | `12s` | 開機第一次對時的最長收聽時間（≥ 9 s，用來估 ppm）；提早結束的條件：視窗必須自己量頻率時（還沒有錨點、也沒有溫度模型）收到 20 筆且跨 8.5 s；已有存好的模型時，收到 12 筆且至少 1.5 s 就結束 |
 | `window` | `3s` | 之後每次對時的最長收聽時間；收到 12 筆（且至少 1.5 s，確保聽到一次設定廣播）就提早結束 |
 | `resync_interval` | `10min`（`wifi` 為 `1min`） | 定期對時間隔；`0s` = 只在第一次對時成功後的 0/1/5/15 分鐘校正（從第一次成功對時算起，不是從開機），之後完全自己跑；上線中的混合版與 `source: wifi` 不受此限，一律每 60 秒對一次 |
 | `temperature_compensation` | `true` | 用內建溫度感測器做 ppm 補償（原版 ESP32 無此硬體，自動略過） |
 | `persist_temperature_model` | `true` | 把學到的溫度曲線存進 flash |
 | `output_offset_us` | `0` | 固定延遲修正（µs），用來抵銷不同板子/接法的常數差 |
-| `start_timecode` | `00:00:00:00` | hotspot：TSF 0 時的 timecode；master：開機時的 timecode |
-| `time_id` | — | 只能搭配 `role: master`：用 `time:` 元件的當地時刻當 timecode |
+| `start_timecode` | `00:00:00:00` | hotspot：TSF 0 時的 timecode；基地台：開機時的 timecode |
+| `time_id` | — | 任何角色都能寫，在這台是基地台時才會用：用 `time:` 元件的當地時刻當 timecode（`ltc-node.yaml` 設了 `time_id: sntp_time`，基地台在 SNTP 對上時間後以當地時刻當 timecode） |
 | `online_timeout` | `30min` | `hybrid`：開機後上線多久（`0s` = 直接進省電，等同 `low_power`；但還不知道熱點名稱時會先上線一次學名稱。換了熱點時，要先插電腦 USB 讓它上線重新學一次） |
 | `online_after_change` | `2min` | `hybrid`：最後一次改設定後多久進省電 |
 | `usb_keeps_online` | `true` | `hybrid` / `low_power`：插著電腦 USB 時保持上線 |
 | `power_mode` | `hybrid` | 電源模式：`hybrid`（開機上線 `online_timeout`，之後省電）/ `low_power`（開機後不上線；還不知道熱點名稱時仍會先上線一次，USB、「充電」腳、OTA 保持上線）/ `always_online`（一直上線、不省電，約 2 倍耗電）。這是第一次開機的預設值；之後以 HA 的「Power Mode」下拉選單為準，每台各自記在 flash、不同步，可隨時改。舊版韌體存的「Always Online 打開」會自動換成 `always_online`。log：`Power mode: <模式>`。在 `always_online` 按「Enter Low Power」會把模式改成 `hybrid` 再進省電 |
 | `always_online` | — | 舊寫法，仍可用，等於 `power_mode: always_online`；不能和 `power_mode` 一起寫 |
-| `settings_sync` | `true` | 是否參與 ESP-NOW 設定同步（hotspot / wifi node） |
+| `settings_sync` | `true` | 是否參與 ESP-NOW 設定同步（接收器；基地台暫不參與） |
 | `sync_group` | `ltc` | 同一組的 node 才互相同步設定 |
 | `pps_pin` | — | 每秒輸出一個 1 幀寬的脈衝，給示波器驗證用 |
 | `log_stats` | `0s`（關） | 每隔這段時間在序列埠印一行狀態、timecode、ppm、對時誤差、溫度與溫度模型（ESPHome 2026.10 起感測器數值不會印在 log 上） |
@@ -174,9 +189,9 @@ ltc_gen:
 | `battery_voltage` | — | sensor（V）：每 60 秒讀一次，取 8 次平均，用 eFuse 校正；需要 `battery_pin`。不能和 `adc` 平台的 sensor 同時用（兩邊都會佔用 ADC 單元） |
 | `ppm` / `sync_error` / `phase_error` / `temperature` | — | 診斷用 sensor |
 
-Lambda API：`set_fps("25")`、`set_output_level("line")`、`jam()`、`sync_now()`、`set_resync_minutes(x)`、`set_online_minutes(x)`、`enter_low_power()`、`go_online()`、`set_charging(bool)`、`set_ota_active(bool)`、`reset_settings()`、`timecode()`、`is_locked()`、`is_online()`、`set_power_mode(std::string)`、`get_power_mode()`、`set_always_online(bool)`、`get_always_online()`（較舊的 API，建議改用 power_mode）、`get_fps()`、`get_output_level()`、`get_resync_minutes()`、`get_online_minutes()`、`settings_rev()`（皆為 `id(ltc).…`）。
+Lambda API：`set_fps("25")`、`set_output_level("line")`、`jam()`、`sync_now()`、`set_resync_minutes(x)`、`set_online_minutes(x)`、`enter_low_power()`、`go_online()`、`set_charging(bool)`、`set_ota_active(bool)`、`reset_settings()`、`timecode()`、`is_locked()`、`is_online()`、`set_power_mode(std::string)`、`get_power_mode()`、`set_always_online(bool)`、`get_always_online()`（較舊的 API，建議改用 power_mode）、`get_fps()`、`get_output_level()`、`get_resync_minutes()`、`get_online_minutes()`、`set_role(std::string)`、`get_role()`、`set_source(std::string)`、`get_source()`（`set_role` / `set_source` 會存起來並在 1 秒後重開機套用）、`settings_rev()`（皆為 `id(ltc).…`）。
 
-限制：`output_level: line` 需要 `line_pin`；`battery_voltage` 需要 `battery_pin`；同一個 GPIO 不能同時給兩個功能；有 `battery_pin` 時不能再用 `adc` sensor；`time_id` 只能用在 `role: master`；`channel` 範圍 1–13；`espnow` 的 node 不能同時使用 `wifi:`；`hotspot` 加上 `wifi:` 就是混合版；不能與 `espnow:`、`internal_temperature` 一起用；需要 ESP-IDF framework。
+限制：`output_level: line` 需要 `line_pin`；`battery_voltage` 需要 `battery_pin`；同一個 GPIO 不能同時給兩個功能；有 `battery_pin` 時不能再用 `adc` sensor；`channel` 範圍 1–13；`hotspot` 加上 `wifi:` 就是混合版；不能與 `espnow:`、`internal_temperature` 一起用；需要 ESP-IDF framework。
 
 ## 文件
 

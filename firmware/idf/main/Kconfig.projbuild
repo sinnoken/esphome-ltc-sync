@@ -10,9 +10,9 @@ menu "LTC node"
             master: free-runs from boot and broadcasts its time over ESP-NOW.
 
         config LTC_ROLE_NODE
-            bool "node"
+            bool "receiver (node)"
         config LTC_ROLE_MASTER
-            bool "master"
+            bool "base (master)"
     endchoice
 
     choice LTC_SOURCE

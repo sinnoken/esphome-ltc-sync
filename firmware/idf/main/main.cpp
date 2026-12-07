@@ -80,7 +80,7 @@ extern "C" void app_main(void) {
   const Config &cfg = settings.cfg;
   const Board &hw = settings.board;
   ESP_LOGI(TAG, "settings: %s; role=%s source=%s ssid=\"%s\" channel=%u fps=%s start=%s group=\"%s\"",
-           from_file ? "file" : "Kconfig defaults", cfg.role == Role::MASTER ? "master" : "node",
+           from_file ? "file" : "Kconfig defaults", ltc_params::role_name(cfg.role),
            cfg.source == Source::ESPNOW ? "espnow" : "hotspot", cfg.hotspot_ssid.c_str(), (unsigned) cfg.channel,
            fps_name(cfg.rate), settings.start_timecode.c_str(), cfg.sync_group.c_str());
   ESP_LOGI(TAG, "gpio ltc=%d line=%d pps=%d led=%d battery=%d level=%s", hw.pin, hw.line_pin, hw.pps_pin, hw.led_pin,

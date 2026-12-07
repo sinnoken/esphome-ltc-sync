@@ -17,7 +17,8 @@
 
 | 設定 | 選項 | 說明 |
 |---|---|---|
-| 角色 | 接收器（預設）/ 基地台 | 見下方「時間怎麼來」 |
+| 角色（`role`） | `receiver`（預設）/ `base`；舊名稱 `node` / `master` 仍可用 | 見下方「時間怎麼來」。每台各自，不同步；HA 的「Role」下拉選單；YAML 的值是第一次開機的預設值；改了存進這台的 flash，1 秒後自動重開機套用 |
+| 時間來源（`source`，接收器用） | `hotspot`（預設）/ `espnow`（基地台）/ `wifi`（任何已連線的 AP，例如路由器） | 每台各自，不同步；HA 的「Time Source」下拉選單；同樣改了就重開機套用 |
 | 電源（`power_mode`） | `hybrid`（預設：開機上線 N 分鐘後省電，預設 30 分）/ `always_online`（一直上線）/ `low_power`（不上線） | 取代原本的混合版、online 版、純省電版；每台各自，不同步，HA 的「Power Mode」下拉選單 |
 | 輸出準位 | mic / line | 每台各自，不同步 |
 | fps、對時間隔、上線時間 | — | 全組同步 |
@@ -25,7 +26,7 @@
 
 ## 時間怎麼來（規劃，第 2 步，尚未實作）
 
-> 以下是第 2 步的目標設計，**程式還沒做**。目前的行為：`source: hotspot` 的 node 只聽熱點、`source: espnow` 的 node 只聽 master，兩者不會自動切換；master（基地台）有自己的時鐘，不會跟隨熱點。實作進度見文末「實作狀態」。
+> 以下是第 2 步的目標設計，**程式還沒做**。目前的行為：接收器依 `source` 只聽一種來源（`hotspot` 只聽熱點、`espnow` 只聽基地台、`wifi` 跟著已連線的 AP），不會自動切換；基地台（`role: base`）在 `ltc-node.yaml` 要有熱點（在熱點的頻道上廣播），而且有自己的時鐘，不會跟隨熱點。ESP-NOW 接收器已經和熱點接收器一樣有 `power_mode`：上線時在熱點的頻道聽基地台，省電時用自己的無線電聽（頻道用上線時學到的，沒有就用 `channel:`，再沒有就是 1）。實作進度見文末「實作狀態」。
 
 - **接收器**：每次醒來對時，在同一個頻道上同時聽手機熱點的 beacon 與基地台的 ESP-NOW 廣播。
   - 有熱點 → 跟熱點。
@@ -49,16 +50,17 @@
 | `ltc-node.yaml` | 唯一的產品 YAML（預設 `power_mode: hybrid`）；之後接收器 / 基地台用設定切換 |
 | `ltc-node-lowpower.yaml`（純省電版） | 已移除（2026-12-07），改用 `power_mode: low_power` |
 | `ltc-node-online.yaml`（online 版） | 已移除（2026-12-07），改用 `power_mode: always_online`（舊檔用 `source: wifi`；接手機熱點時效果相同） |
-| `examples/ltc-node-espnow.yaml` | 併入：接收器自動聽基地台 |
-| `examples/ltc-master.yaml`、`ltc-master-wifi.yaml` | 併入：角色「基地台」 |
+| `examples/ltc-node-espnow.yaml` | 已移除（2026-12-07），改用 `ltc-node.yaml` 的 Time Source 選 `espnow` |
+| `examples/ltc-master-wifi.yaml` | 已移除（2026-12-07），改用 `ltc-node.yaml` 的 Role 選 `base`（`time_id: sntp_time`，SNTP 對上時間後 timecode 錨定當地時刻） |
+| `examples/ltc-master.yaml` | 暫時保留：沒有熱點、固定頻道的基地台（原版 ESP32，不接 `wifi:`）。第 2 步的自動換時間來源做完後併入 |
 
-兩份舊 YAML 已刪除，不再保留。
+舊 YAML 已刪除，不再保留。
 
 ## 兩種韌體
 
 同一個 repo 有兩種韌體建置，用資料夾區分，不是分支：
 
-- ESPHome 版：根目錄 YAML 與 `examples/`，元件在 `components/ltc_gen/`。
+- ESPHome 版：根目錄 YAML 與 `examples/`（目前只剩 `ltc-master.yaml` 和 `secrets.example.yaml`），元件在 `components/ltc_gen/`。
 - 原生 ESP-IDF 版：`firmware/idf/`，不用 ESPHome，設定走 Kconfig（見該資料夾的 README，目前是骨架）。
 
 共用的核心（`ltc_core.h`、`ltc_params.h`，以及之後的裝置層）都留在 `components/ltc_gen/`，
@@ -71,5 +73,6 @@
 - [x] Always Online 設定與開關（2026-12-07，`1a8ff3b`）；之後改成 `power_mode`（見下）。
 - [x] 第 1 步：純省電版、online 版併入（改成設定；兩份舊 YAML 已刪除）（2026-12-07，`17f75fb`）。
 - [x] 電源模式 `power_mode`（hybrid / low_power / always_online，每台各自存 flash、可隨時改；HA 的「Power Mode」取代「Always Online」開關）；鎖定 LED（`led_pin`）與電池電壓（`battery_pin` / `battery_voltage`）搬進元件，原生韌體共用（2026-12-07；尚未實機驗證）。參數表集中在 `ltc_settings.h`。
-- [ ] 第 2 步：角色設定；基地台跟隨熱點並在熱點頻道轉播；接收器同一窗收兩種訊號、熱點優先、找不到熱點不換頻道；ESP-NOW 接收器與 master 併入。實機測試：關熱點 → 接收器改跟基地台且不跳號 → 熱點回來切回。
+- [x] 角色與時間來源改成每台各自的執行時設定（`role`：receiver / base；`source`：hotspot / espnow / wifi；HA 的「Role」、「Time Source」；改了存 flash 並在 1 秒後重開機套用）；ESP-NOW 接收器有和熱點接收器一樣的 `power_mode`（上線時在熱點頻道聽基地台，省電時用自己的無線電）；混合版上線但連不到 Wi-Fi 滿 2 分鐘就進省電去對時；`time_id` 不限角色；移除 `examples/ltc-node-espnow.yaml`、`examples/ltc-master-wifi.yaml`（2026-12-07；尚未實機驗證）。
+- [ ] 第 2 步（還沒做的部分）：基地台跟隨熱點並在熱點頻道轉播（沒有熱點時自己當時鐘、固定頻道）；接收器同一窗收兩種訊號、熱點優先、找不到熱點不換頻道；基地台參與設定同步（目前基地台改的 Frame Rate 重開機後不會保留）；`examples/ltc-master.yaml` 併入。實機測試：關熱點 → 接收器改跟基地台且不跳號 → 熱點回來切回。
 - [ ] 待定：熱點重開（TSF 歸零）時，基地台是否維持原時間軸，讓 timecode 不跳號（可能順便解決「熱點重開會跳號」）。

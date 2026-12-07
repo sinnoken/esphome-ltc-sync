@@ -39,6 +39,7 @@
 | 鎖定 LED、電池電壓搬進元件（`led_pin`、`battery_pin`、`battery_voltage`；原生版同樣有） | ✅ | ✅ Mac 本機 | — | ⬜ |
 | 電源模式選項 `power_mode`（hybrid / low_power / always_online，取代 lowpower、online 兩份 YAML） | ✅ | ✅ Mac 本機 | ✅ 參數表 | ⬜ 功能測試第 9 項 |
 | 原生版設定檔（NVS 裡的 JSON）與 USB 序列埠指令（show/get/set/save/export/import…） | ✅ | ✅ Mac 本機 idf.py，無警告 | ✅ 參數表、JSON、native_check | ⬜ |
+| 角色 receiver / base、時間來源 hotspot / espnow / wifi 改成每台的執行期選項（HA 下拉選單、改了自動重開機）；ESP-NOW 接收器也有上線 / 省電；上線卻連不到 Wi-Fi 滿 2 分鐘就進省電 | ✅ | ✅ Mac 本機（ltc-node、ltc-master、原生） | ✅ 參數表 | ⬜ 功能測試第 12、13 項 |
 | mic / line 軟體切換（兩個電阻抽頭） | ✅ | ✅ | — | ⬜ |
 | `tools/ltc_compare.py` | ✅ | — | ✅ 合成訊號 | ⬜ |
 | 底板 PCB v0.4（JLCPCB 檔案，選用） | ✅ | — | ✅ 自動間距 / 連通檢查、Gerber 可解析 | ⬜ 未打樣 |
@@ -280,3 +281,5 @@
 | 2026-12-07 | 鎖定 LED 與電池電壓是產品功能，搬進共用的 `ltc_device`（YAML 選項 `led_pin`、`battery_pin`、`battery_divider`、`battery_voltage`），不再寫在 YAML 的 output / adc 裡 | 原本寫在 YAML 層，原生版就沒有；搬進共用層後兩種韌體一致 |
 | 2026-12-07 | 設定檔：`ltc_settings.h` 一張參數表（型別、範圍、範圍歸屬、可否即時套用、文字與 JSON 格式），key 名稱等於 YAML 選項名稱；原生版的設定檔是存在 NVS 的一份 JSON，疊在 Kconfig 內建預設之上，第一個介面是 USB 序列埠指令，之後的網頁讀寫同一份 JSON | 使用者：原生版先定義設定檔再長網頁；存 NVS 不改分割表，export / import 可批次灌設定 |
 | 2026-12-07 | Release 依晶片分檔（C3 / S3 / 經典 ESP32 × ESPHome / 原生），硬體用獨立的 `hw-*` tag，兩者用 `boards/` 的板子設定檔連接；角色與自動切換做完後實作 | 使用者同意。功能與腳位都是設定後，韌體只跟晶片有關；C3 與 S3 同一份程式、各編一次 |
+| 2026-12-07 | 角色與時間來源改成每台的執行期選項（存在 flash、不同步、改了 1 秒後重開機套用）；ESP-NOW 接收器併入混合版（上線時在熱點頻道聽基地台，省電時用自己的無線電）；`ltc-node-espnow.yaml`、`ltc-master-wifi.yaml` 併入 `ltc-node.yaml` 後刪除；`ltc-master.yaml`（沒有熱點的基地台）留到自動切換完成 | 使用者：base / receiver 也是選項、只有一種韌體。自動切換（第 2 步）會動到無線電時序，分開做、分開驗證 |
+| 2026-12-07 | 混合版上線中連不到 Wi-Fi 滿 2 分鐘就進省電（USB、充電、OTA、always_online 仍保持上線） | 熱點沒開或不在範圍時一直上線只會耗電；省電排程照樣能在熱點出現後對時 |

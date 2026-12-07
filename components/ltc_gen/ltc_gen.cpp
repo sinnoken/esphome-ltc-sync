@@ -1,5 +1,6 @@
 #include "ltc_gen.h"
 
+#include "esphome/core/application.h"
 #include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 #include "esphome/core/preferences.h"
@@ -85,6 +86,20 @@ void LtcGen::loop() {
   }
 }
 
+bool LtcGen::set_role(const std::string &role) {
+  if (role == dev_.get_role()) return true;
+  if (!dev_.set_role(role)) return false;
+  this->set_timeout("ltc_restart", 1000, []() { App.safe_reboot(); });
+  return true;
+}
+
+bool LtcGen::set_source(const std::string &source) {
+  if (source == dev_.get_source()) return true;
+  if (!dev_.set_source(source)) return false;
+  this->set_timeout("ltc_restart", 1000, []() { App.safe_reboot(); });
+  return true;
+}
+
 void LtcGen::publish_() {
   ltc_device::Snapshot s = dev_.snapshot();
   const ltc_core::Stats &st = s.stats;
@@ -124,7 +139,7 @@ void LtcGen::dump_config() {
     LOG_PIN("  Battery pin: ", battery_pin_);
     ESP_LOGCONFIG(TAG, "  Battery divider: %.2f", battery_divider_);
   }
-  ESP_LOGCONFIG(TAG, "  Role: %s", c.role == Role::MASTER ? "master" : "node");
+  ESP_LOGCONFIG(TAG, "  Role: %s", dev_.get_role().c_str());
   if (c.role == Role::NODE) {
     if (c.source == Source::HOTSPOT) {
       ESP_LOGCONFIG(TAG, "  Source: phone hotspot '%s'", dev_.hotspot_ssid().c_str());

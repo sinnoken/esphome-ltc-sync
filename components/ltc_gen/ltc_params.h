@@ -21,6 +21,9 @@
 
 namespace ltc_params {
 
+// NODE = receiver (follows the hotspot / a base), MASTER = base (the
+// group's clock over ESP-NOW). "receiver" / "base" in settings and UIs;
+// "node" / "master" are accepted as older names.
 enum class Role : uint8_t { NODE = 0, MASTER = 1 };
 enum class Source : uint8_t { HOTSPOT = 0, ESPNOW = 1, WIFI = 2 };
 // Hybrid node (hotspot source with Wi-Fi): when it is online (HA, OTA, web).
@@ -110,6 +113,23 @@ inline const char *fps_name(ltc_core::Rate r) {
 // 0 mic, 1 line; -1 unknown
 inline int parse_level(const std::string &s) { return s == "mic" ? 0 : s == "line" ? 1 : -1; }
 inline const char *level_name(uint8_t l) { return l == 1 ? "line" : "mic"; }
+inline bool parse_role(const std::string &s, Role *r) {
+  if (s == "receiver" || s == "node") *r = Role::NODE;
+  else if (s == "base" || s == "master") *r = Role::MASTER;
+  else return false;
+  return true;
+}
+inline const char *role_name(Role r) { return r == Role::MASTER ? "base" : "receiver"; }
+inline bool parse_source(const std::string &s, Source *src) {
+  if (s == "hotspot") *src = Source::HOTSPOT;
+  else if (s == "espnow") *src = Source::ESPNOW;
+  else if (s == "wifi") *src = Source::WIFI;
+  else return false;
+  return true;
+}
+inline const char *source_name(Source s) {
+  return s == Source::ESPNOW ? "espnow" : s == Source::WIFI ? "wifi" : "hotspot";
+}
 inline bool parse_power_mode(const std::string &s, PowerMode *m) {
   if (s == "hybrid") *m = PowerMode::HYBRID;
   else if (s == "low_power") *m = PowerMode::LOW_POWER;
@@ -155,6 +175,8 @@ namespace keys {
 constexpr const char *SETTINGS = "ltc_gen_settings";            // ltc_core::SettingsPacket (SYNCED)
 constexpr const char *OUTPUT_LEVEL = "ltc_gen_level";           // uint8_t (NODE)
 constexpr const char *POWER_MODE = "ltc_gen_power_mode";        // uint8_t PowerMode (NODE)
+constexpr const char *ROLE = "ltc_gen_role";                    // uint8_t Role (NODE, applied at boot)
+constexpr const char *SOURCE = "ltc_gen_source";                // uint8_t Source (NODE, applied at boot)
 constexpr const char *ALWAYS_ONLINE = "ltc_gen_always_online";  // uint8_t, before power_mode: read once to migrate
 constexpr const char *HOTSPOT_SSID = "ltc_gen_ssid";            // char[33] (learned)
 constexpr const char *TEMP_MODEL = "ltc_gen_temp_model";        // temperature model (learned)

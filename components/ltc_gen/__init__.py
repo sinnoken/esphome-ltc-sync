@@ -65,7 +65,12 @@ CONF_SYNC_GROUP = "sync_group"
 CONF_SETTINGS_SYNC = "settings_sync"
 CONF_LOCKED = "locked"
 
-ROLES = {"node": Role.NODE, "master": Role.MASTER}
+# receiver / base; node / master are the older names
+ROLES = {"receiver": Role.NODE, "base": Role.MASTER, "node": Role.NODE, "master": Role.MASTER}
+
+
+def _is_base(config):
+    return config[CONF_ROLE] in ("base", "master")
 SOURCES = {"hotspot": Source.HOTSPOT, "espnow": Source.ESPNOW, "wifi": Source.WIFI}
 # value = ltc_core::Rate enum
 FPS = {"24": 0, "25": 1, "29.97df": 2, "29.97": 2, "30": 3}
@@ -114,8 +119,6 @@ def _validate_config(config):
             used[num] = key
     if config[CONF_OUTPUT_LEVEL] == "line" and CONF_LINE_PIN not in config:
         raise cv.Invalid("output_level: line needs line_pin (the line-level resistor tap)")
-    if CONF_TIME_ID in config and config[CONF_ROLE] != "master":
-        raise cv.Invalid("time_id is only used by role: master")
     rate = FPS[config[CONF_FPS]]
     _h, m, s, f = config[CONF_START_TIMECODE]
     if f >= NOMINAL[rate]:
@@ -140,8 +143,10 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_BATTERY_DIVIDER, default=2.0): cv.float_range(min=1.0, max=10.0),
             cv.Optional(CONF_OUTPUT_LEVEL, default="mic"): cv.one_of("mic", "line", lower=True),
             cv.Optional(CONF_INVERT, default=False): cv.boolean,
-            cv.Optional(CONF_ROLE, default="node"): cv.one_of(*ROLES, lower=True),
+            # first-boot default; changed at run time with set_role() ("Role" select)
+            cv.Optional(CONF_ROLE, default="receiver"): cv.one_of(*ROLES, lower=True),
             cv.Optional(CONF_FPS, default="30"): _fps,
+            # receiver's time source, first-boot default; set_source() ("Time Source" select)
             cv.Optional(CONF_SOURCE, default="hotspot"): cv.one_of(*SOURCES, lower=True),
             cv.Optional(CONF_HOTSPOT_SSID): cv.ssid,
             # hybrid (source: hotspot + wifi: component): stay online this long after boot
@@ -230,11 +235,9 @@ CONFIG_SCHEMA = cv.All(
 
 def _final_validate(config):
     full = fv.full_config.get()
-    if config[CONF_ROLE] == "node":
+    if not _is_base(config):
         if config[CONF_SOURCE] == "wifi" and "wifi" not in full:
             raise cv.Invalid("ltc_gen source: wifi needs the 'wifi:' component (connect to the hotspot / router)")
-        if config[CONF_SOURCE] == "espnow" and "wifi" in full:
-            raise cv.Invalid("ltc_gen source: espnow switches the radio by itself; remove 'wifi:'")
         if config[CONF_SOURCE] == "hotspot" and "wifi" not in full and CONF_HOTSPOT_SSID not in config:
             raise cv.Invalid("source: hotspot without wifi needs hotspot_ssid (the name of your phone's hotspot)")
     if "wifi" in full:

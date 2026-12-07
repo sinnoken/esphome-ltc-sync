@@ -103,6 +103,12 @@ class LtcDevice {
   // older API: always online on / off (off = hybrid)
   void set_always_online(bool v) { set_power_mode(v ? "always_online" : "hybrid"); }
   bool get_always_online() const { return always_online_(); }
+  // Role "receiver" / "base" and time source "hotspot" / "espnow" / "wifi":
+  // saved per node, applied at the next boot (the caller restarts).
+  bool set_role(const std::string &role);
+  std::string get_role() const { return ltc_params::role_name(cfg_.role); }
+  bool set_source(const std::string &source);
+  std::string get_source() const { return ltc_params::source_name(cfg_.source); }
   bool set_output_level(const std::string &level);
   std::string get_output_level() const { return ltc_params::level_name(level_); }
   std::string timecode() const;
@@ -255,6 +261,8 @@ class LtcDevice {
   void settings_changed_();
   void start_beacon_capture_();
   bool wifi_phase_() const { return cfg_.source == Source::WIFI || (hybrid_ && online_); }
+  // the source can be used without going online first (hotspot: name known)
+  bool source_ready_() const { return cfg_.source != Source::HOTSPOT || !hotspot_ssid_.empty(); }
   bool hybrid_{false};
   bool online_{false};
   bool want_online_{false};
@@ -262,6 +270,8 @@ class LtcDevice {
   bool charging_{false};
   bool ota_active_{false};
   uint32_t online_until_ms_{0};
+  uint32_t online_since_ms_{0};
+  uint32_t last_connected_ms_{0};
   uint32_t online_timeout_ms_{1800000};
   ltc_params::PowerMode power_mode_{ltc_params::PowerMode::HYBRID};
   bool always_online_() const { return power_mode_ == ltc_params::PowerMode::ALWAYS_ONLINE; }

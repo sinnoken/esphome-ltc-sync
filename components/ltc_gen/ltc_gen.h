@@ -153,6 +153,12 @@ class LtcGen : public Component {
   // "low_power" (no online phase) or "always_online" (keeps an iPhone hotspot
   // from hiding, as the phone sees a connected device; ~2x power).
   bool set_power_mode(const std::string &m) { return dev_.set_power_mode(m); }
+  // Role "receiver" / "base" and time source "hotspot" / "espnow" / "wifi"
+  // (per node, saved): the node restarts 1 s later to apply them.
+  bool set_role(const std::string &role);
+  std::string get_role() const { return dev_.get_role(); }
+  bool set_source(const std::string &source);
+  std::string get_source() const { return dev_.get_source(); }
   std::string get_power_mode() const { return dev_.get_power_mode(); }
   void set_always_online(bool v) { dev_.set_always_online(v); }
   bool get_always_online() const { return dev_.get_always_online(); }

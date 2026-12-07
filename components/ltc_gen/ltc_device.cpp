@@ -24,6 +24,7 @@ static const uint8_t BROADCAST[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
 static const uint32_t TEMP_PERIOD_MS = 5000;
 static const uint32_t BATTERY_PERIOD_MS = 60000;
 static const uint32_t LED_PERIOD_MS = 100;
+static const uint32_t OFFLINE_GRACE_MS = 120000;
 
 LtcDevice *LtcDevice::instance_ = nullptr;
 
@@ -52,6 +53,15 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   hw_ = hw;
   store_ = &store;
   host_ = host != nullptr ? host : &no_host;
+  own_wifi_ = !host_->owns_wifi();
+  // role and time source changed at run time (saved per node, applied at boot)
+  uint8_t rec;
+  if (store_->load(ltc_params::keys::ROLE, &rec) && rec <= 1) cfg_.role = (Role) rec;
+  if (store_->load(ltc_params::keys::SOURCE, &rec) && rec <= 2) cfg_.source = (Source) rec;
+  if (cfg_.role == Role::NODE && cfg_.source == Source::WIFI && own_wifi_) {
+    ESP_LOGE(TAG, "source wifi needs a Wi-Fi connection (not available here): using the hotspot source");
+    cfg_.source = Source::HOTSPOT;
+  }
   const char *err = ltc_params::validate(cfg_);
   if (err == nullptr && hw_.pin < 0) err = "no LTC output pin";
   if (err != nullptr) {
@@ -68,12 +78,13 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   shared_origin_ = base_origin_;
   if (settings_enabled_()) load_settings_();
 
-  own_wifi_ = !host_->owns_wifi();
-  hybrid_ = !own_wifi_ && cfg_.role == Role::NODE && cfg_.source == Source::HOTSPOT;
+  // Hybrid: a receiver whose host has Wi-Fi is online (HA, OTA) for a while
+  // and syncs on its own radio in low power (hotspot beacons or base beacons).
+  hybrid_ = !own_wifi_ && cfg_.role == Role::NODE && cfg_.source != Source::WIFI;
   if (hybrid_) {
     // hotspot name: YAML wins; otherwise the one learned while online (kept in flash)
     ssid_configured_ = !hotspot_ssid_.empty();
-    if (!ssid_configured_) {
+    if (!ssid_configured_ && cfg_.source == Source::HOTSPOT) {
       ltc_params::SsidRecord sp{};
       if (store_->load(ltc_params::keys::HOTSPOT_SSID, &sp)) {
         sp.ssid[32] = 0;
@@ -89,8 +100,9 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
     // without a known hotspot name we must go online once to learn it,
     // even with online_timeout 0 (otherwise the node could never sync)
     uint32_t first_online = low_power_mode_() ? 0 : online_timeout_ms_;
-    online_ = always_online_() || ltc_core::hybrid_starts_online(first_online, !hotspot_ssid_.empty());
+    online_ = always_online_() || ltc_core::hybrid_starts_online(first_online, source_ready_());
     online_until_ms_ = boot_ms_ + first_online;
+    online_since_ms_ = boot_ms_;
     // straight to low power: the host's Wi-Fi may already have started (switched off in loop())
     wifi_off_pending_ = !online_;
   }
@@ -210,6 +222,18 @@ void LtcDevice::start_beacon_capture_() {
 
 void LtcDevice::radio_on_() {
   if (radio_on_flag_) return;
+  if (cfg_.role == Role::NODE && wifi_phase_() && cfg_.source == Source::ESPNOW) {
+    // Online, associated: the base relays on the AP's channel; listen there
+    // without leaving the network.
+    wifi_ap_record_t ap;
+    if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) return;  // not connected: window will fail
+    channel_ = ap.primary;
+    esp_wifi_get_ps(&saved_ps_);
+    esp_wifi_set_ps(WIFI_PS_NONE);
+    espnow_online_start_();  // ESP-NOW receive (shared with settings sync)
+    radio_on_flag_ = true;
+    return;
+  }
   if (cfg_.role == Role::NODE && wifi_phase_()) {
     // Associated through ESPHome's wifi component: sniff our own AP's beacons
     // on the current channel. No channel change, connection stays up.
@@ -248,7 +272,9 @@ void LtcDevice::radio_on_() {
     radio_on_flag_ = true;
     return;
   }
-  if (own_wifi_) esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);
+  // a configured channel wins over the one learned while online (base on its own channel)
+  if (cfg_.role == Role::NODE && cfg_.channel != 0) channel_ = cfg_.channel;
+  if (own_wifi_ || hybrid_) esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);
   if (esp_now_init() != ESP_OK) {
     ESP_LOGE(TAG, "esp_now_init failed");
     return;
@@ -283,7 +309,7 @@ void LtcDevice::radio_off_() {
     return;
   }
   esp_now_deinit();
-  if (own_wifi_) esp_wifi_stop();
+  if (own_wifi_ || hybrid_) esp_wifi_stop();
 }
 
 bool LtcDevice::hotspot_find_channel_() {
@@ -746,8 +772,16 @@ void LtcDevice::power_manager_() {
       if ((int32_t) (online_until_ms_ - (now + 60000)) < 0) online_until_ms_ = now + 60000;
       return;
     }
-    bool can_sleep = ever_synced_ || !hotspot_ssid_.empty();
-    if ((int32_t) (now - online_until_ms_) >= 0 && win_state_ == WinState::IDLE && can_sleep) go_low_power_();
+    bool can_sleep = ever_synced_ || source_ready_();
+    if (host_->wifi_connected()) last_connected_ms_ = now;
+    // Online without a network (hotspot off / out of range) only costs power:
+    // after OFFLINE_GRACE_MS without a connection, sync in low power instead.
+    uint32_t since = (int32_t) (last_connected_ms_ - online_since_ms_) > 0 ? last_connected_ms_ : online_since_ms_;
+    bool no_network = now - since >= OFFLINE_GRACE_MS;
+    if (((int32_t) (now - online_until_ms_) >= 0 || no_network) && win_state_ == WinState::IDLE && can_sleep) {
+      if (no_network && (int32_t) (now - online_until_ms_) < 0) ESP_LOGI(TAG, "No Wi-Fi connection for %u s", (unsigned) (OFFLINE_GRACE_MS / 1000));
+      go_low_power_();
+    }
   } else if ((hold || want_online_) && win_state_ == WinState::IDLE) {
     want_online_ = false;
     go_online_(now + 60000);
@@ -756,7 +790,7 @@ void LtcDevice::power_manager_() {
 
 void LtcDevice::go_low_power_() {
   if (!hybrid_) return;
-  if (!ssid_configured_ && !learned_ssid_.empty() && learned_ssid_ != hotspot_ssid_) {
+  if (cfg_.source == Source::HOTSPOT && !ssid_configured_ && !learned_ssid_.empty() && learned_ssid_ != hotspot_ssid_) {
     hotspot_ssid_ = learned_ssid_;
     ltc_params::SsidRecord sp{};
     strncpy(sp.ssid, hotspot_ssid_.c_str(), sizeof(sp.ssid) - 1);
@@ -786,6 +820,7 @@ void LtcDevice::go_online_(uint32_t until_ms) {
   online_ = true;
   keep_bssid_ = false;
   online_until_ms_ = until_ms;
+  online_since_ms_ = now_ms_();
   host_->wifi_enable();
   next_win_ms_ = (now_ms_() - boot_ms_) + 15000;  // resync once connected
 }
@@ -794,6 +829,27 @@ void LtcDevice::enter_low_power() {
   if (!hybrid_) return;
   if (always_online_()) set_power_mode("hybrid");  // the button means "now", so it also ends always-online
   if (online_) online_until_ms_ = now_ms_();
+}
+
+bool LtcDevice::set_role(const std::string &role) {
+  Role r;
+  if (!ltc_params::parse_role(role, &r)) return false;
+  uint8_t b = (uint8_t) r;
+  if (!store_->save(ltc_params::keys::ROLE, b)) return false;
+  store_->flush();
+  ESP_LOGI(TAG, "Role: %s (applied after restart)", ltc_params::role_name(r));
+  return true;
+}
+
+bool LtcDevice::set_source(const std::string &source) {
+  Source x;
+  if (!ltc_params::parse_source(source, &x)) return false;
+  if (x == Source::WIFI && own_wifi_) return false;  // needs the host's Wi-Fi
+  uint8_t b = (uint8_t) x;
+  if (!store_->save(ltc_params::keys::SOURCE, b)) return false;
+  store_->flush();
+  ESP_LOGI(TAG, "Time source: %s (applied after restart)", ltc_params::source_name(x));
+  return true;
 }
 
 bool LtcDevice::set_power_mode(const std::string &mode) {

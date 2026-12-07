@@ -25,6 +25,9 @@ substitutions:
   project_name: "esphome-ltc-sync.ltc-node"
   project_version: "v0.3.0"
   ltc_source: "github://sinnoken/esphome-ltc-sync@main"
+  # Role (first-boot defaults; "Role" / "Time Source" in HA, saved per node)
+  role: receiver                # receiver | base (base: the group's clock over ESP-NOW)
+  source: hotspot               # receiver's time source: hotspot | espnow (a base) | wifi (any AP)
   # Power
   power_mode: hybrid            # first-boot default: hybrid | low_power | always_online ("Power Mode" in HA)
   online_timeout: "30min"       # hybrid: stay online this long after power-on
@@ -107,8 +110,9 @@ dashboard_import:
 
 ltc_gen:
   id: ltc
-  role: node
-  source: hotspot               # + wifi: above = hybrid; hotspot name learned while online
+  role: ${role}
+  source: ${source}             # hotspot: name learned while online
+  time_id: sntp_time            # base: timecode = time of day once SNTP has it
   pin: ${ltc_pin}
   line_pin: ${line_pin}
   led_pin: ${led_pin}             # on = locked
@@ -148,6 +152,28 @@ select:
     update_interval: 5s
     set_action:
       - lambda: id(ltc).set_output_level(x);
+  - platform: template
+    # per node, NOT synced; the node restarts to apply. receiver: follows the
+    # time source; base: the group's clock, broadcasts over ESP-NOW
+    name: "Role"
+    icon: mdi:account-switch
+    options: ["receiver", "base"]
+    entity_category: config
+    lambda: return id(ltc).get_role();
+    update_interval: 60s
+    set_action:
+      - lambda: id(ltc).set_role(x);
+  - platform: template
+    # per node, NOT synced; restarts to apply. hotspot: phone hotspot beacons;
+    # espnow: a base (online: on the hotspot's channel); wifi: any connected AP
+    name: "Time Source"
+    icon: mdi:clock-check
+    options: ["hotspot", "espnow", "wifi"]
+    entity_category: config
+    lambda: return id(ltc).get_source();
+    update_interval: 60s
+    set_action:
+      - lambda: id(ltc).set_source(x);
   - platform: template
     # per node, NOT synced. hybrid: online after power-on, then low power;
     # low_power: no online phase (USB / charging still bring it online);

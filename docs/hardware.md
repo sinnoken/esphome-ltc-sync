@@ -8,7 +8,7 @@
 |---|---|---|
 | node | **Seeed XIAO ESP32C3** | 內建 LiPo 充電、附 U.FL 外接天線（**板上沒有天線，一定要接**）、有溫度感測器 |
 | node（替代） | XIAO ESP32C6 / XIAO ESP32S3 | 都有溫度感測器；同樣只用 2.4 GHz |
-| master（ESP-NOW 模式） | 任何 ESP32（例：M5StickC Plus2） | 一直開著無線電，請接 USB 或行動電源 |
+| 基地台（`role: base`，ESP-NOW 模式） | 任何 ESP32（例：M5StickC Plus2） | 一直開著無線電，請接 USB 或行動電源 |
 
 原版 ESP32 沒有可用的內建溫度感測器，當 node 時會自動關閉溫度補償。
 
@@ -60,7 +60,7 @@ GPIO 輸出 0 / 3.3 V 方波。相機要 mic level，錄音機要 line level，�
 
 - 相機的 plug-in power 會照常經過 Ring 供應給麥克風；Tip 上有 1 µF 隔直電容擋著。
 - 麥克風路徑上**完全沒有主動元件**，ESP32 壞掉或沒電時，麥克風照樣能錄。
-- **省電模式下 node 只接收、從不發射**：被動掃描、被動收 beacon，ESP-NOW 設定也是被動收。所以不會有手機那種「嗒嗒嗒」的發射干擾。⚠️ 混合版在**上線期間**（開機後 30 分鐘、插著 USB 時）會連 Wi-Fi 並發射，錄音前請確認已進省電模式（HA 裡裝置變成離線 / unavailable，或序列埠 log 出現 `Entering low-power mode`），或在 `ltc-node.yaml` 設 `power_mode: low_power`（開機後不上線；只有還不知道熱點名稱時會先上線一次學名稱）。⚠️ `power_mode: always_online` 時也會一直上線、一直發射。剩下可能的雜訊來源：
+- **省電模式下 node 只接收、從不發射**：被動掃描、被動收 beacon，ESP-NOW 設定也是被動收。所以不會有手機那種「嗒嗒嗒」的發射干擾。⚠️ 混合版在**上線期間**（開機後 30 分鐘、插著 USB 時）會連 Wi-Fi 並發射（連不到 Wi-Fi 滿 2 分鐘就會自己進省電模式），錄音前請確認已進省電模式（HA 裡裝置變成離線 / unavailable，或序列埠 log 出現 `Entering low-power mode`），或在 `ltc-node.yaml` 設 `power_mode: low_power`（開機後不上線；只有還不知道熱點名稱時會先上線一次學名稱）。⚠️ `power_mode: always_online` 時也會一直上線、一直發射。剩下可能的雜訊來源：
   1. **對時視窗的接收電流**（15 → 85 mA 的跳變）：電池浮接，而且只在一點接地，電流不會流過 Sleeve，所以理論上影響很小。如果實測聽得到，就改成 `resync_interval: 0s`，校正完之後無線電就不會再開。
   2. **LTC 串音到 R 聲道**：LTC 電平開低（相機上約 -30 到 -20 dBFS 就夠解碼），加上 C2（22 nF）讓邊緣變緩、減少高頻諧波。
   3. **CPU 的時脈雜訊**：音訊線盡量短，用隔離線；必要時在輸出線套一顆磁環。

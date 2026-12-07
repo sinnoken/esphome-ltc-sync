@@ -92,6 +92,14 @@ static void test_names() {
   CHECK(parse_fps("29.97", &r) && r == Rate::FPS_2997_DF, "29.97 alias");
   CHECK(!parse_fps("60", &r) && !parse_fps("", &r), "bad fps accepted");
   CHECK(parse_level("mic") == 0 && parse_level("line") == 1 && parse_level("LINE") == -1, "levels");
+  Role ro;
+  CHECK(parse_role("receiver", &ro) && ro == Role::NODE && parse_role("node", &ro) && ro == Role::NODE, "receiver");
+  CHECK(parse_role("base", &ro) && ro == Role::MASTER && parse_role("master", &ro) && ro == Role::MASTER, "base");
+  CHECK(!parse_role("Base", &ro) && strcmp(role_name(Role::MASTER), "base") == 0, "role names");
+  Source so;
+  CHECK(parse_source("espnow", &so) && so == Source::ESPNOW && !parse_source("esp-now", &so), "sources");
+  PowerMode pm;
+  CHECK(parse_power_mode("low_power", &pm) && pm == PowerMode::LOW_POWER && !parse_power_mode("off", &pm), "power");
   CHECK(strcmp(level_name(0), "mic") == 0 && strcmp(level_name(1), "line") == 0, "level names");
 }
 

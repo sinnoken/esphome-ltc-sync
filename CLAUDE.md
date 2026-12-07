@@ -20,8 +20,8 @@ ESPHome external component（`components/ltc_gen`）：ESP32 產生 SMPTE LTC，
 - `components/ltc_gen/ltc_gen.{h,cpp}`：ESPHome 轉接層（YAML setter、HA 實體、wifi / time 元件、preferences 版 Store、lambda API 轉呼叫）
 - `components/ltc_gen/ltc_params.h`：參數定義、預設值、驗證、儲存 key 與 Store 介面（不依賴 ESPHome，供未來原生 ESP-IDF 韌體共用）
 - `components/ltc_gen/__init__.py`：YAML schema 與驗證
-- 根目錄 `ltc-node.yaml`：唯一的產品 YAML；電源模式（hybrid / low_power / always_online）是設定，不再分檔。型號規劃見 `docs/models.md`
-- `examples/`：`ltc-node-espnow.yaml`（ESP-NOW node）、`ltc-master.yaml`（master）、`ltc-master-wifi.yaml`（master，接 Home Assistant、用 NTP 時刻當 timecode）、`secrets.example.yaml`
+- 根目錄 `ltc-node.yaml`：唯一的產品 YAML；角色（receiver / base）、時間來源（hotspot / espnow / wifi）、電源模式（hybrid / low_power / always_online）都是每台的設定，不再分檔。型號規劃見 `docs/models.md`
+- `examples/`：`ltc-master.yaml`（沒有熱點時的基地台，經典 ESP32；自動切換時間來源完成後併入 `ltc-node.yaml`）、`secrets.example.yaml`。ESP-NOW 接收器與接 HA 的基地台已併入 `ltc-node.yaml`（角色、時間來源是選項）
 - `test/`：主機測試（`test_core.cpp`、`test_decode.cpp`、`test_sim.cpp`、`gen_wav.cpp`）
 - `test/hw/`：實機測試與基準用的獨立 YAML 與工具（`codec_bench`、`espnow_bench`、`espnow_proto`、`espnow_ts`、`heat`）；不在 CI 的 YAML 矩陣裡
 - `firmware/idf/`：原生 ESP-IDF 韌體（不用 ESPHome），共用 `components/ltc_gen` 的核心 header（以相對路徑引用）；已接上裝置層 `ltc_device`，參數來自 Kconfig；尚未實機驗證
@@ -41,7 +41,7 @@ esphome -s ltc_source components config ltc-node.yaml   # 根目錄 YAML 用本�
 ## CI
 
 - CI 只在 `components/`、根目錄 YAML、`examples/`、`test/`、`tools/`、`firmware/`、`ci.yml` 有變動時才跑；文件更新不會觸發。
-- 把相關修改整理成一次推送，不要為了小改動連續推很多次（每次都會跑 4 個 ESPHome 韌體編譯、1 個原生 ESP-IDF 編譯（`idf-build`，`firmware/idf`）加 1 個主機測試 job）。
+- 把相關修改整理成一次推送，不要為了小改動連續推很多次（每次都會跑 2 個 ESPHome 韌體編譯、1 個原生 ESP-IDF 編譯（`idf-build`，`firmware/idf`）加 1 個主機測試 job）。
 - ESPHome 版本固定在 workflow 的 `ESPHOME_VERSION`；升級要刻意做，並在 PROGRESS.md 記錄。
 
 ## Git

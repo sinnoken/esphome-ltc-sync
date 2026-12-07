@@ -69,7 +69,7 @@
 
 | 字串 | 意思 |
 |---|---|
-| `waiting for hotspot` / `waiting for wifi` / `waiting for master` | 還沒對到時 |
+| `waiting for hotspot` / `waiting for wifi` / `waiting for master`（時間來源 `espnow` 時，等基地台） | 還沒對到時 |
 | `syncing` | 對時視窗進行中 |
 | `free-run (N min since sync)` | 省電中，自己跑，距上次對時 N 分鐘 |
 | `online, low power in N min` | 混合版上線中，N 分鐘後進省電 |
@@ -77,4 +77,4 @@
 | `online, waiting for sync` | 混合版上線中，還沒對到時。只有「熱點名稱未知、而且從沒對時成功過」時才不會進省電；已知名稱或對時成功過就照常進省電 |
 | `online (beacon sync)` | 一直連著 AP 的 node（`source: wifi`）正常運作 |
 | `wifi lost, free-run` | 一直連著 AP 的 node 失去 AP，自己跑 |
-| `master` | master 角色 |
+| `master` | 基地台角色（`role: base`） |

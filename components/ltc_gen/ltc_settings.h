@@ -136,14 +136,14 @@ struct ParamDef {
 #define LTC_P_SET(body) [](Settings &s, const std::string &v) -> const char * { body }
 
 inline const ParamDef PARAMS[] = {
-    {"role", Scope::BUILD, Kind::CHOICE, "node|master", 0, 0, false, "node or master",
-     LTC_P_GET(s.cfg.role == Role::MASTER ? "master" : "node"),
-     LTC_P_SET(if (v == "node") s.cfg.role = Role::NODE; else if (v == "master") s.cfg.role = Role::MASTER;
-               else return "role must be node or master"; return nullptr;)},
-    {"source", Scope::BUILD, Kind::CHOICE, "hotspot|espnow|wifi", 0, 0, false, "hotspot, espnow or wifi",
-     LTC_P_GET(s.cfg.source == Source::ESPNOW ? "espnow" : s.cfg.source == Source::WIFI ? "wifi" : "hotspot"),
-     LTC_P_SET(if (v == "hotspot") s.cfg.source = Source::HOTSPOT; else if (v == "espnow") s.cfg.source = Source::ESPNOW;
-               else if (v == "wifi") s.cfg.source = Source::WIFI; else return "source must be hotspot, espnow or wifi";
+    {"role", Scope::NODE, Kind::CHOICE, "receiver|base", 0, 0, false,
+     "receiver: follows the time source; base: the group's clock over ESP-NOW (node / master accepted)",
+     LTC_P_GET(role_name(s.cfg.role)),
+     LTC_P_SET(Role r; if (!parse_role(v, &r)) return "role must be receiver or base"; s.cfg.role = r; return nullptr;)},
+    {"source", Scope::NODE, Kind::CHOICE, "hotspot|espnow|wifi", 0, 0, false,
+     "receiver's time source: phone hotspot beacons, a base over ESP-NOW, or the connected Wi-Fi AP",
+     LTC_P_GET(source_name(s.cfg.source)),
+     LTC_P_SET(Source x; if (!parse_source(v, &x)) return "source must be hotspot, espnow or wifi"; s.cfg.source = x;
                return nullptr;)},
     {"hotspot_ssid", Scope::BUILD, Kind::TEXT, nullptr, 0, 32, false, "phone hotspot name; empty = learned while online",
      LTC_P_GET(s.cfg.hotspot_ssid),

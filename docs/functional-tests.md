@@ -64,6 +64,8 @@
 | 9 | Power Mode | ⬜（尚未在實機測） |
 | 10 | log_stats 狀態行 | ⬜（尚未在實機測） |
 | 11 | 對時視窗提早結束 | ⬜（尚未在實機測） |
+| 12 | Role / Time Source 切換 | ⬜（尚未在實機測） |
+| 13 | 連不到 Wi-Fi 滿 2 分鐘進省電 | ⬜（尚未在實機測） |
 | R1 | ESP-NOW 對時 | ✅ 2026-12-06 |
 | R2 | ESP-NOW 頻寬基準 | ✅ 2026-12-06（基準已記錄） |
 | R3 | 參考中斷與恢復 | ✅ 2026-12-06（ESP-NOW 與熱點版；熱點版找到並修正一個 bug） |
@@ -151,9 +153,26 @@
 - 預期：已有溫度模型時，定期窗收到 12 筆且至少 1.5 s 就結束，無線電開啟時間約 1.5 s、不是 3 s；沒有錨點也沒有模型時（開機第一窗），要 20 筆且跨 8.5 s 才結束，最長仍是 `initial_window`（12 s）。
 - 通過：窗在最長時間之前結束、對時誤差（`sync_error`）沒有變差；設定廣播（每秒一次）仍然收得到（窗至少 1.5 s）。
 
+### 12. Role / Time Source 切換
+
+- 設定：三塊（一塊當基地台、兩塊當接收器）或兩塊輪流換角色；手機熱點開著，三塊都連上同一個熱點（`ltc-node.yaml`，目前基地台在熱點的頻道上廣播，所以要有熱點）。
+- 步驟：
+  1. 一塊在 HA 把「Role」選成 `base`；看 log「Role: base (applied after restart)」，約 1 秒後自動重開機；重開後 Role 顯示 `base`、Sync State 顯示 `master`；改回 `receiver` 同樣重開機並保留。
+  2. 另一塊把「Time Source」選成 `espnow`：log「Time source: espnow (applied after restart)」，重開機後保留；在上線期間（連著熱點）應該聽得到基地台並鎖定；再選 `wifi`、`hotspot` 各測一次，確認重開機後都保留。
+  3. `espnow` 接收器進省電（按「Enter Low Power」或等 `online_timeout`）：Wi-Fi 關閉後仍會每個對時窗收到基地台的信標，頻道沿用上線時學到的。
+  4. 基地台改 Frame Rate，記下重開機後是否保留（已知限制：目前不保留，也還不參與設定同步）。
+- 預期：Role / Time Source 每台各自存 flash、不同步（改一台，其他台不變）；三種 Time Source 各自對得到時；LTC 在切換重開機以外不中斷。
+- 通過：兩個設定都能改、重開機後保留；`espnow` 接收器在上線與省電兩種狀態都鎖定。第 4 點只記錄、不當作失敗。
+
+### 13. 連不到 Wi-Fi 滿 2 分鐘進省電
+
+- 步驟：混合版（任何 Time Source，含 `espnow`）開機上線、已對到時，把手機熱點關掉（或把 node 帶到收不到的地方），等 2 分鐘。接著再開熱點，確認回到上線 / 對時。另測：同樣情況下插著電腦 USB（或 `power_mode: always_online`），確認不進省電。
+- 預期 log：「No Wi-Fi connection for 120 s」，接著「Entering low-power mode」；插 USB、充電、OTA、`always_online` 時不會進省電。
+- 通過：關熱點滿 2 分鐘後自己進省電並繼續對時（不必等 `online_timeout`），LTC 不中斷；有保持上線條件時不進省電。
+
 ### R1. ESP-NOW 對時
 
-- 設定：A 跑 master（[examples/ltc-master.yaml](../examples/ltc-master.yaml)；用 XIAO 時把 `board` 改成 `seeed_xiao_esp32c3`、`pin` 改成 `GPIO5`、拿掉 GPIO37 的 Jam 按鈕），B 跑 [examples/ltc-node-espnow.yaml](../examples/ltc-node-espnow.yaml)。兩邊同頻道（預設 1）。
+- 設定：A 跑基地台（沒有熱點時用 [examples/ltc-master.yaml](../examples/ltc-master.yaml)；用 XIAO 時把 `board` 改成 `seeed_xiao_esp32c3`、`pin` 改成 `GPIO5`、拿掉 GPIO37 的 Jam 按鈕），B 跑 [ltc-node.yaml](../ltc-node.yaml)，Time Source 選 `espnow`（HA 的「Time Source」，或把 substitutions 的 `source` 改成 `espnow`；改了會自動重開機）。B 的頻道：上線時在熱點頻道聽基地台，所以要測固定頻道的 `ltc-master.yaml`，B 要用 `power_mode: low_power` 並設 `channel:`（沒設就是 1，和基地台預設相同）。
 - 預期 log：B「Initial sync done, free-running」；之後 1、5、15 分鐘各對時一次，再每 `resync_interval` 一次。B 還沒成功對時過、master 沒開時，每次對時窗結束印「No master beacons received yet (channel 1)」；成功對時過之後再失敗，改印「Sync window failed, retrying in 60 s」。
 - 通過：B 鎖定；常規對時窗收到 12 筆（且至少 1.5 s）就提早結束，所以每窗約 12–16 筆 beacon（master 每秒 10 筆）；開機第一窗要自己量頻率，收到 20 筆且跨 8.5 s 才結束。（v0.3.0 之前窗不提早結束，每個 3 秒窗約 30 筆。）
 
@@ -170,7 +189,7 @@
 
 ### R3. 參考中斷與恢復
 
-- 步驟（ESP-NOW）：R1 鎖定後拔掉 master 的電源 1 分鐘以上再接回（master 重開機會換 session）。
+- 步驟（ESP-NOW）：R1 鎖定後拔掉基地台的電源 1 分鐘以上再接回（master 重開機會換 session）。
 - 步驟（熱點）：第 2 項鎖定後關掉手機熱點至少 2–3 分鐘再打開（BSSID、頻道可能改變）。做兩輪：一輪兩顆都上線；一輪一顆上線、一顆在省電（混合版進省電後會記得上線時學到的 BSSID，這輪才測得到那條路徑）。
 - 預期：中斷期間 node 印對時失敗（「Sync window failed, retrying in 60 s」或等待 master / 熱點的訊息），LTC 持續輸出；參考回來後在下一次對時窗重新鎖定。
 - 通過：不用重開 node 就自己接回來。熱點重開後 TSF 重新計時，會看到很大的對時誤差並跳號（已知限制），但各台跳的量相同，仍然對齊。
@@ -181,7 +200,7 @@
 - 步驟：node 鎖定後持續跑 30 分鐘以上，再重開機一次。
 - 預期 log：開機後約 30 分鐘「Saved temperature model c0=… c1=… c2=…」（沒學到時是「Temperature model not learned yet (…): not saved」）；重開機後「Loaded temperature model c0=…」，數值和存的一致。溫度讀值（`temperature` 感測器）有在更新。
 - 存檔條件：30 分鐘存檔只在溫度項已學到時才存（TempRateModel：至少 3 個對時點、晶片溫度散布至少 2 °C）；沒學到就略過，並印出「Temperature model not learned yet (N points, X.X C spread; needs 3 points over 2 C): not saved」。
-- 流程：用 [test/hw/heat](../test/hw/heat) 的加熱器讓晶片升溫。master 先跑著，在 test/hw/heat 目錄 `esphome run r4-node.yaml` 燒錄 node B（ltc-node-espnow 加 resync 2 分鐘、logger.log 行和加熱器）；用 `tools/serial_log.py` 同一個 log 連續錄至少 35 分鐘，看到「Saved temperature model」；再重新開啟序列埠（會重設 node），找「Loaded temperature model」。開序列埠會重設 C3，所以中途不能換 log，要一次錄完。
+- 流程：用 [test/hw/heat](../test/hw/heat) 的加熱器讓晶片升溫。master 先跑著，在 test/hw/heat 目錄 `esphome run r4-node.yaml` 燒錄 node B（ESP-NOW 接收器加 resync 2 分鐘、logger.log 行和加熱器）；用 `tools/serial_log.py` 同一個 log 連續錄至少 35 分鐘，看到「Saved temperature model」；再重新開啟序列埠（會重設 node），找「Loaded temperature model」。開序列埠會重設 C3，所以中途不能換 log，要一次錄完。
 - 加熱器：開機後 480 s 到 890 s，每 100 ms 發送 10 ms，只在晶片低於 min(開始時溫度 + 8 °C, 60 °C) 時發送；15 分鐘校正前就關掉。node 在對時視窗之間會停 Wi-Fi，所以加熱器自己啟動 Wi-Fi。
 - 安全規則：加熱器一定要限制在開始溫度 + 8 °C 和 60 °C 以內，絕不能連續發送（裸板 XIAO C3 約 90 秒就從 32 °C 升到 80 °C 以上）。
 - 通過：會存、會讀回。補償效果好不好屬於階段 2。
@@ -263,7 +282,7 @@
 
 **R1 ESP-NOW 對時（✅）**
 
-- A：master（ltc-master.yaml 改成 XIAO，`pin: GPIO5`），B：ltc-node-espnow.yaml。
+- A：master（ltc-master.yaml 改成 XIAO，`pin: GPIO5`），B：ltc-node-espnow.yaml。（當時用的 `ltc-node-espnow.yaml` 已併入 `ltc-node.yaml`，2026-12-07 移除；現在用 Time Source 選 `espnow`。）
 - 沒接天線：master 每秒送出 10 筆、送出全部成功，B 一筆都收不到（加了診斷計數確認是接收端完全沒收到）。
 - 接上天線後：每個 3 秒對時窗收到 30／30 筆，B 印出「Initial sync done, free-running」，之後 1、5 分鐘的校正都成功。
 - 參考數字（還在暖機、降溫中，不當基準）：相位誤差 RMS 約 119 µs；B 相對 A 的 ppm 估計 5.8 → 3.9 → 1.1；B 晶片溫度 57 °C 降到 34.5 °C（無線電大多關著）。
@@ -457,7 +476,7 @@ SBC red1+3 會是 1964 B，超過 ESP-NOW v2 的 1470 B 上限，送不出去（
 
 ### 2026-12-06：R3 參考中斷與恢復、R4 溫度模型存讀（ESP-NOW；同樣兩塊 XIAO ESP32C3，接天線）
 
-環境：A = master（ltc-master.yaml 改成 XIAO，`pin: GPIO5`），B = ltc-node-espnow.yaml 加 logger.log 行；先清除 flash；main `2994d9a`。
+環境：A = master（ltc-master.yaml 改成 XIAO，`pin: GPIO5`），B = ltc-node-espnow.yaml 加 logger.log 行；先清除 flash；main `2994d9a`。（當時用的 `ltc-node-espnow.yaml` 已併入 `ltc-node.yaml`，2026-12-07 移除；現在用 Time Source 選 `espnow`。）
 
 **R3（✅，ESP-NOW；熱點版見下方 2026-12-06 晚）**
 
@@ -475,7 +494,7 @@ SBC red1+3 會是 1964 B，超過 ESP-NOW v2 的 1470 B 上限，送不出去（
 
 ### 2026-12-06：R4 重跑（加熱器）
 
-環境：A = master 持續運行；B = test/hw/heat/r4-node.yaml（ltc-node-espnow + resync 2 分鐘 + logger.log 行 + 加熱器），先清除 flash。
+環境：A = master 持續運行；B = test/hw/heat/r4-node.yaml（當時的 ltc-node-espnow + resync 2 分鐘 + logger.log 行 + 加熱器），先清除 flash。
 
 **R4（✅）**
 
