@@ -40,7 +40,7 @@ struct Config {
   uint8_t frames_per_packet = 7;      // codec frames per packet
   uint16_t samples_per_frame = 128;   // samples per channel in one codec frame
   uint8_t redundancy = 1;             // previous packets carried in each packet (0..MAX_RED)
-  int64_t delay_us = 50000;           // D: playout delay behind the common timeline
+  int64_t delay_us = 60000;           // D: playout delay behind the common timeline (decided 2026-12-07)
   Codec codec = Codec::SBC;
 
   uint16_t samples_per_packet() const { return (uint16_t) (frames_per_packet * samples_per_frame); }

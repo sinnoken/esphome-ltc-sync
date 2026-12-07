@@ -318,6 +318,9 @@ node 接相機照常錄影，把影片檔複製到電腦，抽出音軌分析 SN
 
 ## 實作狀態
 
+> 2026-12-07 決定：掉包補償用「重複上一包加交叉淡化」，延遲 D 定為 60 ms（`audio_core.h` 預設值已改）。
+
+
 ### 步驟 1：音訊核心（2026-12-07，只有主機測試，未上實機）
 
 [`components/ltc_gen/audio_core.h`](../components/ltc_gen/audio_core.h)（header-only、不依賴 ESP-IDF、不含編解碼器，處理 int16 PCM）；測試 [`test/test_audio.cpp`](../test/test_audio.cpp)，併入 `make test`。編解碼器之後在裝置上接進來。所有參數（取樣率、聲道、每包幀數、冗餘包數、D、補償方式與長度）都是設定，不是常數。
