@@ -26,6 +26,7 @@ ESPHome external component（`components/ltc_gen`）：ESP32 產生 SMPTE LTC，
 - `test/hw/`：實機測試與基準用的獨立 YAML 與工具（`codec_bench`、`espnow_bench`、`espnow_proto`、`espnow_ts`、`heat`）；不在 CI 的 YAML 矩陣裡
 - `firmware/idf/`：原生 ESP-IDF 韌體（不用 ESPHome），共用 `components/ltc_gen` 的核心 header（以相對路徑引用）；已接上裝置層 `ltc_device`，參數來自 Kconfig；尚未實機驗證
 - `tools/`：`ltc_compare.py`（兩顆 node 立體聲比對）、`serial_log.py`（同時錄多塊序列埠 log）、`setup_env.sh` / `env.sh`（在 repo 內 `.tools/` 建立並啟用本機 ESPHome 環境）、`draw_schematics.py`（產生 `docs/img` 的接線圖）
+- `boards/`：板子設定檔（只有腳位與板上功能，等於設定檔的 BOARD 範圍），原生版用 `import` 套用；`tools/check_boards.py` 檢查格式並確認 `ltc-node.yaml` 的腳位與載板設定檔一致。改 `ltc-node.yaml` 或 Kconfig 的預設腳位時要同步改 `boards/`
 - `hardware/`：底板 PCB（`pcb/`）與 3D 列印外殼（`enclosure/`）的產生腳本與輸出，說明見 `hardware/README.md`
 - `docs/`：`models.md`（型號與角色）、`hardware.md`、`functional-tests.md`、`verify.md`、`accuracy.md`、`audio-reference.md`、`img/`
 
@@ -40,11 +41,12 @@ esphome -s ltc_source components config ltc-node.yaml   # 根目錄 YAML 用本�
 
 ## CI
 
-- CI 只在 `components/`、根目錄 YAML、`examples/`、`test/`、`tools/`、`firmware/`、`ci.yml` 有變動時才跑；文件更新不會觸發。
+- CI 只在 `components/`、根目錄 YAML、`examples/`、`test/`、`tools/`、`firmware/`、`boards/`、`ci.yml` 有變動時才跑；文件更新不會觸發。
 - 把相關修改整理成一次推送，不要為了小改動連續推很多次（每次都會跑 2 個 ESPHome 韌體編譯、1 個原生 ESP-IDF 編譯（`idf-build`，`firmware/idf`）加 1 個主機測試 job）。
 - ESPHome 版本固定在 workflow 的 `ESPHOME_VERSION`；升級要刻意做，並在 PROGRESS.md 記錄。
 
 ## Git
 
 - 直接 commit 到 `main` 並推送；commit 訊息用英文。
-- 這個環境推不了 tag。發版請使用者在 GitHub 執行 *Actions → Release → Run workflow*（填 tag），workflow 會建立 tag 與 Release 並附上韌體。
+- 這個環境推不了 tag。發版請使用者在 GitHub 執行 *Actions → Release → Run workflow*（填 tag），workflow 會建立 tag 與 Release 並附上韌體（依晶片分檔：`ltc-node-esphome-<chip>-<tag>.*`、`ltc-node-idf-<chip>-<tag>.bin`，加上網頁燒錄用的 manifest）。新增晶片 = `release.yml` 兩個 matrix 各加一行。
+- 硬體另外發版：*Actions → Hardware release*，tag 用 `hw-…`（例如 `hw-carrier-v0.4`），附 PCB 與外殼檔，註明對應的板子設定檔與最低韌體版本。

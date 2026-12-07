@@ -1,5 +1,13 @@
-# Push a tag like v0.2.0 -> GitHub builds every product YAML and attaches the
-# firmware to a GitHub release (factory .bin for web.esphome.io, ota .bin for OTA).
+# Push a tag like v0.2.0 (or run this workflow with a tag) -> GitHub builds the firmware
+# per CHIP x PLATFORM and attaches it to a GitHub release:
+#   ltc-node-esphome-<chip>-<tag>.factory.bin   ESPHome, first flash (web.esphome.io / ESP Web Tools)
+#   ltc-node-esphome-<chip>-<tag>.ota.bin       ESPHome, OTA
+#   ltc-node-idf-<chip>-<tag>.bin               native ESP-IDF, merged image, flash at offset 0x0
+#   ltc-node-idf-<chip>-<tag>.app.bin           native ESP-IDF, app partition only
+#   manifest-esphome.json, manifest-idf.json    ESP Web Tools manifests
+# Function, role, power mode and pins are settings, so a firmware file depends only on the chip.
+# To add a chip (S3, classic ESP32) once hardware exists: add ONE line to each of the two
+# matrices below (build-esphome and build-idf).
 name: Release
 on:
   push:
@@ -13,6 +21,7 @@ on:
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
   ESPHOME_VERSION: "2026.10.2"   # same as CI
+  IDF_VERSION: "v5.5.6"          # same as CI (native firmware)
 permissions:
   contents: write
 jobs:
@@ -33,45 +42,80 @@ jobs:
       - name: CHANGELOG must have a section for the tag
         run: |
           grep -qF "## ${TAG} " CHANGELOG.md || { echo "::error::no '## ${TAG} ' section in CHANGELOG.md"; exit 1; }
-      - name: ESPHOME_VERSION must match ci.yml
+      - name: ESPHOME_VERSION and IDF_VERSION must match ci.yml
         run: |
           grep -q "ESPHOME_VERSION: \"${ESPHOME_VERSION}\"" .github/workflows/ci.yml || { echo "::error::ESPHOME_VERSION differs from ci.yml"; exit 1; }
+          grep -q "IDF_VERSION: \"${IDF_VERSION}\"" .github/workflows/ci.yml || { echo "::error::IDF_VERSION differs from ci.yml"; exit 1; }
       - name: host tests
         run: cd test && make libltc && make test
-  build:
+  build-esphome:
     needs: check
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        file: [ltc-node]
+        include:   # one line per chip; the YAML picks the board (esp32.board) of that chip
+          - { chip: esp32c3, yaml: ltc-node.yaml }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install "esphome==${ESPHOME_VERSION}"
-      - run: esphome -s ltc_source components compile ${{ matrix.file }}.yaml
+      - run: esphome -s ltc_source components compile ${{ matrix.yaml }}
       - run: |
           mkdir -p out
           b=$(ls -d .esphome/build/*/build | head -1)
-          cp "$b/firmware.factory.bin" "out/${{ matrix.file }}-${{ env.TAG }}.factory.bin"
-          cp "$b/firmware.ota.bin" "out/${{ matrix.file }}-${{ env.TAG }}.ota.bin"
+          cp "$b/firmware.factory.bin" "out/ltc-node-esphome-${{ matrix.chip }}-${TAG}.factory.bin"
+          cp "$b/firmware.ota.bin" "out/ltc-node-esphome-${{ matrix.chip }}-${TAG}.ota.bin"
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.file }}
+          name: esphome-${{ matrix.chip }}
+          path: out/*.bin
+  build-idf:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        chip: [esp32c3]   # one entry per chip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: ${{ env.IDF_VERSION }}
+          target: ${{ matrix.chip }}
+          path: firmware/idf
+          command: idf.py build && idf.py merge-bin -o merged.bin
+      - run: |
+          mkdir -p out
+          b=firmware/idf/build
+          # merge-bin writes into the build directory; look for it to be safe
+          m=$(find firmware/idf -name merged.bin | head -1)
+          [ -n "$m" ] || { echo "::error::merged.bin not found after idf.py merge-bin"; exit 1; }
+          cp "$m" "out/ltc-node-idf-${{ matrix.chip }}-${TAG}.bin"
+          cp "$b/ltc_node_idf.bin" "out/ltc-node-idf-${{ matrix.chip }}-${TAG}.app.bin"
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: idf-${{ matrix.chip }}
           path: out/*.bin
   release:
-    needs: build
+    needs: [build-esphome, build-idf]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: dist }
-      - name: release notes = this tag's CHANGELOG section
-        run: awk -v t="## ${TAG} " 'index($0,t)==1{f=1;print;next} /^## /{if(f)exit} f' CHANGELOG.md > notes.md
+      - name: ESP Web Tools manifests and release notes
+        run: python3 tools/release_notes.py
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
           target_commitish: ${{ github.sha }}
-          files: dist/**/*.bin
+          files: |
+            dist/**/*.bin
+            dist/manifest-esphome.json
+            dist/manifest-idf.json
           body_path: notes.md

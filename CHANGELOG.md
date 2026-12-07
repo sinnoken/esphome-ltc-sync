@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Releases are per chip: `ltc-node-esphome-esp32c3-<tag>.factory.bin` / `.ota.bin` and the native `ltc-node-idf-esp32c3-<tag>.bin` (merged image, offset 0) plus `.app.bin`, with ESP Web Tools manifests; adding a chip is one line per build matrix. Hardware is released separately (`hw-*` tags, *Actions → Hardware release*, PCB and enclosure files). Board profiles in `boards/` (pins only; native firmware `import`), checked in CI by `tools/check_boards.py`.
+- Native firmware: flash size set to 4 MB (XIAO ESP32C3).
+
 - Receiver `source: auto` (optional, default stays `hotspot`): listens to the hotspot and a base in the same window; the hotspot wins, the base is used when no hotspot is heard. Log "Time source: following the hotspot / base (ESP-NOW)".
 - Base failover: with a hotspot the base disciplines its clock to the hotspot and relays on its channel in hotspot time (it also joins settings sync, so its fps change is saved and synced); when the hotspot is gone it keeps that timeline in free-run; a base that has not seen a hotspot since boot is the clock on the last hotspot channel / `channel:` / 1 and looks for the hotspot (by name) every minute. An ESPHome base without Wi-Fi for 30 s switches the Wi-Fi component off to hold its channel. Without a hotspot name a base behaves as before. Sync State of a base: "base, own clock" / "base, hotspot timeline" / "base, hotspot lost, free-run".
 

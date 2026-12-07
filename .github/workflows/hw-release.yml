@@ -1,0 +1,67 @@
+# Hardware release (PCB + enclosure), separate from the firmware releases.
+# Run: Actions -> Hardware release -> Run workflow, tag like hw-carrier-v0.4.
+# Attaches <tag>-pcb.zip and <tag>-enclosure.zip from hardware/pcb/out and hardware/enclosure/out
+# (the committed outputs of the generator scripts).
+name: Hardware release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Hardware release tag to create (hw-<board>-vX.Y)"
+        default: "hw-carrier-v0.4"
+        required: true
+      board_profile:
+        description: "Board profile (boards/) that goes with this hardware"
+        default: "xiao-esp32c3-carrier-v0.4.json"
+        required: true
+      min_firmware:
+        description: "Minimum firmware version that supports this hardware (optional, e.g. v0.4.0)"
+        default: ""
+        required: false
+permissions:
+  contents: write
+env:
+  TAG: ${{ github.event.inputs.tag }}
+  PROFILE: ${{ github.event.inputs.board_profile }}
+  MIN_FIRMWARE: ${{ github.event.inputs.min_firmware }}
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: tag and profile must look right
+        run: |
+          case "$TAG" in hw-*) ;; *) echo "::error::tag must start with hw-"; exit 1 ;; esac
+          [ -f "boards/$PROFILE" ] || { echo "::error::boards/$PROFILE does not exist"; exit 1; }
+      - name: zip PCB and enclosure outputs
+        run: |
+          sudo apt-get install -y zip >/dev/null
+          mkdir -p out
+          # PCB: Gerber zip for the fab, BOM / CPL for assembly, DRC report, previews
+          (cd hardware/pcb/out && zip -r "../../../out/${TAG}-pcb.zip" . -x "*.zip")
+          cp hardware/pcb/out/ltc-node-pcb-gerber.zip "out/${TAG}-pcb-gerber.zip"
+          # Enclosure: STEP, STL, 3MF
+          (cd hardware/enclosure/out && zip -r "../../../out/${TAG}-enclosure.zip" . -x '*.png')
+          unzip -l "out/${TAG}-pcb.zip" && unzip -l "out/${TAG}-enclosure.zip"
+      - name: release notes
+        run: |
+          fw="${MIN_FIRMWARE:-TODO (not filled in yet)}"
+          cat > notes.md <<NOTES
+          Hardware release \`${TAG}\` (PCB and enclosure). Firmware is released separately (\`v*\` tags).
+
+          - **Board profile:** [\`boards/${PROFILE}\`](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${TAG}/boards/${PROFILE}) (pins and board features; see [boards/README.md](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${TAG}/boards/README.md))
+          - **Minimum firmware:** ${fw}
+
+          Files:
+          - \`${TAG}-pcb.zip\`: Gerbers, BOM and CPL for JLCPCB, hand-solder BOM, DRC report, previews (the Gerber zip alone is also attached as \`${TAG}-pcb-gerber.zip\`)
+          - \`${TAG}-enclosure.zip\`: STEP, STL and 3MF of the 3D-printed enclosure
+
+          Ordering and assembly: [hardware/README.md](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/blob/${TAG}/hardware/README.md). Not yet built or verified on real hardware unless a later note says so.
+          NOTES
+          cat notes.md
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          target_commitish: ${{ github.sha }}
+          files: out/*.zip
+          body_path: notes.md

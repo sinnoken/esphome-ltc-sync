@@ -145,6 +145,22 @@ repo 根目錄只有一份「產品 YAML」`ltc-node.yaml`，可調的東西都�
 2. 第一次用 USB：ESPHome Dashboard *Install → Manual download → Factory format*，到 [web.esphome.io](https://web.esphome.io) 每顆燒同一個 `.bin`；或 `esphome run ltc-node.yaml`。
 3. 之後混合版可以在上線期間 OTA；`power_mode: low_power` 的 node 沒有上線期間，要 OTA 請插電腦 USB（會保持上線）。
 
+### 發版與燒錄檔（依晶片分檔）
+
+韌體只跟**晶片**有關：功能、角色、電源模式與腳位都是設定。每個版本（`v*` tag）的 Release 依晶片 × 平台附上檔案；目前只有 ESP32-C3（XIAO ESP32C3），S3、經典 ESP32 等有對應硬體時才加。
+
+| 檔案 | 用途 |
+|---|---|
+| `ltc-node-esphome-esp32c3-<tag>.factory.bin` | ESPHome 版第一次燒錄（offset 0） |
+| `ltc-node-esphome-esp32c3-<tag>.ota.bin` | ESPHome 版 OTA 更新 |
+| `ltc-node-idf-esp32c3-<tag>.bin` | 原生 ESP-IDF 版整包映像（offset 0x0） |
+| `ltc-node-idf-esp32c3-<tag>.app.bin` | 原生版只有 app 分割區 |
+| `manifest-esphome.json`、`manifest-idf.json` | [ESP Web Tools](https://esphome.github.io/esp-web-tools/) manifest，依晶片列出上面的整包映像 |
+
+- 燒錄：USB 接電腦，用 [web.esphome.io](https://web.esphome.io) 選 `.factory.bin`，或 `esptool.py --chip esp32c3 write_flash 0x0 <整包映像>`。
+- **腳位用板子設定檔**：[`boards/`](boards/README.md) 的 JSON 只放腳位與板上功能（`pin`、`line_pin`、`pps_pin`、`led_pin`、`battery_pin`、`battery_divider`）；原生版用 `import` 灌，ESPHome 版改 `ltc-node.yaml` 的 substitutions。預設就是 carrier 板。
+- 硬體（PCB、外殼）另外用 `hw-*` tag 發版（例如 `hw-carrier-v0.4`），Release 說明會寫對應的板子設定檔與最低韌體版本。見 [docs/models.md](docs/models.md#發版)。
+
 ### 拍攝現場
 
 1. 手機熱點設成 **2.4 GHz**（iPhone：「最大化相容性」；Android：選 2.4 GHz 頻段、關閉「自動關閉熱點」）。
@@ -225,6 +241,7 @@ Lambda API：`set_fps("25")`、`set_output_level("line")`、`jam()`、`sync_now(
 - [docs/verify.md](docs/verify.md)：量測方法（免元件接線、`ltc_compare.py` 兩顆比對、序列埠 log）
 - [docs/accuracy.md](docs/accuracy.md)：原理、誤差來源、模擬假設與結果
 - [docs/audio-reference.md](docs/audio-reference.md)：音訊參考軌模式（規劃中，只有設計）
+- [boards/README.md](boards/README.md)：板子設定檔（腳位與板上功能，連接硬體發版與韌體）
 - [hardware/README.md](hardware/README.md)：底板 PCB（JLCPCB 下單檔）與 3D 列印外殼（選用，功能測試後再決定）
 - [PROGRESS.md](PROGRESS.md)：目前進度、功能測試清單、待辦與設計決策
 - [CHANGELOG.md](CHANGELOG.md)：版本紀錄

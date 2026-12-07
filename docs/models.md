@@ -71,6 +71,13 @@
 因為 ESPHome 從那裡抓 external component；原生版以相對路徑引用，不複製。
 兩種韌體用同一個 sync group 雜湊與 ESP-NOW 封包，可以在同一群組互通。
 
+## 發版
+
+- **韌體依晶片分檔**：功能、角色、電源模式與腳位都是設定，所以韌體檔只跟晶片有關。每個 `v*` tag 的 Release 附 `ltc-node-<平台>-<晶片>-<tag>` 系列檔案（平台：`esphome`、`idf`），並附兩份 ESP Web Tools manifest。目前只有 `esp32c3`；S3、經典 ESP32 等有硬體時才加，加一顆晶片只要在 `release.yml` 兩個 matrix 各加一行（manifest 與 Release 說明自動帶出）。
+- **硬體另外發版**：PCB 與外殼用 `hw-*` tag（例如 `hw-carrier-v0.4`），手動執行 *Actions → Hardware release*，附 `<tag>-pcb.zip`、`<tag>-enclosure.zip`，說明寫對應的板子設定檔與最低韌體版本。
+- **板子設定檔連接兩者**：[`boards/`](../boards/README.md) 的 JSON 是腳位與板上功能的局部設定檔。硬體改版（腳位變動）就新增一個設定檔，不需要重編韌體。
+- 發版步驟：韌體見 CLAUDE.md（更新 `project_version`、CHANGELOG，再執行 *Actions → Release*）；硬體見上。
+
 ## 實作狀態
 
 - [x] 移除熱點保持器（2026-12-07）。

@@ -12,6 +12,7 @@ on:
       - "test/**"
       - "tools/**"
       - "firmware/**"
+      - "boards/**"
       - ".github/workflows/ci.yml"
   pull_request:
     paths:
@@ -21,6 +22,7 @@ on:
       - "test/**"
       - "tools/**"
       - "firmware/**"
+      - "boards/**"
       - ".github/workflows/ci.yml"
   workflow_dispatch:
 
@@ -46,6 +48,7 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install numpy
       - run: cd test && make libltc && make test
+      - run: python3 tools/check_boards.py
 
   esphome:
     runs-on: ubuntu-latest

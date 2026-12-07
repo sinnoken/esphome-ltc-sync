@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "pin": 5,
+  "line_pin": 6,
+  "pps_pin": -1,
+  "led_pin": -1,
+  "battery_pin": -1,
+  "battery_divider": "2.0"
+}

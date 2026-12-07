@@ -36,6 +36,7 @@
 | 裝置層與 ESPHome 解耦（`ltc_device`，ESPHome 版只剩轉接） | ✅ | ✅ Mac 本機編譯 3 份 YAML | — | ⬜ 行為應不變，待燒錄確認 |
 | 原生 ESP-IDF 韌體（`firmware/idf`，Kconfig 參數、NVS） | ✅ | ✅ Mac 本機 idf.py | ✅ 時間碼解析與 Python 版比對 | ⬜ |
 | 本機 CI（`tools/local_ci.sh` + pre-push hook） | ✅ | — | ✅ Mac 上 quick / full 跑過 | — |
+| 依晶片分檔的 release、ESP Web Tools manifest、`boards/` 板子設定檔、硬體獨立發版（`hw-*`） | ✅ | — | ✅ `check_boards.py`；`merge-bin` 在 Mac 上確認 | ⬜ 第一次發版時確認（瀏覽器燒錄需要 GitHub Pages，未做） |
 | 鎖定 LED、電池電壓搬進元件（`led_pin`、`battery_pin`、`battery_voltage`；原生版同樣有） | ✅ | ✅ Mac 本機 | — | ⬜ |
 | 電源模式選項 `power_mode`（hybrid / low_power / always_online，取代 lowpower、online 兩份 YAML） | ✅ | ✅ Mac 本機 | ✅ 參數表 | ⬜ 功能測試第 9 項 |
 | 原生版設定檔（NVS 裡的 JSON）與 USB 序列埠指令（show/get/set/save/export/import…） | ✅ | ✅ Mac 本機 idf.py，無警告 | ✅ 參數表、JSON、native_check | ⬜ |
