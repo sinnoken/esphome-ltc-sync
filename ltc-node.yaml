@@ -27,7 +27,7 @@ substitutions:
   ltc_source: "github://sinnoken/esphome-ltc-sync@main"
   # Role (first-boot defaults; "Role" / "Time Source" in HA, saved per node)
   role: receiver                # receiver | base (base: the group's clock over ESP-NOW)
-  source: hotspot               # receiver's time source: hotspot | espnow (a base) | wifi (any AP)
+  source: hotspot               # receiver's time source: auto | hotspot | espnow (a base) | wifi (any AP)
   # Power
   power_mode: hybrid            # first-boot default: hybrid | low_power | always_online ("Power Mode" in HA)
   online_timeout: "30min"       # hybrid: stay online this long after power-on
@@ -165,10 +165,11 @@ select:
       - lambda: id(ltc).set_role(x);
   - platform: template
     # per node, NOT synced; restarts to apply. hotspot: phone hotspot beacons;
-    # espnow: a base (online: on the hotspot's channel); wifi: any connected AP
+    # espnow: a base (online: on the hotspot's channel); wifi: any connected AP;
+    # auto: hotspot when it is heard, otherwise a base (same window)
     name: "Time Source"
     icon: mdi:clock-check
-    options: ["hotspot", "espnow", "wifi"]
+    options: ["auto", "hotspot", "espnow", "wifi"]
     entity_category: config
     lambda: return id(ltc).get_source();
     update_interval: 60s

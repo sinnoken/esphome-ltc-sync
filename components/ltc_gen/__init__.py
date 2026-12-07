@@ -71,7 +71,7 @@ ROLES = {"receiver": Role.NODE, "base": Role.MASTER, "node": Role.NODE, "master"
 
 def _is_base(config):
     return config[CONF_ROLE] in ("base", "master")
-SOURCES = {"hotspot": Source.HOTSPOT, "espnow": Source.ESPNOW, "wifi": Source.WIFI}
+SOURCES = {"hotspot": Source.HOTSPOT, "espnow": Source.ESPNOW, "wifi": Source.WIFI, "auto": Source.AUTO}
 # value = ltc_core::Rate enum
 FPS = {"24": 0, "25": 1, "29.97df": 2, "29.97": 2, "30": 3}
 NOMINAL = {0: 24, 1: 25, 2: 30, 3: 30}

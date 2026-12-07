@@ -140,10 +140,10 @@ inline const ParamDef PARAMS[] = {
      "receiver: follows the time source; base: the group's clock over ESP-NOW (node / master accepted)",
      LTC_P_GET(role_name(s.cfg.role)),
      LTC_P_SET(Role r; if (!parse_role(v, &r)) return "role must be receiver or base"; s.cfg.role = r; return nullptr;)},
-    {"source", Scope::NODE, Kind::CHOICE, "hotspot|espnow|wifi", 0, 0, false,
-     "receiver's time source: phone hotspot beacons, a base over ESP-NOW, or the connected Wi-Fi AP",
+    {"source", Scope::NODE, Kind::CHOICE, "auto|hotspot|espnow|wifi", 0, 0, false,
+     "receiver's time source: auto (hotspot, else a base), phone hotspot beacons, a base over ESP-NOW, or the connected Wi-Fi AP",
      LTC_P_GET(source_name(s.cfg.source)),
-     LTC_P_SET(Source x; if (!parse_source(v, &x)) return "source must be hotspot, espnow or wifi"; s.cfg.source = x;
+     LTC_P_SET(Source x; if (!parse_source(v, &x)) return "source must be auto, hotspot, espnow or wifi"; s.cfg.source = x;
                return nullptr;)},
     {"hotspot_ssid", Scope::BUILD, Kind::TEXT, nullptr, 0, 32, false, "phone hotspot name; empty = learned while online",
      LTC_P_GET(s.cfg.hotspot_ssid),

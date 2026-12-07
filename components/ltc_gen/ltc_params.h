@@ -25,7 +25,9 @@ namespace ltc_params {
 // group's clock over ESP-NOW). "receiver" / "base" in settings and UIs;
 // "node" / "master" are accepted as older names.
 enum class Role : uint8_t { NODE = 0, MASTER = 1 };
-enum class Source : uint8_t { HOTSPOT = 0, ESPNOW = 1, WIFI = 2 };
+// AUTO (receiver): listens to the hotspot and to a base in the same window;
+// the hotspot wins, the base is used when no hotspot is heard.
+enum class Source : uint8_t { HOTSPOT = 0, ESPNOW = 1, WIFI = 2, AUTO = 3 };
 // Hybrid node (hotspot source with Wi-Fi): when it is online (HA, OTA, web).
 //   HYBRID        online after boot for online_timeout, then low power
 //   LOW_POWER     no online phase (only to learn an unknown hotspot name, or
@@ -124,11 +126,12 @@ inline bool parse_source(const std::string &s, Source *src) {
   if (s == "hotspot") *src = Source::HOTSPOT;
   else if (s == "espnow") *src = Source::ESPNOW;
   else if (s == "wifi") *src = Source::WIFI;
+  else if (s == "auto") *src = Source::AUTO;
   else return false;
   return true;
 }
 inline const char *source_name(Source s) {
-  return s == Source::ESPNOW ? "espnow" : s == Source::WIFI ? "wifi" : "hotspot";
+  return s == Source::ESPNOW ? "espnow" : s == Source::WIFI ? "wifi" : s == Source::AUTO ? "auto" : "hotspot";
 }
 inline bool parse_power_mode(const std::string &s, PowerMode *m) {
   if (s == "hybrid") *m = PowerMode::HYBRID;
@@ -154,7 +157,7 @@ inline uint32_t minutes_to_ms(float m) {
 // "source: wifi needs wifi:", stay in each build's own configuration layer.)
 inline const char *validate(const Config &c) {
   if ((uint8_t) c.role > 1) return "role must be node or master";
-  if ((uint8_t) c.source > 2) return "source must be hotspot, espnow or wifi";
+  if ((uint8_t) c.source > 3) return "source must be auto, hotspot, espnow or wifi";
   if (c.initial_window_ms < 9000) return "initial_window must be at least 9 s";
   if (c.window_ms < 1000) return "window must be at least 1 s";
   if (c.channel > 13) return "channel must be 1..13 (0 = not set)";

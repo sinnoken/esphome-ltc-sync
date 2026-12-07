@@ -263,6 +263,16 @@ class LtcDevice {
   bool wifi_phase_() const { return cfg_.source == Source::WIFI || (hybrid_ && online_); }
   // the source can be used without going online first (hotspot: name known)
   bool source_ready_() const { return cfg_.source != Source::HOTSPOT || !hotspot_ssid_.empty(); }
+  bool hears_hotspot_() const { return cfg_.source == Source::HOTSPOT || cfg_.source == Source::AUTO; }
+  bool hears_base_() const { return cfg_.source == Source::ESPNOW || cfg_.source == Source::AUTO; }
+  // AUTO: what the last good window followed (task-owned; copy in following_shared_)
+  enum class Follow : uint8_t { NONE, HOTSPOT, BASE };
+  Follow following_{Follow::NONE};
+  Follow following_shared_{Follow::NONE};
+  bool win_tsf_{false};  // this window has hotspot samples (task-owned)
+  bool follow_changed_{false};  // set by the task, logged by loop()
+  void follow_(Follow f);
+  uint8_t scan_skip_{0};  // AUTO following a base: scan for the hotspot every few windows
   bool hybrid_{false};
   bool online_{false};
   bool want_online_{false};

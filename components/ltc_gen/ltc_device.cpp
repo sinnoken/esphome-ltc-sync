@@ -57,7 +57,7 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   // role and time source changed at run time (saved per node, applied at boot)
   uint8_t rec;
   if (store_->load(ltc_params::keys::ROLE, &rec) && rec <= 1) cfg_.role = (Role) rec;
-  if (store_->load(ltc_params::keys::SOURCE, &rec) && rec <= 2) cfg_.source = (Source) rec;
+  if (store_->load(ltc_params::keys::SOURCE, &rec) && rec <= 3) cfg_.source = (Source) rec;
   if (cfg_.role == Role::NODE && cfg_.source == Source::WIFI && own_wifi_) {
     ESP_LOGE(TAG, "source wifi needs a Wi-Fi connection (not available here): using the hotspot source");
     cfg_.source = Source::HOTSPOT;
@@ -84,7 +84,7 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   if (hybrid_) {
     // hotspot name: YAML wins; otherwise the one learned while online (kept in flash)
     ssid_configured_ = !hotspot_ssid_.empty();
-    if (!ssid_configured_ && cfg_.source == Source::HOTSPOT) {
+    if (!ssid_configured_ && hears_hotspot_()) {
       ltc_params::SsidRecord sp{};
       if (store_->load(ltc_params::keys::HOTSPOT_SSID, &sp)) {
         sp.ssid[32] = 0;
@@ -257,18 +257,28 @@ void LtcDevice::radio_on_() {
     esp_wifi_start();
     esp_wifi_set_ps(WIFI_PS_NONE);
   }
-  if (cfg_.role == Role::NODE && cfg_.source == Source::HOTSPOT) {
+  if (cfg_.role == Role::NODE && hears_hotspot_()) {
+    bool auto_src = cfg_.source == Source::AUTO;
     if (cfg_.channel != 0) {
       channel_ = cfg_.channel;
       hs_channel_known_ = true;
-    } else if (!hs_channel_known_) {
-      hs_channel_known_ = hotspot_find_channel_();
+    } else if (!hs_channel_known_ && !hotspot_ssid_.empty()) {
+      // AUTO following a base: a 2 s scan only every 6th window
+      bool scan = !auto_src || following_shared_ != Follow::BASE || scan_skip_ == 0;
+      if (auto_src) scan_skip_ = (uint8_t) ((scan_skip_ + 1) % 6);
+      if (scan) hs_channel_known_ = hotspot_find_channel_();
     }
+    // AUTO without the hotspot: stay on the last hotspot channel (or channel:,
+    // or 1), where the base relays / broadcasts too
     // Phones may randomise the BSSID per hotspot session: match by SSID again,
     // unless we just learned it while online.
     if (!keep_bssid_) hs_bssid_known_ = false;
     start_beacon_capture_();
     esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);
+    if (auto_src) {
+      if (esp_now_init() == ESP_OK) esp_now_register_recv_cb(recv_cb_);
+      else ESP_LOGE(TAG, "esp_now_init failed");
+    }
     radio_on_flag_ = true;
     return;
   }
@@ -303,8 +313,9 @@ void LtcDevice::radio_off_() {
     esp_wifi_set_ps(saved_ps_);
     return;
   }
-  if (cfg_.role == Role::NODE && cfg_.source == Source::HOTSPOT) {
+  if (cfg_.role == Role::NODE && hears_hotspot_()) {
     esp_wifi_set_promiscuous(false);
+    if (cfg_.source == Source::AUTO) esp_now_deinit();
     if (own_wifi_ || hybrid_) esp_wifi_stop();
     return;
   }
@@ -436,6 +447,28 @@ bool LtcDevice::rmt_done_cb_(rmt_channel_handle_t ch, const rmt_tx_done_event_da
   return woken == pdTRUE;
 }
 
+// AUTO receiver, real-time task: the window that just ended followed the
+// hotspot (TSF) or a base. Switch the timebase with it: the hotspot timeline
+// uses the group's settings (start / synced origin), a base sends its own.
+// A switch is a jump in timecode, once, like any change of reference.
+void LtcDevice::follow_(Follow f) {
+  if (f == following_) return;
+  following_ = f;
+  if (f == Follow::HOTSPOT) {
+    portENTER_CRITICAL(&lock_);
+    Rate r = shared_rate_;
+    int64_t o = shared_origin_;
+    portEXIT_CRITICAL(&lock_);
+    engine_.set_timebase(r, o + cfg_.output_offset_us);
+  } else if (pairer_.have_info()) {
+    engine_.set_timebase(pairer_.rate(), pairer_.origin() + cfg_.output_offset_us);
+  }
+  portENTER_CRITICAL(&lock_);
+  following_shared_ = f;
+  follow_changed_ = true;
+  portEXIT_CRITICAL(&lock_);
+}
+
 void LtcDevice::task_entry_(void *arg) { static_cast<LtcDevice *>(arg)->task_(); }
 
 void LtcDevice::task_() {
@@ -448,22 +481,29 @@ void LtcDevice::task_() {
           break;
         case Event::BEACON: {
           int64_t lo, ne;
-          if (pairer_.on_beacon(e.beacon, e.local_us, &lo, &ne)) {
+          if (pairer_.on_beacon(e.beacon, e.local_us, &lo, &ne) && !(cfg_.source == Source::AUTO && win_tsf_)) {
             engine_.clock().add_sample(lo, ne);
             note_window_progress_();
           }
-          if (cfg_.source == Source::ESPNOW && pairer_.have_info()) {
+          bool base_tb = cfg_.source == Source::ESPNOW || (cfg_.source == Source::AUTO && following_ == Follow::BASE);
+          if (base_tb && pairer_.have_info()) {
             int64_t o = pairer_.origin() + cfg_.output_offset_us;
             if (pairer_.rate() != engine_.rate() || o != engine_.origin()) engine_.set_timebase(pairer_.rate(), o);
           }
           break;
         }
         case Event::TSF_SAMPLE:
+          if (cfg_.source == Source::AUTO && !win_tsf_) {
+            // the hotspot wins: drop the base samples of this window
+            engine_.clock().begin_window();
+            win_tsf_ = true;
+          }
           engine_.clock().add_sample(e.local_us, e.aux);
           note_window_progress_();
           break;
         case Event::WINDOW_BEGIN: {
           engine_.clock().begin_window();
+          win_tsf_ = false;
           bool need = engine_.clock().needs_rate_span();
           portENTER_CRITICAL(&lock_);
           win_samples_ = 0;
@@ -474,6 +514,7 @@ void LtcDevice::task_() {
         }
         case Event::WINDOW_END: {
           bool ok = engine_.clock().end_window();
+          if (ok && cfg_.source == Source::AUTO) follow_(win_tsf_ ? Follow::HOTSPOT : Follow::BASE);
           portENTER_CRITICAL(&lock_);
           window_result_ = ok ? 1 : -1;
           portEXIT_CRITICAL(&lock_);
@@ -495,6 +536,8 @@ void LtcDevice::task_() {
           if ((uint8_t) e.value != level_) pending_level_ = (int) e.value;
           break;
         case Event::TIMEBASE:
+          // AUTO following a base: its beacons carry the timebase, not the settings
+          if (cfg_.source == Source::AUTO && following_ == Follow::BASE) break;
           engine_.set_timebase((Rate) (int) e.value, e.local_us);
           break;
       }
@@ -637,6 +680,13 @@ void LtcDevice::queue_frame_() {
 void LtcDevice::loop() {
   if (!started_) return;
   uint32_t now = now_ms_();
+  if (follow_changed_) {
+    portENTER_CRITICAL(&lock_);
+    Follow f = following_shared_;
+    follow_changed_ = false;
+    portEXIT_CRITICAL(&lock_);
+    ESP_LOGI(TAG, "Time source: following the %s", f == Follow::BASE ? "base (ESP-NOW)" : "hotspot");
+  }
   if (wifi_off_pending_ && now - boot_ms_ >= 100) {
     wifi_off_pending_ = false;
     if (!online_) host_->wifi_disable();
@@ -736,6 +786,9 @@ void LtcDevice::node_schedule_() {
         if (cfg_.source == Source::HOTSPOT) {
           hs_channel_known_ = false;
           ESP_LOGW(TAG, "No beacons from hotspot '%s' yet", hotspot_ssid_.c_str());
+        } else if (cfg_.source == Source::AUTO) {
+          hs_channel_known_ = false;
+          ESP_LOGW(TAG, "No beacons from hotspot '%s' or a base yet (channel %u)", hotspot_ssid_.c_str(), channel_);
         } else {
           ESP_LOGW(TAG, "No master beacons received yet (channel %u)", channel_);
         }
@@ -1171,7 +1224,10 @@ std::string LtcDevice::state_text_(const ltc_core::Stats &st, bool synced, int64
   if (cfg_.role == Role::MASTER)
     s = "master";
   else if (!st.clock_valid)
-    s = cfg_.source == Source::ESPNOW ? "waiting for master" : (cfg_.source == Source::WIFI ? "waiting for wifi" : "waiting for hotspot");
+    s = cfg_.source == Source::ESPNOW ? "waiting for master"
+        : cfg_.source == Source::WIFI ? "waiting for wifi"
+        : cfg_.source == Source::AUTO ? "waiting for hotspot or base"
+                                      : "waiting for hotspot";
   else if (cfg_.source == Source::WIFI)
     s = synced ? "online (beacon sync)" : "wifi lost, free-run";
   else if (hybrid_ && online_ && always_online_())
@@ -1183,7 +1239,8 @@ std::string LtcDevice::state_text_(const ltc_core::Stats &st, bool synced, int64
     s = "syncing";
   else {
     int64_t mins = (esp_timer_get_time() - anchor) / 60000000LL;
-    s = "free-run (" + std::to_string((int) mins) + " min since sync)";
+    s = "free-run (" + std::to_string((int) mins) + " min since sync" +
+        (cfg_.source == Source::AUTO && following_shared_ == Follow::BASE ? ", base)" : ")");
   }
   return s;
 }
