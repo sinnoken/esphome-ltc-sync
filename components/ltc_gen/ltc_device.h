@@ -1,0 +1,280 @@
+#pragma once
+// LTC device on ESP-IDF, without ESPHome: RMT output, radio (beacon capture,
+// ESP-NOW), the real-time task, the sync schedule, hybrid power management,
+// settings sync and the temperature model in flash.
+//
+// Used by the ESPHome component (ltc_gen.{h,cpp}: YAML, entities, wifi
+// component) and by the native ESP-IDF firmware (firmware/idf). What only a
+// host can provide goes through Host; storage through ltc_params::Store.
+#include <cmath>
+#include <string>
+
+#include <driver/rmt_tx.h>
+#include <esp_idf_version.h>
+#include <esp_now.h>
+#include <esp_random.h>
+#include <esp_timer.h>
+#include <esp_wifi.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <freertos/task.h>
+#include <soc/soc_caps.h>
+
+#if SOC_TEMP_SENSOR_SUPPORTED
+#include <driver/temperature_sensor.h>
+#endif
+
+#include "ltc_core.h"
+#include "ltc_params.h"
+
+namespace ltc_device {
+
+using Role = ltc_params::Role;
+using Source = ltc_params::Source;
+
+struct Hardware {
+  int ltc_gpio = -1;   // mic-level resistor tap (always used)
+  int line_gpio = -1;  // line-level resistor tap, -1 = none
+  int pps_gpio = -1;   // optional pulse at every second boundary, -1 = none
+};
+
+// What the surrounding firmware provides. The defaults describe a device that
+// drives the radio itself (native firmware, or ESPHome without wifi:).
+class Host {
+ public:
+  virtual ~Host() = default;
+  // true: a Wi-Fi stack (ESPHome's wifi component) owns the radio. Enables
+  // the hybrid mode (hotspot source) and the wifi source.
+  virtual bool owns_wifi() const { return false; }
+  virtual void wifi_enable() {}
+  virtual void wifi_disable() {}
+  virtual bool wifi_connected() const { return false; }
+  // Master: the system clock holds the time of day (SNTP / home assistant);
+  // the timecode is then anchored to it.
+  virtual bool time_valid() const { return false; }
+};
+
+// Everything the real-time task receives goes through one queue so it can
+// block on a single object.
+struct Event {
+  enum Type : uint8_t { FRAME_DONE, BEACON, TSF_SAMPLE, WINDOW_BEGIN, WINDOW_END, TEMPERATURE, TIMEBASE, JAM, SET_LEVEL };
+  Type type;
+  int64_t local_us;
+  int64_t aux;  // TSF_SAMPLE: the hotspot's TSF
+  double value;
+  ltc_core::Beacon beacon;
+};
+
+// Values for entities / a display, taken once per second.
+struct Snapshot {
+  ltc_core::Stats stats;
+  bool synced;
+  bool locked;     // stats.locked && synced
+  float temperature;  // NAN if unknown
+  std::string state;  // Sync State text
+};
+
+class LtcDevice {
+ public:
+  // Validates cfg (ltc_params::validate) and starts output, radio and task.
+  // false: invalid configuration or a driver failed (see the log).
+  bool start(const ltc_params::Config &cfg, const Hardware &hw, ltc_params::Store &store, Host *host);
+  // Call often (every few ms; the ESPHome loop, or a 10 ms task).
+  void loop();
+
+  // --- runtime API ---
+  bool set_fps(const std::string &fps);  // "24", "25", "29.97df", "30"
+  std::string get_fps() const { return ltc_params::fps_name(rate_); }
+  void jam();  // master: re-take the time of day (or restart at start_timecode); synced node: restart everywhere
+  void sync_now() { sync_now_ = true; }
+  void enter_low_power();
+  void go_online();
+  void set_charging(bool c) { charging_ = c; }
+  void set_ota_active(bool a) { ota_active_ = a; }
+  bool is_online() const { return !hybrid_ || online_; }
+  float get_resync_minutes() const { return resync_ms_ / 60000.0f; }
+  void set_resync_minutes(float m);
+  float get_online_minutes() const { return online_timeout_ms_ / 60000.0f; }
+  void set_online_minutes(float m);
+  uint32_t settings_rev() const { return settings_.rev; }
+  void reset_settings();
+  void set_always_online(bool v);
+  bool get_always_online() const { return always_online_; }
+  bool set_output_level(const std::string &level);
+  std::string get_output_level() const { return ltc_params::level_name(level_); }
+  std::string timecode() const;
+  bool is_locked() const;
+  Snapshot snapshot();
+
+  // --- for a config dump ---
+  const ltc_params::Config &config() const { return cfg_; }
+  const std::string &hotspot_ssid() const { return hotspot_ssid_; }
+  uint8_t channel() const { return channel_; }
+  uint32_t resync_ms() const { return resync_ms_; }
+  uint32_t online_timeout_ms() const { return online_timeout_ms_; }
+  bool hybrid() const { return hybrid_; }
+  bool own_wifi() const { return own_wifi_; }
+
+ protected:
+  static uint32_t now_ms_() { return (uint32_t) (esp_timer_get_time() / 1000); }
+  void apply_config_();
+
+  // radio
+  void radio_init_();
+  void radio_on_();
+  void radio_off_();
+  static void recv_cb_(const esp_now_recv_info_t *info, const uint8_t *data, int len);
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0)
+  static void send_cb_(const esp_now_send_info_t *info, esp_now_send_status_t status);
+#else
+  static void send_cb_(const uint8_t *mac, esp_now_send_status_t status);
+#endif
+  static void promisc_cb_(void *buf, wifi_promiscuous_pkt_type_t type);
+  bool hotspot_find_channel_();
+  static void beacon_timer_cb_(void *arg);
+  void send_beacon_();
+
+  // real-time task
+  static void task_entry_(void *arg);
+  void task_();
+  void start_stream_();
+  void queue_frame_();
+  static bool rmt_done_cb_(rmt_channel_handle_t ch, const rmt_tx_done_event_data_t *ed, void *ctx);
+  void post_(const Event &e);
+  bool build_channel_(uint8_t level);
+
+  // loop helpers
+  void node_schedule_();
+  void master_timebase_();
+  void read_temperature_();
+  std::string state_text_(const ltc_core::Stats &st, bool synced, int64_t anchor);
+  void log_stats_(const ltc_core::Stats &st, bool synced, int64_t anchor);
+  void note_window_progress_();
+  void forget_bssid_();
+  void save_model_();
+
+  // config
+  ltc_params::Config cfg_;
+  Hardware hw_;
+  ltc_params::Store *store_{nullptr};
+  Host *host_{nullptr};
+  uint8_t level_{0};
+  volatile int pending_level_{-1};
+  std::string hotspot_ssid_;
+  ltc_core::Rate rate_{ltc_core::Rate::FPS_30};
+  uint8_t channel_{1};
+  uint32_t resync_ms_{600000};
+  uint32_t last_stats_ms_{0};
+  // window progress, written by the real-time task
+  int win_samples_{0};
+  int64_t win_span_us_{0};
+  bool win_needs_span_{true};
+  uint32_t win_start_ms_{0};
+
+  // real-time state (owned by the task)
+  ltc_core::Engine engine_{10e6};
+  ltc_core::BeaconPairer pairer_;
+  bool streaming_{false};
+  static const int RING = ltc_core::Engine::RING;
+  rmt_symbol_word_t buf_[RING][ltc_core::MAX_SEGMENTS / 2];
+  uint32_t queued_tx_{0};
+  volatile uint8_t pps_flag_[RING] = {0};
+  volatile uint32_t isr_done_{0};
+
+  // handles
+  rmt_channel_handle_t chan_{nullptr};
+  rmt_encoder_handle_t enc_{nullptr};
+  QueueHandle_t q_{nullptr};
+  TaskHandle_t task_handle_{nullptr};
+  esp_timer_handle_t beacon_timer_{nullptr};
+  bool radio_ready_{false};
+  bool radio_on_flag_{false};
+  bool own_wifi_{true};  // false when the host's Wi-Fi stack owns the radio
+  uint8_t hs_bssid_[6] = {0};
+  volatile bool hs_bssid_known_{false};
+  bool hs_channel_known_{false};
+#if SOC_TEMP_SENSOR_SUPPORTED
+  temperature_sensor_handle_t tsens_{nullptr};
+#endif
+  float last_temp_{NAN};
+
+  // shared between task / callbacks / loop (guarded by lock_)
+  portMUX_TYPE lock_ = portMUX_INITIALIZER_UNLOCKED;
+  ltc_core::Stats stats_;
+  bool synced_{false};
+  int64_t last_anchor_local_{0};
+  double model_c_[3] = {0, 0, 0};
+  double model_range_[2] = {0, 0};
+  int model_points_{0};
+  double model_spread_{0};
+  bool model_learned_{false};
+  int window_result_{0};  // 0 pending, 1 ok, -1 failed
+  ltc_core::Rate shared_rate_{ltc_core::Rate::FPS_30};
+  int64_t shared_origin_{0};
+  int64_t base_origin_{0};  // origin from start_timecode, kept in µs across fps changes
+  uint32_t session_{0};
+  uint32_t seq_{0};
+  uint32_t last_sent_seq_{0};
+  uint32_t tx_stamp_seq_{UINT32_MAX};
+  int64_t tx_stamp_{0};
+
+  // loop state
+  enum class WinState : uint8_t { IDLE, OPEN, CLOSING } win_state_{WinState::IDLE};
+  uint32_t boot_ms_{0};
+  uint32_t win_end_ms_{0};
+  uint32_t next_win_ms_{0};
+  ltc_core::NodeSchedule sched_;
+  bool ever_synced_{false};
+  bool sync_now_{false};
+  bool time_anchored_{false};
+  uint32_t last_temp_ms_{0};
+  uint32_t last_save_ms_{0};
+  bool started_{false};
+  bool wifi_off_pending_{false};  // hybrid start in low power: switch the host's Wi-Fi off once
+
+  // hybrid mode (hotspot source + the host's Wi-Fi)
+  void power_manager_();
+  void go_low_power_();
+  void go_online_(uint32_t until_ms);
+  bool usb_host_connected_();
+  void settings_changed_();
+  void start_beacon_capture_();
+  bool wifi_phase_() const { return cfg_.source == Source::WIFI || (hybrid_ && online_); }
+  bool hybrid_{false};
+  bool online_{false};
+  bool want_online_{false};
+  bool keep_bssid_{false};
+  bool charging_{false};
+  bool ota_active_{false};
+  uint32_t online_until_ms_{0};
+  uint32_t online_timeout_ms_{1800000};
+  bool always_online_{false};
+  std::string learned_ssid_;
+  bool ssid_configured_{false};  // hotspot_ssid configured (wins over the learned one)
+  wifi_ps_type_t saved_ps_{WIFI_PS_NONE};
+
+  // settings sync
+  bool settings_enabled_() const {
+    return cfg_.settings_sync && cfg_.role == Role::NODE && cfg_.source != Source::ESPNOW;
+  }
+  void load_settings_();
+  void apply_settings_(const ltc_core::SettingsPacket &s, bool save);
+  void local_change_(ltc_core::SettingsPacket s);
+  void receive_settings_(const uint8_t *body);
+  void settings_loop_();
+  void espnow_online_start_();
+  void espnow_online_stop_();
+  uint32_t group_hash_{0};
+  uint32_t my_id_{0};
+  ltc_core::SettingsPacket settings_{};
+  ltc_core::SettingsPacket inbox_{};
+  bool inbox_flag_{false};
+  bool jam_pending_{false};
+  int64_t jam_origin_{0};
+  bool espnow_online_{false};
+  uint32_t last_settings_tx_ms_{0};
+
+  static LtcDevice *instance_;
+};
+
+}  // namespace ltc_device

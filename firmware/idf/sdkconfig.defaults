@@ -1,0 +1,14 @@
+# 只列必要項目；其餘用 ESP-IDF 預設。
+
+# 目標晶片：Seeed XIAO ESP32C3
+CONFIG_IDF_TARGET="esp32c3"
+
+# 與 ESPHome 版相同的時序基準之一：CPU 160 MHz（RMT 輸出與計時不依賴 CPU 頻率，
+# 160 MHz 是 C3 的預設最高值，先求穩；之後要省電再降頻並實測）
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_160=y
+
+# FreeRTOS tick 1000 Hz：vTaskDelay(10 ms) 的解析度夠，與 ESPHome 的 IDF 設定一致
+CONFIG_FREERTOS_HZ=1000
+
+# 日誌層級 INFO：實機計時資料用 log_stats 印出，不需要 DEBUG 洪水
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y

@@ -14,6 +14,7 @@
 //           radio switched off in between (see docs/accuracy.md).
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>

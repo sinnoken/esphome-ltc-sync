@@ -193,6 +193,24 @@ make libltc     # 下載 x42/libltc 作為獨立參考實作
 make test       # 單元測試、libltc 比對/解碼、24 h 模擬、比對工具測試
 ```
 
+### 本機 CI（push 前檢查）
+
+`tools/local_ci.sh` 鏡像 GitHub CI（主機測試 + `.github/workflows/ci.yml` 矩陣裡每個 YAML），讓錯誤在 push 前就被抓到。需要先有本機環境（`tools/setup_env.sh`，見上方），腳本會自動載入 `.tools/`。
+
+```bash
+tools/install_hooks.sh                 # 啟用 pre-push hook（git config core.hooksPath .githooks）
+tools/install_hooks.sh --uninstall     # 停用
+
+tools/local_ci.sh                      # --quick（預設）：make test + 每個 YAML 做 esphome config
+tools/local_ci.sh --full               # 再加 esphome compile（首次會下載 ESP-IDF，很慢）
+tools/local_ci.sh --changed origin/main  # 依 diff 自動選：改到 components/ 或矩陣 YAML 跑 full，只改文件就略過
+```
+
+- hook 只在推 `main` 時執行 `--changed <遠端 sha>`；假密碼取自 `examples/secrets.example.yaml`，不會碰真正的 secrets 或 `local/`。
+- 跳過：`SKIP_LOCAL_CI=1 git push` 或 `git push --no-verify`。
+- 若存在 `firmware/idf/` 且有 `idf.py`，full 模式會一併編譯，否則印出略過。
+- 每步 log 在 `$TMPDIR/ltc-local-ci.*`，失敗時會顯示尾端。
+
 ## 授權
 
 MIT。測試時使用的 [libltc](https://github.com/x42/libltc)（LGPL-3.0）只在主機端測試中編譯，不包含在韌體內。

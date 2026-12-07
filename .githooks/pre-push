@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# push 前跑本機 CI（只在推 main 時）。跳過：SKIP_LOCAL_CI=1 git push 或 git push --no-verify
+set -uo pipefail
+[ "${SKIP_LOCAL_CI:-0}" = "1" ] && { echo "[pre-push] SKIP_LOCAL_CI=1，略過本機 CI"; exit 0; }
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+ZERO="0000000000000000000000000000000000000000"
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$remote_ref" = "refs/heads/main" ] || continue
+  [ "$local_sha" = "$ZERO" ] && continue   # 刪除分支
+  if [ "$remote_sha" = "$ZERO" ]; then
+    if git rev-parse --verify -q origin/main >/dev/null; then remote_sha="origin/main"; else remote_sha=""; fi
+  fi
+  if [ -n "$remote_sha" ]; then args=(--changed "$remote_sha"); else args=(--quick); fi
+  echo "[pre-push] 本機 CI：tools/local_ci.sh ${args[*]}"
+  if ! "$HERE/tools/local_ci.sh" "${args[@]}"; then
+    echo "[pre-push] 本機 CI 失敗，已中止 push。" >&2
+    echo "[pre-push] 修正後重推；要強制推送請用 git push --no-verify（或 SKIP_LOCAL_CI=1 git push）。" >&2
+    exit 1
+  fi
+done
+exit 0

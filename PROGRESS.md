@@ -32,7 +32,10 @@
 | `log_stats` 狀態行 | ✅ | ✅ | — | ⬜ 功能測試第 10 項（實測時已在用，未做正式檢查） |
 | 對時視窗提早結束 | ✅ | ✅ | ✅ `window_can_end_early` | 部分：開機到鎖定 29.3 → 26 s；常規窗筆數待第 11 項 |
 | 鎖定門檻 0.5 ms 鎖定 / 2 ms 失鎖 | ✅ | ✅ | ✅ | ✅ 修正後 R3 熱點版重新鎖定 |
-| 參數介面與 ESPHome 解耦（`ltc_params.h`） | ✅ | CI 待確認 | ✅ `test_params`、參數名單比對 | — 行為不變，沿用既有存檔 |
+| 參數介面與 ESPHome 解耦（`ltc_params.h`） | ✅ | ✅ | ✅ `test_params`、參數名單比對 | ⬜ 行為應不變、沿用既有存檔，待燒錄確認 |
+| 裝置層與 ESPHome 解耦（`ltc_device`，ESPHome 版只剩轉接） | ✅ | ✅ Mac 本機編譯 3 份 YAML | — | ⬜ 行為應不變，待燒錄確認 |
+| 原生 ESP-IDF 韌體（`firmware/idf`，Kconfig 參數、NVS） | ✅ | ✅ Mac 本機 idf.py | ✅ 時間碼解析與 Python 版比對 | ⬜ |
+| 本機 CI（`tools/local_ci.sh` + pre-push hook） | ✅ | — | ✅ Mac 上 quick / full 跑過 | — |
 | mic / line 軟體切換（兩個電阻抽頭） | ✅ | ✅ | — | ⬜ |
 | `tools/ltc_compare.py` | ✅ | — | ✅ 合成訊號 | ⬜ |
 | 底板 PCB v0.4（JLCPCB 檔案，選用） | ✅ | — | ✅ 自動間距 / 連通檢查、Gerber 可解析 | ⬜ 未打樣 |
@@ -267,3 +270,6 @@
 | 2026-12-07 | 型號重新規劃（docs/models.md）：硬體只分接收器（Receiver）與基地台（Base），韌體只有一種，角色、電源、時間來源都是設定；純省電版、online 版併入混合版（過渡一個版本後移除） | 使用者要求：版本類型混亂，硬體要好定案；韌體不用分版 |
 | 2026-12-07 | 時間來源自動切換（取代手動選擇）：基地台有熱點時跟隨熱點的時間軸並在熱點頻道轉播，沒有熱點時自己當時鐘；接收器同一對時窗聽兩種訊號、熱點優先、找不到熱點不換頻道；基地台後來才看到熱點時改跟熱點、全組跳號一次（使用者確認） | 使用者提出：設成基地台就判斷有沒有 Wi-Fi 再決定要不要自己當 clock；避免手動選擇造成全組時間軸分裂 |
 | 2026-12-07 | 參數介面與 ESPHome 解耦：參數定義、預設值、範圍驗證、名稱解析、儲存 key 與紀錄格式、`Store` 介面集中在 `components/ltc_gen/ltc_params.h`（不依賴 ESPHome / ESP-IDF，可主機測試）；ESPHome 元件只把 YAML 填進 `Config`、用 preferences 實作 `Store`。sync group 雜湊與存檔 id 維持 ESPHome 的 FNV-1，原生版與 ESPHome 版可在同一群組互通、舊存檔照讀 | 使用者考慮另做不依賴 ESPHome 的原生 ESP-IDF 韌體（ESPHome 生態不一定友善）；先解耦參數，之後兩種韌體共用同一套規則 |
+| 2026-12-07 | 兩種韌體（ESPHome 版、原生 ESP-IDF 版）放同一個 repo、同一個 main，用資料夾分（`firmware/idf/`），不用 branch；共用核心留在 `components/ltc_gen/`（ESPHome 從那裡抓 external component）。裝置層 `ltc_device`（RMT、無線電、對時、電源、設定同步）只依賴 ESP-IDF，兩種韌體共用；ESPHome 版只剩轉接 | 使用者同意。核心只有一份，兩種韌體不會分岔、ESP-NOW 封包與 sync group 保持互通；CI 一次編兩種 |
+| 2026-12-07 | 原生版第一版範圍：沒有 HA / 網頁 / OTA / 上線模式 / wifi 來源；參數用 Kconfig，熱點名稱必填；仍參加 ESP-NOW 設定同步（收得到 ESPHome 版 node 改的 fps 等，自己不廣播） | 先求能動、與 ESPHome 版互通；設定介面（序列埠、BLE 或網頁）之後再決定 |
+| 2026-12-07 | 本機 CI：Mac 上 `tools/local_ci.sh`（quick：主機測試 + 所有 YAML 的 esphome config；full：加完整編譯與原生版）由 pre-push hook 依變動自動選擇，`SKIP_LOCAL_CI=1` 或 `--no-verify` 可跳過 | 使用者要求；推上 GitHub 前先擋錯、省 CI 次數。第一次跑就抓到 `ltc_core.h` 少 `#include <algorithm>`（GitHub 的 GCC 剛好放過） |

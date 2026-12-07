@@ -1,0 +1,9 @@
+idf_component_register(
+    SRCS "main.cpp" "nvs_store.cpp" "config.cpp" "../../../components/ltc_gen/ltc_device.cpp"
+    INCLUDE_DIRS "." "../../../components/ltc_gen"
+    REQUIRES nvs_flash esp_wifi esp_hw_support esp_driver_usb_serial_jtag esp_driver_rmt esp_driver_gpio esp_driver_tsens esp_timer esp_event esp_netif
+)
+
+# ESP-IDF 5.5 預設已是 gnu++23（gnu++2b），高於 C++17；這行保證不會被降到更低。
+# 共用 header 只需要 C++17。
+target_compile_options(${COMPONENT_LIB} PRIVATE -std=gnu++17)

@@ -54,6 +54,17 @@
 
 舊檔名在過渡期保留一個版本，內容改為引用新檔並標示即將移除。
 
+## 兩種韌體
+
+同一個 repo 有兩種韌體建置，用資料夾區分，不是分支：
+
+- ESPHome 版：根目錄 YAML 與 `examples/`，元件在 `components/ltc_gen/`。
+- 原生 ESP-IDF 版：`firmware/idf/`，不用 ESPHome，設定走 Kconfig（見該資料夾的 README，目前是骨架）。
+
+共用的核心（`ltc_core.h`、`ltc_params.h`，以及之後的裝置層）都留在 `components/ltc_gen/`，
+因為 ESPHome 從那裡抓 external component；原生版以相對路徑引用，不複製。
+兩種韌體用同一個 sync group 雜湊與 ESP-NOW 封包，可以在同一群組互通。
+
 ## 實作狀態
 
 - [x] 移除熱點保持器（2026-12-07）。

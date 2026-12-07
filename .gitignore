@@ -13,3 +13,10 @@ test/hw/codec_bench/components/codec_bench/ltc_core.h
 
 # repo-local toolchain (tools/setup_env.sh)
 .tools/
+
+# native ESP-IDF build output
+firmware/idf/build/
+firmware/idf/sdkconfig
+firmware/idf/sdkconfig.old
+firmware/idf/managed_components/
+firmware/idf/dependencies.lock

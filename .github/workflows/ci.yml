@@ -11,6 +11,7 @@ on:
       - "examples/**"
       - "test/**"
       - "tools/**"
+      - "firmware/**"
       - ".github/workflows/ci.yml"
   pull_request:
     paths:
@@ -19,6 +20,7 @@ on:
       - "examples/**"
       - "test/**"
       - "tools/**"
+      - "firmware/**"
       - ".github/workflows/ci.yml"
   workflow_dispatch:
 
@@ -31,6 +33,8 @@ env:
   # Pinned so a new ESPHome release cannot break CI on its own.
   # Bump deliberately (and test) when upgrading.
   ESPHOME_VERSION: "2026.10.2"
+  # ESP-IDF of the native firmware (firmware/idf); same version the ESPHome builds use.
+  IDF_VERSION: "v5.5.6"
 
 jobs:
   host-tests:
@@ -66,3 +70,14 @@ jobs:
             ltc-node.yaml|ltc-node-lowpower.yaml|ltc-node-online.yaml) esphome -s ltc_source components compile ${{ matrix.file }} ;;
             *) cd examples && esphome compile ${{ matrix.file }} ;;
           esac
+
+  idf-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: ${{ env.IDF_VERSION }}
+          target: esp32c3
+          path: firmware/idf

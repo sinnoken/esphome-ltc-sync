@@ -1,0 +1,159 @@
+menu "LTC node"
+
+    choice LTC_ROLE
+        prompt "Role"
+        default LTC_ROLE_NODE
+        help
+            node: follows the time source and outputs LTC.
+            master: free-runs from boot and broadcasts its time over ESP-NOW.
+
+        config LTC_ROLE_NODE
+            bool "node"
+        config LTC_ROLE_MASTER
+            bool "master"
+    endchoice
+
+    choice LTC_SOURCE
+        prompt "Time source (node)"
+        default LTC_SOURCE_HOTSPOT
+        help
+            hotspot: passively capture the beacons of a phone hotspot (no password needed).
+            espnow: follow an ESP-NOW master. The Wi-Fi source of the ESPHome build is not
+            supported natively.
+
+        config LTC_SOURCE_HOTSPOT
+            bool "hotspot"
+        config LTC_SOURCE_ESPNOW
+            bool "espnow"
+    endchoice
+
+    config LTC_HOTSPOT_SSID
+        string "Hotspot SSID (required for source hotspot)"
+        default ""
+        help
+            Name of the phone hotspot (max 32 bytes). Only the name is needed; the password
+            is never used because beacons are captured passively.
+
+    config LTC_CHANNEL
+        int "Wi-Fi channel (0 = scan for the hotspot)"
+        range 0 13
+        default 0
+        help
+            ESP-NOW (node and master) needs 1..13 and must match on all devices.
+
+    choice LTC_FPS
+        prompt "Frame rate"
+        default LTC_FPS_30
+        help
+            Synced over ESP-NOW settings sync when it is enabled.
+
+        config LTC_FPS_24
+            bool "24"
+        config LTC_FPS_25
+            bool "25"
+        config LTC_FPS_2997DF
+            bool "29.97 drop-frame"
+        config LTC_FPS_30
+            bool "30"
+    endchoice
+
+    config LTC_START_TIMECODE
+        string "Start timecode (HH:MM:SS:FF)"
+        default "00:00:00:00"
+        help
+            Timecode at network time 0 (node) or at boot (master).
+            For 29.97 drop-frame, frames 00 and 01 of most minutes do not exist.
+
+    config LTC_INITIAL_WINDOW_MS
+        int "First sync window (ms)"
+        range 9000 600000
+        default 12000
+        help
+            Longest listening window after boot. At least 9000.
+
+    config LTC_WINDOW_MS
+        int "Regular sync window (ms)"
+        range 1000 600000
+        default 3000
+        help
+            Longest listening window of a regular resync. At least 1000.
+
+    config LTC_RESYNC_INTERVAL_MS
+        int "Resync interval (ms, 0 = only at boot)"
+        range 0 86400000
+        default 600000
+        help
+            0 = calibrate after the first sync, then free-run.
+
+    config LTC_TEMPERATURE_COMPENSATION
+        bool "Temperature compensation"
+        default y
+        help
+            Use the chip temperature sensor to correct the crystal drift.
+
+    config LTC_PERSIST_MODEL
+        bool "Save the learned temperature model in NVS"
+        default y
+
+    config LTC_OUTPUT_OFFSET_US
+        int "Output offset (us)"
+        range -100000 100000
+        default 0
+        help
+            Constant output delay correction.
+
+    config LTC_SETTINGS_SYNC
+        bool "Take part in ESP-NOW settings sync"
+        default y
+
+    config LTC_SYNC_GROUP
+        string "Sync group"
+        default "ltc"
+        help
+            Only devices of the same group (ESPHome or native) sync settings.
+
+    config LTC_LOG_STATS_MS
+        int "Status line period (ms, 0 = off)"
+        range 0 3600000
+        default 0
+
+    menu "Hardware"
+
+        config LTC_GPIO
+            int "LTC output GPIO (mic-level tap)"
+            range 0 21
+            default 5
+            help
+                5 = D3 on the Seeed XIAO ESP32C3 carrier PCB.
+
+        config LTC_LINE_GPIO
+            int "Line-level tap GPIO (-1 = none)"
+            range -1 21
+            default 6
+            help
+                6 = D4 on the carrier PCB. Set -1 when the board has no line-level tap.
+
+        config LTC_PPS_GPIO
+            int "PPS GPIO (-1 = none)"
+            range -1 21
+            default -1
+
+        config LTC_INVERT
+            bool "Invert output polarity"
+            default n
+
+        choice LTC_OUTPUT_LEVEL
+            prompt "Output level"
+            default LTC_OUTPUT_MIC
+            help
+                line needs a line-level tap GPIO.
+
+            config LTC_OUTPUT_MIC
+                bool "mic"
+            config LTC_OUTPUT_LINE
+                bool "line"
+        endchoice
+
+    endmenu
+
+endmenu
