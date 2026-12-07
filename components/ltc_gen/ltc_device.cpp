@@ -819,8 +819,11 @@ void LtcDevice::node_schedule_() {
     case WinState::CLOSING: {
       portENTER_CRITICAL(&lock_);
       int r = window_result_;
+      int wn = win_samples_;
       portEXIT_CRITICAL(&lock_);
       if (r == 0) break;
+      ESP_LOGD(TAG, "Sync window closed after %u ms: %d samples, %s", (unsigned) (t - win_start_ms_), wn,
+               r > 0 ? "ok" : "failed");
       if (r > 0) {
         win_radio_off_();
         if (!ever_synced_) {
@@ -849,6 +852,7 @@ void LtcDevice::node_schedule_() {
         e.type = Event::WINDOW_BEGIN;
         post_(e);
         win_end_ms_ = t + cfg_.initial_window_ms;
+        win_start_ms_ = t;
         win_state_ = WinState::OPEN;
         ESP_LOGW(TAG, "Base: no hotspot beacons yet (try %u of 3)", (unsigned) base_fail_);
         break;
@@ -863,6 +867,7 @@ void LtcDevice::node_schedule_() {
         e.type = Event::WINDOW_BEGIN;
         post_(e);
         win_end_ms_ = t + cfg_.initial_window_ms;
+        win_start_ms_ = t;
         win_state_ = WinState::OPEN;
         if (cfg_.source == Source::HOTSPOT) {
           hs_channel_known_ = false;
@@ -1371,9 +1376,11 @@ void LtcDevice::log_stats_(const ltc_core::Stats &st, bool synced, int64_t ancho
     ESP_LOGI(TAG, "stats: %s, tc %s", state_text_(st, synced, anchor).c_str(), tc);
     return;
   }
-  ESP_LOGI(TAG, "stats: %s | tc %s | locked %s | ppm %.3f | sync err %.0f us | phase rms %.1f us | %.1f C | model %s (%d pts, %.1f C spread)",
+  char bat[24] = "";
+  if (adc_ != nullptr && battery_readings_ > 0) snprintf(bat, sizeof bat, " | bat %.2f V", battery_v_);
+  ESP_LOGI(TAG, "stats: %s | tc %s | locked %s | ppm %.3f | sync err %.0f us | phase rms %.1f us | %.1f C | model %s (%d pts, %.1f C spread)%s",
            state_text_(st, synced, anchor).c_str(), tc, (st.locked && synced) ? "yes" : "no", st.ppm,
-           st.sync_residual_us, st.rms_err_us, last_temp_, learned ? "learned" : "not yet", npts, spread);
+           st.sync_residual_us, st.rms_err_us, last_temp_, learned ? "learned" : "not yet", npts, spread, bat);
 }
 
 void LtcDevice::note_window_progress_() {

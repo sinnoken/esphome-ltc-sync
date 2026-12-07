@@ -1,0 +1,70 @@
+# SYNTHETIC sample (not a real recording): test 16, board A (base) hotspot lost, timecode continuous: PASS
+# format: <host epoch seconds> <serial line>, like tools/serial_log.py
+1796640000.000 [I][ltc_gen:1371]: stats: base, hotspot timeline, tc 00:08:20:07
+1796640010.000 [I][ltc_gen:1371]: stats: base, hotspot timeline, tc 00:08:30:07
+1796640020.000 [I][ltc_gen:1371]: stats: base, hotspot timeline, tc 00:08:40:07
+1796640030.000 [I][ltc_gen:1371]: stats: base, hotspot timeline, tc 00:08:50:07
+1796640040.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:09:00:07
+1796640050.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:09:10:07
+1796640060.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:09:20:07
+1796640070.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:09:30:07
+1796640080.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:09:40:07
+1796640090.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:09:50:07
+1796640100.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:10:00:07
+1796640110.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:10:10:07
+1796640120.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:10:20:07
+1796640130.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:10:30:07
+1796640140.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:10:40:07
+1796640150.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:10:50:07
+1796640160.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:11:00:07
+1796640170.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:11:10:07
+1796640180.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:11:20:07
+1796640190.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:11:30:07
+1796640200.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:11:40:07
+1796640210.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:11:50:07
+1796640220.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:12:00:07
+1796640230.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:12:10:07
+1796640240.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:12:20:07
+1796640250.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:12:30:07
+1796640260.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:12:40:07
+1796640270.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:12:50:07
+1796640280.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:13:00:07
+1796640290.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:13:10:07
+1796640300.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:13:20:07
+1796640310.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:13:30:07
+1796640320.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:13:40:07
+1796640330.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:13:50:07
+1796640340.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:14:00:07
+1796640350.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:14:10:07
+1796640360.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:14:20:07
+1796640370.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:14:30:07
+1796640380.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:14:40:07
+1796640390.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:14:50:07
+1796640400.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:15:00:07
+1796640410.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:15:10:07
+1796640420.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:15:20:07
+1796640430.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:15:30:07
+1796640440.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:15:40:07
+1796640450.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:15:50:07
+1796640460.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:16:00:07
+1796640470.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:16:10:07
+1796640480.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:16:20:07
+1796640490.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:16:30:07
+1796640500.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:16:40:07
+1796640510.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:16:50:07
+1796640520.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:17:00:07
+1796640530.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:17:10:07
+1796640540.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:17:20:07
+1796640550.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:17:30:07
+1796640560.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:17:40:07
+1796640570.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:17:50:07
+1796640580.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:18:00:07
+1796640590.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:18:10:07
+1796640600.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:18:20:07
+1796640610.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:18:30:07
+1796640620.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:18:40:07
+1796640630.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:18:50:07
+1796640640.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:19:00:07
+1796640650.000 [I][ltc_gen:1371]: stats: base, hotspot lost, free-run, tc 00:19:10:07
+1796640702.500 [I][ltc_gen:1471]: Base: hotspot found, reconnecting
+1796640735.000 [I][ltc_gen:1537]: Base: following the hotspot timeline (receivers jump once)

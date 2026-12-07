@@ -1,0 +1,13 @@
+# SYNTHETIC sample (not a real recording): smoke test, board A, passes
+# format: <host epoch seconds> <serial line>, like tools/serial_log.py
+1796640000.400 [I][app:029]: Running through setup()...
+1796640001.100 [I][app:062]: setup() finished successfully!
+1796640001.300 [I][ltc_gen:166]: Loaded temperature model c0=1.204 c1=-0.0210 c2=0.00030 (learned 28.0..41.0 C)
+1796640010.000 [I][ltc_gen:1374]: stats: online, waiting for sync | tc 00:01:50:07 | locked no | ppm 1.204 | sync err 85 us | phase rms 118.0 us | 38.4 C | model learned (4 pts, 3.1 C spread)
+1796640020.000 [I][ltc_gen:1374]: stats: online, waiting for sync | tc 00:02:00:07 | locked no | ppm 1.204 | sync err 85 us | phase rms 118.0 us | 38.4 C | model learned (4 pts, 3.1 C spread)
+1796640027.800 [I][ltc_gen:829]: Initial sync done, free-running
+1796640030.000 [I][ltc_gen:1374]: stats: online, low power in 29 min | tc 00:02:10:07 | locked no | ppm 1.204 | sync err 85 us | phase rms 118.0 us | 38.4 C | model learned (4 pts, 3.1 C spread)
+1796640040.000 [I][ltc_gen:1374]: stats: online, low power in 29 min | tc 00:02:20:07 | locked no | ppm 1.204 | sync err 85 us | phase rms 118.0 us | 38.4 C | model learned (4 pts, 3.1 C spread)
+1796640050.000 [I][ltc_gen:1374]: stats: online, low power in 29 min | tc 00:02:30:07 | locked yes | ppm 1.204 | sync err 85 us | phase rms 118.0 us | 38.4 C | model learned (4 pts, 3.1 C spread)
+1796640060.000 [I][ltc_gen:1374]: stats: online, low power in 29 min | tc 00:02:40:07 | locked yes | ppm 1.204 | sync err 85 us | phase rms 118.0 us | 38.4 C | model learned (4 pts, 3.1 C spread)
+1796640070.000 [I][ltc_gen:1374]: stats: online, low power in 29 min | tc 00:02:50:07 | locked yes | ppm 1.204 | sync err 85 us | phase rms 118.0 us | 38.4 C | model learned (4 pts, 3.1 C spread)

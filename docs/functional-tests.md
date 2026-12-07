@@ -2,6 +2,126 @@
 
 功能測試的唯一入口：環境準備、每一項的步驟與通過條件、實測紀錄都在這份。進度總表在 [PROGRESS.md 階段 1](../PROGRESS.md)，那裡只打勾、附一行摘要，細節記在本文最後的「實測紀錄」。
 
+## 統一實測階段（2026-12-07 起）
+
+把所有還沒在實機做的測試集中成一次實測階段，分成**兩條互相獨立的軌道**，各自對應不同的版本：
+
+| 軌道 | 證明什麼 | 對應版本 | 記錄方式 | 工具 |
+|---|---|---|---|---|
+| **韌體功能測試** | 軟體行為（裸 XIAO ESP32C3 + 手機熱點 + Mac 就能測；LTC 錄音測試要錄音機但不用自製電路） | 韌體版本（例如 v0.4.0，或 commit） | 每個韌體版本跑一輪，結果記在該版本 | `tools/hwtest.py --track fw` |
+| **電路與硬體測試** | 電路、PCB、外殼 | 硬體版本（`hw-*` tag + 板子設定檔，例如 `hw-carrier-v0.4` = `boards/xiao-esp32c3-carrier-v0.4.json`） | **每改一版硬體就重做**，結果記在該硬體版本 | `tools/hwtest.py --track hw`（只有可腳本化的部分） |
+
+兩條軌道不混記：韌體換版只重跑韌體軌，硬體換版只重跑硬體軌。`hwtest.py` 的 `results.md` 開頭會寫明是哪一軌與哪個版本（`--fw-version` / `--hw-version`）。
+
+### 怎麼跑
+
+```bash
+pip install pyserial numpy                 # numpy 只有 ltc_compare 需要
+python3 tools/hwtest.py --list             # 所有測試、批次、預估時間
+python3 tools/hwtest.py --port A=/dev/cu.usbmodem12201 --port B=/dev/cu.usbmodem12401 \
+    --batch F1 --fw-version v0.4.0 --phone "iPhone 15"      # 批次 F1 全部
+python3 tools/hwtest.py --port A=... --port B=... --test smoke,9,12 --fw-version v0.4.0
+python3 tools/hwtest.py --test 3 --wav 3=rec.wav --fw-version v0.4.0   # 錄音測試，不需要序列埠
+python3 tools/hwtest.py --compare rec.wav                              # 只印 ltc_compare 摘要
+python3 tools/hwtest.py --batch F1 --simulate A=a.log --simulate B=b.log   # 用錄好的 log 乾跑，不接硬體
+```
+
+- **測試韌體**（兩塊相同）：把 `ltc-node.yaml` 複製成 `local/hwtest.yaml`（`local/` 不進 repo），加熱點帳密，`ltc_gen:` 加 `log_stats: 10s`（腳本從 `stats:` 行讀 Sync State、timecode、locked、sync err）和 `usb_keeps_online: false`（插電腦 USB 才不會一直上線）；其他保持預設（Role receiver、Time Source hotspot、Power Mode hybrid、`online_idle_timeout` 預設 5 分鐘）。第 20 項要另一份 `time_of_day: "true"` 的韌體，F2 的第 3、4 項用預設的 `usb_keeps_online: true`。腳本**不需要也不讀取** Wi-Fi 帳密，板子的 log 也不印密碼。
+- 改設定（Role、Time Source、Power Mode、Frame Rate、「Enter Low Power」…）由你在板子的網頁（`http://<名稱>.local`）或 HA 操作；腳本把要做的事印出來，等你按 Enter，之後才開始看 log。**「做完再按 Enter」**：按 Enter 之前出現的 log 不計。
+- 打開序列埠會讓 ESP32-C3（USB-Serial-JTAG）重開機，腳本把「開埠」當成一次開機，開機 log 一起錄；`reset` 步驟用 RTS 重設（盡力而為，不行時腳本會請你按板子的 reset 鍵）。
+- 輸出在 `logs/hwtest-YYYYmmdd-HHMMSS/`（已在 `.gitignore`）：每塊板子完整 log（`log_A.txt`…，每行前是電腦時間，格式同 `serial_log.py`）、`runner.log`、`results.md`（測試 / 結果 / 證據 log 行 / 備註的表格，可直接貼進下方「實測紀錄」）。電腦時間只能看「發生了什麼」，不能量兩塊之間的時間差。
+- 每一步的判斷：`expect`（log 必須在逾時內出現）、`expect_not`（一段時間內不能出現）、`ask`（目視，y / n / s 略過）、timecode 連續檢查（`stats:` 行的 timecode 隨電腦時間前進、不跳號）、`ltc_compare`（錄音，解出比例、matched、峰對峰）。逾時從**最近一次 Enter / reset** 起算（或「接續上一行」）。標「記錄」的項目失敗只記備註、不當失敗。
+- **回填**：測完把 `results.md` 的表格貼進本文最後的「實測紀錄」（標日期、韌體 / 硬體版本、板子、手機），在對應項目的「實測結果」與下面的狀態表更新，再更新 [PROGRESS.md](../PROGRESS.md) 階段 1b / 1c。模擬（`--simulate`）的結果不能標 ✅。`tools/hwtest_samples/` 是人工編的假 log，只用來驗證腳本本身。
+
+### 韌體功能測試（依韌體版本）
+
+目前待測版本：**v0.4.0**（重構部分只做開機冒煙確認，新功能要實測）。每換一版韌體，把下表複製一欄新的版本。
+
+| 編號 | 項目 | 批次 | 腳本 | 韌體版本 | 狀態 |
+|---|---|---|---|---|---|
+| smoke | v0.4.0 開機冒煙確認（含第 2 項 regression） | F1 | 全自動 + 2 個目視 | v0.4.0 | ⬜ |
+| 19 / 19b | 沒人連線 5 分鐘進省電、always_online 不進省電 | F1 | 自動（要 5–6 分鐘等待） | v0.4.0 | ⬜ |
+| 10 | log_stats 狀態行 | F1 | 自動 | v0.4.0 | ⬜ |
+| 5 | 設定同步（regression） | F1 | 自動（最長 17 分鐘） | v0.4.0 | ⬜ |
+| R1 | ESP-NOW 對時（regression） | F1 | 自動 | v0.4.0 | ⬜ |
+| 12 | Role / Time Source 切換 | F1 | 自動 | v0.4.0 | ⬜ |
+| 11 | 對時視窗提早結束 | F1 | 半自動（視窗長度看不到，見下） | v0.4.0 | ⬜ |
+| 9 | Power Mode：always_online / hybrid | F1 | 自動 | v0.4.0 | ⬜ |
+| 13 | 連不到 Wi-Fi 滿 2 分鐘進省電 | F1 | 自動 | v0.4.0 | ⬜ |
+| 14 | 接收器 auto | F1 | 自動 | v0.4.0 | ⬜ |
+| 16 | 基地台：熱點消失後沿用時間軸 | F1 | 自動（含 timecode 不跳號） | v0.4.0 | ⬜ |
+| 15 | 基地台：沒熱點當時鐘、熱點出現後切換 | F1 | 自動 | v0.4.0 | ⬜ |
+| 20 | 時刻當 timecode | F1 | 自動（timecode = Mac 當地時間） | v0.4.0 | ⬜ |
+| 9b | Power Mode：low_power（最後做） | F1 | 自動 | v0.4.0 | ⬜ |
+| 1 | LTC 輸出（4 種 fps） | F2 | ltc_compare | v0.4.0 | ⬜ |
+| 3 | 兩顆同步 >= 30 分鐘 | F2 | ltc_compare + 1 個目視 | v0.4.0 | ⬜ |
+| 4 | 混合版切換 | F2 | ltc_compare + 序列埠 | v0.4.0 | ⬜ |
+
+R4 用新韌體重跑（溫度模型剔除變溫區間後尚未重跑）不在 `hwtest.py` 裡：要加熱器與 35 分鐘連續 log，照 [R4](#r4-溫度補償功能) 的流程，建議在 F1 跑完後另外做，仍記在 v0.4.0。
+
+> 第 18 項（LED 閃燈）、第 17 項（低電量）、第 7、8 項屬電路與硬體軌，不在上表：裸 XIAO 沒有鎖定 LED、沒有電池分壓。
+
+#### 批次 F1：兩塊 XIAO + 手機熱點 + Mac（全部可腳本）
+
+準備：A、B 都是測試韌體（見上）、接 Mac USB、天線接好；手機熱點 2.4 GHz、停在熱點畫面；A、B 兩個序列埠。**照下面的順序跑**（`--batch F1` 就是這個順序，前一項的狀態是後一項的前提；每項的「結束時狀態」寫在最後一欄）。
+
+| 順序 | 項目 | 板子 / 設定 | 你要做的 | 腳本檢查（log / Sync State）與逾時 | 通過 | 結束時狀態 |
+|---|---|---|---|---|---|---|
+| 1 | **smoke** | A、B：測試韌體，hybrid，剛重設；不開網頁 / HA | 熱點開著，Enter | boot log（`setup() finished` 等，20 s）；`Initial sync done, free-running` 各 45 s 內；`stats: .*locked yes` 150 s；`stats: online, low power in N min`；20 s 內沒有 `Guru Meditation`、`esp_now_init failed`、`rmt_new_tx_channel failed`、`Invalid configuration`、`Temperature sensor unavailable`、`took a long time`；讀回 `Loaded temperature model` / `Restored synced settings`（板子存過才有，記錄）；目視：LED、Battery Voltage（沒接就略過） | 兩塊約 30 s 內鎖定、無錯誤 | 兩塊上線、已鎖定 |
+| 2 | **19** 沒人連線 | 接續 smoke 同一次開機，**不連任何 HA / 網頁** | 什麼都不做，等 | `No client connected for 300 s`（330 s）→ `Entering low-power mode`（20 s）→ `stats: free-run`；再重設 B，5 分鐘內連網頁 / HA 並改一個設定：6 分鐘內沒有 `No client connected for` | 無人連線 5 分鐘進省電；有人用不提早 | 兩塊省電中 / B 上線 |
+| 3 | **19b** always_online 不下線 | B：重設後 Power Mode 選 always_online，關掉網頁 | 操作、關網頁 | `Power mode: always_online`；6 分鐘內沒有 `No client connected for` 或 `Entering low-power mode`；按「Enter Low Power」→ `Power mode: hybrid` → `Entering low-power mode` | 5 分鐘後仍上線；按鈕可結束 | B 省電中 |
+| 4 | **10** log_stats | A、B 上線 | （重設兩塊讓它們上線再做） | 整行格式 regex（`stats: <state> \| tc … \| locked … \| ppm … \| sync err … us \| phase rms … us \| … C \| model …`）60 s 內；4 行的間隔 8–12 s；目視：數值和網頁 / HA 一致 | 格式與間隔對 | 不變 |
+| 5 | **5** 設定同步 | A、B 上線，同一個 sync group，`settings_sync` 開 | A 改 Frame Rate 30；B 按 Enter Low Power；A 改 24；（等）；腳本重設 B；A 改回 25 | A `Settings changed locally -> rev N, broadcasting`（30 s）；B `Adopting settings rev N from XXXXXXXX (fps 30)`（90 s，上線中）；省電中 `(fps 24)`（最長 1020 s，下一個校正視窗）；重設後 `Restored synced settings rev N (fps 24)` | B 上線與省電都套用、重開機保留 | fps 25 |
+| 6 | **R1** ESP-NOW 對時 | A：Role = base；B：Time Source = espnow | 兩次選單操作（板子自動重開機） | A `Role: base (applied after restart)`、`stats: base, (hotspot timeline\|own clock), tc`；B `Time source: espnow (applied after restart)`、`Initial sync done, free-running`（120 s）、`locked yes` | B 聽基地台鎖定 | A base、B espnow |
+| 7 | **12** Role / Time Source | 接續 R1 | B Enter Low Power；之後選 wifi → hotspot；A 改 Frame Rate 24 再改回 | `Entering low-power mode` → `stats: free-run.*locked yes`（espnow 省電鎖定）；`Time source: wifi (applied after restart)` → `stats: online \(beacon sync\)`；`Time source: hotspot …` → `Initial sync done`；基地台改設定（記錄）：A `Settings changed locally`、B `Adopting settings rev`、A 重設後 `Restored synced settings rev N (fps 24)` | 三種來源都鎖定、重開機保留；第 4 點只記錄 | A base、B hotspot |
+| 8 | **11** 視窗提早結束 | B 已鎖定 | B Enter Low Power，等 7 分鐘 | `Entering low-power mode`；`stats: free-run .*sync err X us`，\|X\| <= 1000（對時誤差沒變差）；目視：Sync State 的 `syncing` 約 1.5–2 s 而非 3 s | 窗提早結束、誤差沒變差 | B 省電中 |
+| 9 | **9** always_online / hybrid | A、B 上線；先把「Online Time After Power-on」設 5 | A 選 always_online；按 Enter Low Power | `Power mode: always_online`；`stats: online \(always\)`；7 分鐘沒有 `Entering low-power mode`；重設後仍 `online (always)`；按鈕 → `Power mode: hybrid` → `Entering low-power mode`；重設後 `online, low power in N min` | 三種狀態都對、重開機保留 | A hybrid 上線 |
+| 10 | **13** 離線 2 分鐘 | B 上線已鎖定（hotspot 或 espnow） | 關熱點；等；開熱點；再做一輪 always_online | `No Wi-Fi connection for 120 s`（200 s）→ `Entering low-power mode` → 沒有 `Going online`；熱點回來後 `stats: free-run \([01] min since sync\)`（記錄）；always_online 離線 4 分鐘沒有進省電 | 滿 2 分鐘進省電；always_online 不進 | B hybrid |
+| 11 | **14** auto | A base（跟熱點）、B 改 Time Source = auto | 選單；關熱點 | `Time source: auto (applied after restart)`；`waiting for hotspot or base`（記錄）；`Time source: following the hotspot`；關熱點後 `Time source: following the base (ESP-NOW)`（900 s）；`free-run (N min since sync, base)` | 兩個方向切換各一次 | **熱點關著** |
+| 12 | **16** 熱點消失後沿用 | 接續 14（熱點關著） | 等 10 分鐘；再開熱點 | A `stats: base, hotspot lost, free-run`（180 s）；A 10 分鐘的 `stats:` timecode 隨電腦時間前進，沒有 > 0.3 s 的跳動；開熱點後 A `Base: hotspot found, reconnecting` 或 `Base: following the hotspot timeline`；B `Time source: following the hotspot`（14 的第 4 步） | A 不跳號 | 熱點開著 |
+| 13 | **15** 沒熱點當時鐘 | A base、B auto | 關熱點；腳本重設 A；再開熱點 | A `stats: base, own clock`；`Base: no Wi-Fi for 30 s, broadcasting on channel N`（120 s）；B 跟基地台（記錄）；開熱點後 A `Base: hotspot found, reconnecting`（180 s）→ `Base: following the hotspot timeline (receivers jump once)` → `stats: base, hotspot timeline` | 切換各一次、全組跳一次 | 熱點開著 |
+| 14 | **20** 時刻當 timecode | A、B 換成 `time_of_day: "true"` 韌體，`timezone` 和 Mac 相同 | 關熱點 10 秒再開 | A `Timecode anchored to time of day (was off by N ms)`（480 s）；A、B `stats:` 的 timecode 與 Mac 當地時間差 <= 1.5 s；熱點重開後再對一次（記錄） | timecode = 當地時間、全組對齊 | 要刷回一般韌體 |
+| 15 | **9b** low_power | B（一般韌體） | 選 Power Mode = low_power | `Power mode: low_power`；`Entering low-power mode`（200 s）；重設後 120 s 沒有 `Going online`；`stats: free-run\|syncing\|waiting for hotspot` | 不再自己上線、重開機保留 | ⚠️ B 回不到 hybrid |
+
+- **順序備註**：低電量（17）屬硬體軌，不在這裡。9b 一定放最後：選了 low_power 後 B 不會再自己上線，沒有網頁 / HA 可用；要回 hybrid 就 `esptool erase-flash` 重燒（同時清掉學到的熱點名稱與溫度模型），或用 `usb_keeps_online: true` 的韌體插 USB。
+- 第 11 項手動部分：開機第一窗（要 erase flash 後重燒）與 `online_idle_timeout: 0s` 要改 YAML 重燒，不在腳本內；腳本目前看不到視窗長度，只能用 `stats:` 行的 Sync State 與 sync err 間接確認（見 PROGRESS 的 open question）。
+- 第 15 項沒有熱點名稱的基地台（`examples/ltc-master.yaml`）、第 20 項的跨午夜與兩顆錄音對齊，不在腳本內，照各項原文手動做。
+
+#### 批次 F2：錄音介面 / 立體聲錄音機（第 1、3、4 項）
+
+| 項目 | 設定 | 你要做的 | 腳本檢查 | 通過 |
+|---|---|---|---|---|
+| **1** LTC 輸出 | 單顆 node，同一個 LTC 腳接錄音機左右兩聲道（免元件接線，只接 line-in）；Frame Rate 24 / 25 / 29.97df / 30 各錄 1 分鐘 | 存 4 個 WAV | `--wav 1-24=… 1-25=… 1-29.97=… 1-30=…`：`ltc_compare` 解出比例 >= 99 %、1 幀長度符合 fps | 4 種 fps 都解得出、fps 對 |
+| **3** 兩顆同步 | 兩顆左右聲道，同一台錄音機；**行動電源 / 電池供電**（不接電腦 USB）；測試韌體，預設 `usb_keeps_online: true` 沒關係 | 錄 >= 30 分鐘 | `--wav 3=…`：解出 >= 99 %、matched >= 99 %、峰對峰 <= 15 ms（超過 1 ms 記警告）；目視：對照「Saved temperature model」時間點有沒有尖峰 | 見 [第 3 項](#3-兩顆同步) |
+| **4** 混合版切換 | 可和 3 同時錄；B 上線 → Enter Low Power → 最後插 USB 資料線 | 同上；腳本在 B 的序列埠出現後接上 | `--wav 4=…`：解出 >= 99.9 %（不中斷、不跳號）；B `Going online (Wi-Fi, API, OTA)`（60 s，記錄；開序列埠本身會重設板子，看到的也可能是開機 log）；目視：省電時 HA 顯示離線 | 見 [第 4 項](#4-混合版切換) |
+
+### 電路與硬體測試（依硬體版本）
+
+每改一版硬體都要重做。記錄單位是**硬體版本**（`hw-*` tag）+ 板子設定檔；`hwtest.py --track hw` 只覆蓋能腳本化的部分，其他是有勾選欄的清單。目前待測硬體：**hw-carrier-v0.4**（`boards/xiao-esp32c3-carrier-v0.4.json`，尚未打樣）。
+
+| 編號 | 項目 | 批次 | 腳本 | 硬體版本 | 狀態 |
+|---|---|---|---|---|---|
+| 7 | 輸出電平（mic 約 15 mV p-p、line 約 0.6 V p-p） | H2 | 記錄輸入 + 錄音解碼 | hw-carrier-v0.4 | ⬜ |
+| 8 | 麥克風直通雜訊（LT-11：差 <= 1 dB） | H2 | 記錄輸入與比較 | hw-carrier-v0.4 | ⬜ |
+| 17 | 低電量保護門檻（3.5 V 警告、3.3 V 停機） | H1 | 讀 log + 電表比對（需要 UART log） | hw-carrier-v0.4 | ⬜ |
+| bat | 電池電壓讀值準確度 | H1 | 輸入電表與 HA 讀值，比對 <= 50 mV | hw-carrier-v0.4 | ⬜ |
+| usb | USB / 充電偵測腳（GPIO10） | H1 | 目視清單 | hw-carrier-v0.4 | ⬜ |
+| 18 | LED 閃燈亮法與亮度（從韌體軌移來） | H1 | 目視清單 | hw-carrier-v0.4 | ⬜ |
+| cur | 耗電（階段 2 量測；LED 電流差、LT-12） | H3 | 記錄輸入 | hw-carrier-v0.4 | ⬜ |
+| encl | 外殼 / 連接器位置（插頭、USB-C、開關、LED 導光柱、Z_SPLIT） | H3 | 目視清單 | hw-carrier-v0.4 | ⬜ |
+| pcb | 底板 PCB 打樣檢查（[PROGRESS「選用：硬體打樣」](../PROGRESS.md)） | H3 | 目視清單 | hw-carrier-v0.4 | ⬜ |
+
+- **批次 H1（載板 + 可調電源供應器）**：電源接在 BAT；`bat` 設 4.0 / 3.7 / 3.4 V，每個電壓輸入電表值與 HA 的 Battery Voltage，差 <= 50 mV 通過。`17`：腳本從 4.0 V 慢慢降，等 `Low battery: X V`（600 s）、`Battery X V below Y V: LTC off, deep sleep (charge, then power cycle)`（180 s），X 與電表差 <= 0.1 V，停機後 60 s 沒有輸出、電壓回升不會自己開機。⚠️ 低電量保護在 USB 連著時不作用，所以**不能用 USB 序列埠看 log**：需要 USB-UART 轉接器接板子的 log 腳（測試韌體把 logger 改走 UART，避開 LED / 電池腳）；沒有轉接器就用網頁 / HA 手動記，腳本只剩目視問答。
+- **批次 H2**：`7`：Output Level 選 mic、line，示波器量峰對峰（輸入 mV）、LTC 仍可解碼（`--wav 7=…`）、重開機後設定保留；`8`：關機 / 自己跑 / 對時中各錄 60 秒，輸入三段底噪（dBFS），自己跑與對時中相對關機差 <= 1 dB。方法見 [hardware.md 的驗證方法](hardware.md)。
+- **批次 H3**：電流計 / 外殼 / PCB，沒有 log，腳本只當清單並產生 `results.md`。
+- 用法：`python3 tools/hwtest.py --track hw --hw-version hw-carrier-v0.4 [--port A=…]`（也可 `--batch H1`、`--test 17`）。
+
+### 腳本沒涵蓋的
+
+- R4 用新韌體重跑（加熱器、35 分鐘連續 log）。
+- 第 15 項沒有熱點名稱的基地台、第 20 項跨午夜與錄音對齊、第 11 項開機第一窗。
+- 第 6 項 OTA 略過（見該項）。
+
 ## 原則
 
 - **功能測試是證明功能會動，不是量誤差。** 每項只看「有沒有動作、log 對不對」。精度、漂移、溫度補償的效果、耗電等數值放到 [PROGRESS.md 階段 2（量測基準）](../PROGRESS.md)。
@@ -82,6 +202,8 @@
 | A2 | 編解碼的時間細節（LTC 壓力測試） | ✅ 2026-12-06 |
 | A3 | ESP-NOW 音訊保護掃描（重送 / 冗餘 / 人工掉包） | ✅ 2026-12-06 |
 | A4 | 時間分散冗餘（對連續掉包） | ✅ 2026-12-06 |
+
+> 2026-12-07 起，尚未實機測的項目統一在上面的「統一實測階段」跑：韌體軌（smoke、1、3、4、9–16、19、20）與電路 / 硬體軌（7、8、17、18、電池讀值、USB 偵測、耗電、外殼、PCB）分開記錄；結果仍回填到各項下面的「實測結果」與這張表。
 
 ### 1. LTC 輸出
 

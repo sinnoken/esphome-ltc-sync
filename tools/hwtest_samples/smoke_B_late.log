@@ -1,0 +1,12 @@
+# SYNTHETIC sample (not a real recording): smoke test, board B locks only after 71 s (expected: FAIL on the 45 s limit)
+# format: <host epoch seconds> <serial line>, like tools/serial_log.py
+1796640000.600 [I][app:029]: Running through setup()...
+1796640001.300 [I][app:062]: setup() finished successfully!
+1796640010.000 [I][ltc_gen:1374]: stats: online, waiting for sync | tc 00:01:50:07 | locked no | ppm 1.204 | sync err 85 us | phase rms 118.0 us | 38.4 C | model learned (4 pts, 3.1 C spread)
+1796640020.000 [I][ltc_gen:1374]: stats: online, waiting for sync | tc 00:02:00:07 | locked no | ppm 1.204 | sync err 85 us | phase rms 118.0 us | 38.4 C | model learned (4 pts, 3.1 C spread)
+1796640030.000 [I][ltc_gen:1374]: stats: online, waiting for sync | tc 00:02:10:07 | locked no | ppm 1.204 | sync err 85 us | phase rms 118.0 us | 38.4 C | model learned (4 pts, 3.1 C spread)
+1796640040.000 [I][ltc_gen:1374]: stats: online, waiting for sync | tc 00:02:20:07 | locked no | ppm 1.204 | sync err 85 us | phase rms 118.0 us | 38.4 C | model learned (4 pts, 3.1 C spread)
+1796640050.000 [I][ltc_gen:1374]: stats: online, waiting for sync | tc 00:02:30:07 | locked no | ppm 1.204 | sync err 85 us | phase rms 118.0 us | 38.4 C | model learned (4 pts, 3.1 C spread)
+1796640060.000 [I][ltc_gen:1374]: stats: online, waiting for sync | tc 00:02:40:07 | locked no | ppm 1.204 | sync err 85 us | phase rms 118.0 us | 38.4 C | model learned (4 pts, 3.1 C spread)
+1796640070.000 [I][ltc_gen:1374]: stats: online, waiting for sync | tc 00:02:50:07 | locked no | ppm 1.204 | sync err 85 us | phase rms 118.0 us | 38.4 C | model learned (4 pts, 3.1 C spread)
+1796640071.200 [I][ltc_gen:829]: Initial sync done, free-running

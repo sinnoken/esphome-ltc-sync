@@ -1,0 +1,15 @@
+# SYNTHETIC sample (not a real recording): test 16, board B (auto) follows the base, then the hotspot again
+# format: <host epoch seconds> <serial line>, like tools/serial_log.py
+1796640020.000 [I][ltc_gen:746]: Time source: following the base (ESP-NOW)
+1796640030.000 [I][ltc_gen:1374]: stats: free-run (3 min since sync, base) | tc 00:08:50:07 | locked yes | ppm 0.9 | sync err 40 us | phase rms 120.0 us | 36.0 C | model learned (4 pts, 3.1 C spread)
+1796640090.000 [I][ltc_gen:1374]: stats: free-run (3 min since sync, base) | tc 00:09:50:07 | locked yes | ppm 0.9 | sync err 40 us | phase rms 120.0 us | 36.0 C | model learned (4 pts, 3.1 C spread)
+1796640150.000 [I][ltc_gen:1374]: stats: free-run (3 min since sync, base) | tc 00:10:50:07 | locked yes | ppm 0.9 | sync err 40 us | phase rms 120.0 us | 36.0 C | model learned (4 pts, 3.1 C spread)
+1796640210.000 [I][ltc_gen:1374]: stats: free-run (3 min since sync, base) | tc 00:11:50:07 | locked yes | ppm 0.9 | sync err 40 us | phase rms 120.0 us | 36.0 C | model learned (4 pts, 3.1 C spread)
+1796640270.000 [I][ltc_gen:1374]: stats: free-run (3 min since sync, base) | tc 00:12:50:07 | locked yes | ppm 0.9 | sync err 40 us | phase rms 120.0 us | 36.0 C | model learned (4 pts, 3.1 C spread)
+1796640330.000 [I][ltc_gen:1374]: stats: free-run (3 min since sync, base) | tc 00:13:50:07 | locked yes | ppm 0.9 | sync err 40 us | phase rms 120.0 us | 36.0 C | model learned (4 pts, 3.1 C spread)
+1796640390.000 [I][ltc_gen:1374]: stats: free-run (3 min since sync, base) | tc 00:14:50:07 | locked yes | ppm 0.9 | sync err 40 us | phase rms 120.0 us | 36.0 C | model learned (4 pts, 3.1 C spread)
+1796640450.000 [I][ltc_gen:1374]: stats: free-run (3 min since sync, base) | tc 00:15:50:07 | locked yes | ppm 0.9 | sync err 40 us | phase rms 120.0 us | 36.0 C | model learned (4 pts, 3.1 C spread)
+1796640510.000 [I][ltc_gen:1374]: stats: free-run (3 min since sync, base) | tc 00:16:50:07 | locked yes | ppm 0.9 | sync err 40 us | phase rms 120.0 us | 36.0 C | model learned (4 pts, 3.1 C spread)
+1796640570.000 [I][ltc_gen:1374]: stats: free-run (3 min since sync, base) | tc 00:17:50:07 | locked yes | ppm 0.9 | sync err 40 us | phase rms 120.0 us | 36.0 C | model learned (4 pts, 3.1 C spread)
+1796640630.000 [I][ltc_gen:1374]: stats: free-run (3 min since sync, base) | tc 00:18:50:07 | locked yes | ppm 0.9 | sync err 40 us | phase rms 120.0 us | 36.0 C | model learned (4 pts, 3.1 C spread)
+1796640770.300 [I][ltc_gen:746]: Time source: following the hotspot

@@ -20,3 +20,4 @@ firmware/idf/sdkconfig
 firmware/idf/sdkconfig.old
 firmware/idf/managed_components/
 firmware/idf/dependencies.lock
+logs/
