@@ -17,12 +17,14 @@ struct __attribute__((packed)) Pkt {
   uint16_t size;
   uint16_t pps;  // 0 = flood
   uint32_t seq;
+  int8_t txp;    // TX power limit in dBm for this case, 0 = default
 };
 
 class EspnowBench : public Component {
  public:
   void set_tx(bool tx) { tx_ = tx; }
   void set_channel(uint8_t c) { channel_ = c; }
+  void set_suite(uint8_t s) { suite_ = s; }
   void setup() override;
   void loop() override;
   float get_setup_priority() const override { return setup_priority::LATE; }
@@ -36,6 +38,7 @@ class EspnowBench : public Component {
 
   bool tx_{true};
   uint8_t channel_{1};
+  uint8_t suite_{0};  // 0 base (R2), 1 phy (R2b rate sweep), 2 sat (R2b TX power sweep)
 };
 
 }  // namespace espnow_bench

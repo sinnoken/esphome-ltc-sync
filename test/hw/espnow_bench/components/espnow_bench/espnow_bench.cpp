@@ -1,9 +1,15 @@
-// ESP-NOW bandwidth test (docs/functional-tests.md, test R2). Not product code.
-// TX broadcasts 12 cases of 5 s each, in rounds: flood (next packet after the
-// send callback) at 1M / 11M / 24M / MCS7 with 250 B and 1470 B payloads (v2),
-// then paced 100 pkt/s x 250 B and 50 pkt/s x 1000 B at 1M and 24M.
+// ESP-NOW bandwidth test (docs/functional-tests.md, tests R2 and R2b). Not product code.
+// TX broadcasts its suite in rounds:
+//  - base (R2, 12 cases x 5 s): flood (next packet after the send callback) at
+//    1M / 11M / 24M / MCS7 with 250 B and 1470 B payloads (v2), then paced
+//    100 pkt/s x 250 B and 50 pkt/s x 1000 B at 1M and 24M.
+//  - phy (R2b, 11 cases x 20 s): the audio stream's shape (1322 B at 54 pkt/s)
+//    at 11M, 6M, 12M, 18M, 24M, 36M, 54M, MCS0, MCS3, MCS5, MCS7.
+//  - sat (R2b, 12 cases x 10 s): 1322 B at 54 pkt/s at 11M / 24M / MCS7, each
+//    with the TX power limited to 20 / 14 / 8 / 2 dBm (near-range saturation).
 // RX prints one "RX round=.. case=.." line per case (loss from sequence gaps,
-// goodput, RSSI); both print the chip temperature every 5 s ("TEMP").
+// goodput, RSSI, TX power, burst-length histogram of consecutive losses); both
+// print the chip temperature every 5 s ("TEMP").
 #include "espnow_bench.h"
 #include "esphome/core/log.h"
 #include <cstring>
@@ -26,15 +32,40 @@ static const Rate RATES[] = {
     {WIFI_PHY_MODE_11B, WIFI_PHY_RATE_11M_L, "11M"},
     {WIFI_PHY_MODE_11G, WIFI_PHY_RATE_24M, "24M"},
     {WIFI_PHY_MODE_HT20, WIFI_PHY_RATE_MCS7_SGI, "MCS7"},
+    {WIFI_PHY_MODE_11G, WIFI_PHY_RATE_6M, "6M"},     // 4
+    {WIFI_PHY_MODE_11G, WIFI_PHY_RATE_12M, "12M"},   // 5
+    {WIFI_PHY_MODE_11G, WIFI_PHY_RATE_18M, "18M"},   // 6
+    {WIFI_PHY_MODE_11G, WIFI_PHY_RATE_36M, "36M"},   // 7
+    {WIFI_PHY_MODE_11G, WIFI_PHY_RATE_54M, "54M"},   // 8
+    {WIFI_PHY_MODE_HT20, WIFI_PHY_RATE_MCS0_LGI, "MCS0"},  // 9
+    {WIFI_PHY_MODE_HT20, WIFI_PHY_RATE_MCS3_LGI, "MCS3"},  // 10
+    {WIFI_PHY_MODE_HT20, WIFI_PHY_RATE_MCS5_LGI, "MCS5"},  // 11
 };
-struct Case { uint8_t rate_idx; uint16_t size; uint16_t pps; };
-static const Case CASES[] = {
-    {0, 250, 0}, {1, 250, 0}, {2, 250, 0}, {3, 250, 0},
-    {0, 1470, 0}, {1, 1470, 0}, {2, 1470, 0}, {3, 1470, 0},
-    {0, 250, 100}, {2, 250, 100}, {0, 1000, 50}, {2, 1000, 50},
+struct Case { uint8_t rate_idx; uint16_t size; uint16_t pps; int8_t txp; };  // txp 0 = default
+static const Case CASES_BASE[] = {
+    {0, 250, 0, 0}, {1, 250, 0, 0}, {2, 250, 0, 0}, {3, 250, 0, 0},
+    {0, 1470, 0, 0}, {1, 1470, 0, 0}, {2, 1470, 0, 0}, {3, 1470, 0, 0},
+    {0, 250, 100, 0}, {2, 250, 100, 0}, {0, 1000, 50, 0}, {2, 1000, 50, 0},
 };
-static const int N_CASES = sizeof(CASES) / sizeof(CASES[0]);
-static const int64_t CASE_US = 5000000;
+// The audio stream: 7 SBC frames (644 B) + 1 redundant copy + headers = 1322 B every 18.7 ms.
+static const uint16_t AUDIO_SIZE = 1322, AUDIO_PPS = 54;
+static const Case CASES_PHY[] = {
+    {1, AUDIO_SIZE, AUDIO_PPS, 0}, {4, AUDIO_SIZE, AUDIO_PPS, 0}, {5, AUDIO_SIZE, AUDIO_PPS, 0},
+    {6, AUDIO_SIZE, AUDIO_PPS, 0}, {2, AUDIO_SIZE, AUDIO_PPS, 0}, {7, AUDIO_SIZE, AUDIO_PPS, 0},
+    {8, AUDIO_SIZE, AUDIO_PPS, 0}, {9, AUDIO_SIZE, AUDIO_PPS, 0}, {10, AUDIO_SIZE, AUDIO_PPS, 0},
+    {11, AUDIO_SIZE, AUDIO_PPS, 0}, {3, AUDIO_SIZE, AUDIO_PPS, 0},
+};
+static const Case CASES_SAT[] = {
+    {1, AUDIO_SIZE, AUDIO_PPS, 20}, {1, AUDIO_SIZE, AUDIO_PPS, 14}, {1, AUDIO_SIZE, AUDIO_PPS, 8}, {1, AUDIO_SIZE, AUDIO_PPS, 2},
+    {2, AUDIO_SIZE, AUDIO_PPS, 20}, {2, AUDIO_SIZE, AUDIO_PPS, 14}, {2, AUDIO_SIZE, AUDIO_PPS, 8}, {2, AUDIO_SIZE, AUDIO_PPS, 2},
+    {3, AUDIO_SIZE, AUDIO_PPS, 20}, {3, AUDIO_SIZE, AUDIO_PPS, 14}, {3, AUDIO_SIZE, AUDIO_PPS, 8}, {3, AUDIO_SIZE, AUDIO_PPS, 2},
+};
+struct Suite { const Case *cases; int n; int64_t case_us; const char *name; };
+static const Suite SUITES[] = {
+    {CASES_BASE, sizeof(CASES_BASE) / sizeof(Case), 5000000, "base"},
+    {CASES_PHY, sizeof(CASES_PHY) / sizeof(Case), 20000000, "phy"},
+    {CASES_SAT, sizeof(CASES_SAT) / sizeof(Case), 10000000, "sat"},
+};
 
 static SemaphoreHandle_t g_sent = nullptr;
 static temperature_sensor_handle_t g_ts = nullptr;
@@ -43,8 +74,10 @@ static volatile uint32_t g_cb_fail = 0;
 
 // rx accumulation (written in the wifi task, read in loop)
 struct Acc {
-  bool active; uint16_t round; uint8_t case_id; uint8_t rate_idx; uint16_t size; uint16_t pps;
-  uint32_t n, seq_min, seq_max; uint64_t bytes; int64_t t_first, t_last; int32_t rssi_sum; int8_t rssi_min;
+  bool active; uint16_t round; uint8_t case_id; uint8_t rate_idx; uint16_t size; uint16_t pps; int8_t txp;
+  uint32_t n, seq_min, seq_max, seq_last; uint64_t bytes; int64_t t_first, t_last; int32_t rssi_sum; int8_t rssi_min;
+  uint32_t burst[4];  // runs of consecutive lost packets: 1, 2, 3-5, 6+
+  uint32_t max_gap;
 };
 static portMUX_TYPE g_mux = portMUX_INITIALIZER_UNLOCKED;
 static Acc g_cur = {}, g_done = {};
@@ -71,9 +104,15 @@ void EspnowBench::recv_cb_(const esp_now_recv_info_t *info, const uint8_t *data,
   if (!g_cur.active) {
     g_cur = {};
     g_cur.active = true; g_cur.round = p.round; g_cur.case_id = p.case_id; g_cur.rate_idx = p.rate_idx;
-    g_cur.size = p.size; g_cur.pps = p.pps; g_cur.seq_min = p.seq; g_cur.seq_max = p.seq; g_cur.t_first = now;
+    g_cur.size = p.size; g_cur.pps = p.pps; g_cur.txp = p.txp; g_cur.seq_min = p.seq; g_cur.seq_max = p.seq;
+    g_cur.seq_last = p.seq; g_cur.t_first = now;
     g_cur.rssi_min = 0;
+  } else if (p.seq > g_cur.seq_last + 1) {
+    uint32_t gap = p.seq - g_cur.seq_last - 1;  // one broadcast sender: packets arrive in order
+    g_cur.burst[gap == 1 ? 0 : gap == 2 ? 1 : gap <= 5 ? 2 : 3]++;
+    if (gap > g_cur.max_gap) g_cur.max_gap = gap;
   }
+  if (p.seq > g_cur.seq_last) g_cur.seq_last = p.seq;
   g_cur.n++;
   g_cur.bytes += len;
   if (p.seq < g_cur.seq_min) g_cur.seq_min = p.seq;
@@ -88,10 +127,11 @@ static void print_acc(const Acc &a) {
   uint32_t expect = a.seq_max - a.seq_min + 1;
   double dur = (a.t_last - a.t_first) / 1e6;
   double kbps = dur > 0 ? a.bytes * 8.0 / dur / 1000.0 : 0;
-  ESP_LOGI(TAG, "RX round=%u case=%u rate=%s size=%u pps=%u rx=%u expect=%u loss=%.2f%% goodput=%.1fkbps pkt/s=%.1f rssi_avg=%.1f rssi_min=%d dur=%.2fs",
+  ESP_LOGI(TAG, "RX round=%u case=%u rate=%s size=%u pps=%u rx=%u expect=%u loss=%.2f%% goodput=%.1fkbps pkt/s=%.1f rssi_avg=%.1f rssi_min=%d dur=%.2fs txp=%d bursts=%u/%u/%u/%u maxgap=%u",
            a.round, a.case_id, RATES[a.rate_idx].name, a.size, a.pps, (unsigned) a.n, (unsigned) expect,
            100.0 * (1.0 - (double) a.n / expect), kbps, dur > 0 ? a.n / dur : 0, (double) a.rssi_sum / a.n,
-           a.rssi_min, dur);
+           a.rssi_min, dur, a.txp, (unsigned) a.burst[0], (unsigned) a.burst[1], (unsigned) a.burst[2],
+           (unsigned) a.burst[3], (unsigned) a.max_gap);
 }
 
 void EspnowBench::setup() {
@@ -111,7 +151,8 @@ void EspnowBench::setup() {
   ESP_ERROR_CHECK_WITHOUT_ABORT(esp_now_init());
   uint32_t ver = 0;
   esp_now_get_version(&ver);
-  ESP_LOGI(TAG, "ESP-NOW version %u, role %s, channel %u", (unsigned) ver, tx_ ? "TX" : "RX", channel_);
+  ESP_LOGI(TAG, "ESP-NOW version %u, role %s, channel %u, suite %s", (unsigned) ver, tx_ ? "TX" : "RX", channel_,
+           tx_ ? SUITES[suite_].name : "-");
   if (tx_) {
     esp_now_peer_info_t peer = {};
     memcpy(peer.peer_addr, BCAST, 6);
@@ -132,9 +173,18 @@ void EspnowBench::tx_task_() {
   static uint8_t buf[1470];
   memset(buf, 0x55, sizeof(buf));
   vTaskDelay(pdMS_TO_TICKS(3000));
+  const Suite &su = SUITES[suite_];
+  int8_t txp_set = -1;
   for (uint16_t round = 1;; round++) {
-    for (int c = 0; c < N_CASES; c++) {
-      const Case &cs = CASES[c];
+    for (int c = 0; c < su.n; c++) {
+      const Case &cs = su.cases[c];
+      int8_t txp = cs.txp ? cs.txp : 20;  // 20 dBm = the default limit
+      if (txp != txp_set) {
+        esp_err_t pe = esp_wifi_set_max_tx_power(txp * 4);  // unit 0.25 dBm
+        if (pe != ESP_OK) ESP_LOGW(TAG, "tx power %d dBm: %s", txp, esp_err_to_name(pe));
+        txp_set = txp;
+        vTaskDelay(pdMS_TO_TICKS(50));
+      }
       esp_now_rate_config_t rc = {};
       rc.phymode = RATES[cs.rate_idx].mode;
       rc.rate = RATES[cs.rate_idx].rate;
@@ -146,14 +196,14 @@ void EspnowBench::tx_task_() {
       uint32_t fail0 = g_cb_fail;
       int64_t t0 = esp_timer_get_time(), next = t0;
       int64_t period = cs.pps ? 1000000 / cs.pps : 0;
-      while (esp_timer_get_time() - t0 < CASE_US) {
+      while (esp_timer_get_time() - t0 < su.case_us) {
         if (period) {
           int64_t now = esp_timer_get_time();
           while (next - now > 2000) { vTaskDelay(1); now = esp_timer_get_time(); }
           if (next > now) esp_rom_delay_us(next - now);
           next += period;
         }
-        Pkt p = {MAGIC, round, (uint8_t) c, cs.rate_idx, cs.size, cs.pps, sent};
+        Pkt p = {MAGIC, round, (uint8_t) c, cs.rate_idx, cs.size, cs.pps, sent, cs.txp};
         memcpy(buf, &p, sizeof(p));
         xSemaphoreTake(g_sent, 0);
         if (esp_now_send(BCAST, buf, cs.size) != ESP_OK) {
@@ -165,9 +215,9 @@ void EspnowBench::tx_task_() {
         if (xSemaphoreTake(g_sent, pdMS_TO_TICKS(100)) != pdTRUE) timeouts++;
       }
       double dur = (esp_timer_get_time() - t0) / 1e6;
-      ESP_LOGI(TAG, "TX round=%u case=%u rate=%s size=%u pps=%u sent=%u pkt/s=%.1f offered=%.1fkbps send_err=%u cb_fail=%u cb_timeout=%u",
-               round, c, RATES[cs.rate_idx].name, cs.size, cs.pps, (unsigned) sent, sent / dur, sent * cs.size * 8.0 / dur / 1000.0,
-               (unsigned) err, (unsigned) (g_cb_fail - fail0), (unsigned) timeouts);
+      ESP_LOGI(TAG, "TX round=%u case=%u rate=%s size=%u pps=%u txp=%d sent=%u pkt/s=%.1f offered=%.1fkbps send_err=%u cb_fail=%u cb_timeout=%u",
+               round, c, RATES[cs.rate_idx].name, cs.size, cs.pps, cs.txp, (unsigned) sent, sent / dur,
+               sent * cs.size * 8.0 / dur / 1000.0, (unsigned) err, (unsigned) (g_cb_fail - fail0), (unsigned) timeouts);
       vTaskDelay(pdMS_TO_TICKS(1000));
     }
   }

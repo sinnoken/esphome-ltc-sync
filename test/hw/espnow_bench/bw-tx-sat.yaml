@@ -1,0 +1,18 @@
+# ESP-NOW PHY test, sender (docs/functional-tests.md, test R2b, suite sat).
+# Not a product config. Board A. Build: esphome run bw-tx-sat.yaml (receiver: bw-rx.yaml)
+esphome:
+  name: bw-tx-sat
+esp32:
+  board: seeed_xiao_esp32c3
+  framework:
+    type: esp-idf
+logger:
+  level: INFO
+external_components:
+  - source:
+      type: local
+      path: components
+espnow_bench:
+  role: tx
+  channel: 1
+  suite: sat
