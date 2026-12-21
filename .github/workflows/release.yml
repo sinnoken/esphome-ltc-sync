@@ -29,6 +29,7 @@ env:
   IDF_VERSION: "v5.5.6"          # same as CI (native firmware)
 permissions:
   contents: write
+  issues: read      # release notes come from the milestone's closed issues
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -44,9 +45,12 @@ jobs:
             echo "$f: $v"
             [ "$v" = "$TAG" ] || { echo "::error file=$f::project_version $v != tag $TAG"; exit 1; }
           done
-      - name: CHANGELOG must have a section for the tag
+      - name: a milestone named like the tag must exist (release notes come from its closed issues)
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
         run: |
-          grep -qF "## ${TAG} " CHANGELOG.md || { echo "::error::no '## ${TAG} ' section in CHANGELOG.md"; exit 1; }
+          base="${TAG%%-*}"
+          titles=$(curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/milestones?state=all&per_page=100" | python3 -c 'import json,sys; print("\n".join(m["title"] for m in json.load(sys.stdin)))')
+          echo "$titles" | grep -qxF "$TAG" || echo "$titles" | grep -qxF "$base" || { echo "::error::no milestone named $TAG (or $base)"; exit 1; }
       - name: ESPHOME_VERSION and IDF_VERSION must match ci.yml
         run: |
           grep -q "ESPHOME_VERSION: \"${ESPHOME_VERSION}\"" .github/workflows/ci.yml || { echo "::error::ESPHOME_VERSION differs from ci.yml"; exit 1; }
@@ -114,6 +118,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with: { path: dist }
       - name: ESP Web Tools manifests and release notes
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
         run: python3 tools/release_notes.py
       - uses: softprops/action-gh-release@v3
         with:
@@ -144,7 +149,7 @@ jobs:
       - uses: actions/download-artifact@v8
         with: { path: dist }
       - name: ESP Web Tools manifests
-        run: python3 tools/release_notes.py > /dev/null
+        run: python3 tools/release_notes.py --manifests-only
       - run: python3 tools/build_flasher.py dist site
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

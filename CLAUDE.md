@@ -8,24 +8,34 @@ ESPHome external component (`components/ltc_gen`): an ESP32 generates SMPTE LTC,
 - Everything written into the repo is English: code comments, all Markdown files, commit messages. **Exception: the root `README.md` stays Traditional Chinese.**
 - Runtime strings shown to the user (e.g. prompts and reports printed by `tools/hwtest.py`) may stay Chinese; do not change them unless asked.
 
+## Goal and principles
+
+- **The only hard target**: over 24 hours, timecode error between nodes ≤ 15 ms (worst case is two nodes drifting in opposite directions, so each gets about 7.5 ms).
+- **Everything else favors low power**: sync interval, window length, CPU frequency, online time, LED, log level. Tune toward lower power as long as measurements still hold 15 ms.
+- **Eliminate drift at the lowest layer**: only `SyncClock` (offset, rate, temperature) makes timing decisions; the waveform engine only converts common time to RMT ticks; LTC encoding, output level, ESPHome and settings sync only convert and must not affect timing.
+- **Time source**: phone-hotspot beacon TSF first, a normal Wi-Fi AP second, ESP-NOW base as backup. No GPS.
+- **Fixes before additions; freeze features during hardware verification** (bug fixes only), so unverified changes do not pile up.
+- **Only risky items get a dedicated hardware test**; bare-XIAO tests come before carrier-board tests.
+- **Do physical measurements together** (current, noise floor, crosstalk, levels) once firmware and circuit are stable, not piecemeal.
+
 ## Before starting work
 
-1. Read `PROGRESS.md` first: current version, handoff (next steps), what has been verified on hardware, the functional test list, deferred items.
+1. See what is open: `gh issue list --milestone v0.5.0` (and `hw-carrier-v0.4`, `Backlog`); what is verified on hardware: `docs/dev/status.md`.
 2. Before changing related behavior, check `docs/dev/decisions.md` (design decisions). Do not overturn a decision there unless the user explicitly asks; to change one, add a new row to that table with the decision and the reason.
 
 ## Issues and milestones
 
 - Work is tracked as GitHub issues grouped by milestone: `v0.5.0`, `hw-carrier-v0.4` (hardware track), `Backlog`. Labels: `hw-test` (needs a run on real hardware by the user), `needs-decision` (waiting for the user), `audio`, `hardware`, plus the GitHub defaults. List with `gh issue list --milestone <name>`.
 - Before starting a task, find or open its issue. Commits reference it (`Refs #n`, or `Fixes #n` when the commit completes it).
-- Results, measured data summaries, blockers and decisions go into an issue comment (English); raw data still goes into `docs/dev/test-results/<date>.md`, and PROGRESS.md keeps the one-line status. The repo is public: never post credentials, hotspot names or anything from `local/`.
+- Results, measured data summaries, blockers and decisions go into an issue comment (English); raw data still goes into `docs/dev/test-results/<date>.md`, and the matching row of `docs/dev/status.md` is updated. The repo is public: never post credentials, hotspot names or anything from `local/`.
 - Subagents get the issue number in their brief, read the issue first, and report back as an issue comment as well. Only the lead session closes issues, after checking the work.
 - Decisions (`needs-decision`): ask the user with the AskUserQuestion dialog, options with trade-offs, recommended option first. Only when the user asks for it, a Fable advisor subagent prepares the options and recommendation first (reading the issue, the relevant code and data, and `docs/dev/decisions.md`), and the lead checks it before asking. The decision is written into the issue (and a row in `docs/dev/decisions.md` if it is a design decision); only then is the issue closed or moved.
 
 ## Keeping progress up to date
 
-- Whenever work produces a result (feature done, test passed or failed, user reports measured data, a decision changes), update `PROGRESS.md`: status table, tick the test list with a one-line result summary, last-updated date. Decisions go into `docs/dev/decisions.md`; raw hardware-test data goes into `docs/dev/test-results/<date>.md` (one file per day), not into PROGRESS.md.
+- There is no PROGRESS.md (removed 2026-12-21): tasks, plans and results live in GitHub issues. Whenever work produces a result (feature done, test passed or failed, user reports measured data, a decision changes): comment on / close the issue, update the row in `docs/dev/status.md`, decisions go into `docs/dev/decisions.md`, raw hardware-test data into `docs/dev/test-results/<date>.md` (one file per day).
 - Hardware status may be marked ✅ only from data or logs the user provides; otherwise it stays ⬜. Simulation or a passing build is not hardware verification.
-- On release, also update `CHANGELOG.md`, `project_version` in the root `ltc-node.yaml`, and `PROJECT_VER` in `firmware/idf/CMakeLists.txt`.
+- There is no CHANGELOG.md (removed 2026-12-21): release notes are generated from the closed issues of the milestone named like the tag. Give user-visible changes an issue with a title a user understands. On release, update `project_version` in the root `ltc-node.yaml`, `PROJECT_VER` in `firmware/idf/CMakeLists.txt`, and the current version in `docs/dev/status.md`.
 
 ## Layout
 

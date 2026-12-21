@@ -1,6 +1,6 @@
 # Power and consumption estimates
 
-Moved out of PROGRESS.md. All numbers are estimates; add measured values next to them once measured.
+All numbers are estimates; add measured values next to them once measured.
 
 ## Dynamic frequency scaling (DFS) details (phase 3, deferred)
 

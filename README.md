@@ -2,7 +2,7 @@
 
 用 ESP32 + ESPHome 做的**無線同步 SMPTE LTC timecode 產生器**。每台相機（和錄音機）各掛一顆，用手機熱點或一顆 ESP32 master 當時間基準，校正後**關掉無線電自己跑**，靠電池就能撐一整天以上。
 
-> ⚠️ 狀態：所有 YAML 都在 GitHub CI 完整編譯；核心演算法有主機端測試與 24 小時閉迴路模擬。2026-12-06 起在兩塊 XIAO ESP32C3 上做功能測試，熱點與 ESP-NOW 對時等已通過，**LTC 錄音比對（多台實際同步誤差）還沒做**。XIAO ESP32C3 一定要接 U.FL 天線。正式拍攝前請先照 [docs/dev/functional-tests.md](docs/dev/functional-tests.md) 做功能測試；進度見 [PROGRESS.md](PROGRESS.md) 與 GitHub issues。
+> ⚠️ 狀態：所有 YAML 都在 GitHub CI 完整編譯；核心演算法有主機端測試與 24 小時閉迴路模擬。2026-12-06 起在兩塊 XIAO ESP32C3 上做功能測試，熱點與 ESP-NOW 對時等已通過，**LTC 錄音比對（多台實際同步誤差）還沒做**。XIAO ESP32C3 一定要接 U.FL 天線。正式拍攝前請先照 [docs/dev/functional-tests.md](docs/dev/functional-tests.md) 做功能測試；進度見 [docs/dev/status.md](docs/dev/status.md) 與 [GitHub issues](https://github.com/sinnoken/esphome-ltc-sync/milestones)。
 
 ![LTC 同步架構：手機熱點 beacon → 各 node（RMT 產生 LTC）→ 相機 mic in / 錄音機空軌 → 後製用 LTC 自動對齊](docs/img/architecture.png)
 
@@ -12,7 +12,7 @@
 2. **燒錄**：到 [GitHub Releases](https://github.com/sinnoken/esphome-ltc-sync/releases) 下載 `ltc-node-esphome-esp32c3-<版本>.factory.bin`，用 [web.esphome.io](https://web.esphome.io) 燒進去；或自己編譯（見下方「燒錄」）。Release 只附 `ltc-node.yaml` 的韌體；要改預設的電源模式（`power_mode`）或其他 substitutions 就自己編，或燒錄後在 HA 改。
 3. **設定 Wi-Fi（混合版第一次）**：用 [web.esphome.io](https://web.esphome.io) 的 improv（USB），或連 node 自己開的備援熱點（ESPHome 預設名稱，含裝置名稱），把 Wi-Fi 設成你的手機熱點；node 上線時會學到熱點名稱，之後 `power_mode: low_power` 也不用再上線。
 4. **開熱點**：手機熱點設成 2.4 GHz，node 開機後約 30 秒鎖定（LED 亮，實測 26–29 秒：初始視窗 12 秒加 Wi-Fi 連線）。
-5. **功能測試**：照 [docs/dev/functional-tests.md](docs/dev/functional-tests.md) 逐項確認（進度見 [PROGRESS.md 階段 1](PROGRESS.md)）。
+5. **功能測試**：照 [docs/dev/functional-tests.md](docs/dev/functional-tests.md) 逐項確認（進度見 [GitHub issue](https://github.com/sinnoken/esphome-ltc-sync/milestones) 與 [docs/dev/status.md](docs/dev/status.md)）。
 
 ## 特色
 
@@ -91,7 +91,7 @@ ltc_gen:
 
 **開發文件**（`docs/dev/`、各資料夾的 README，英文）
 
-- [PROGRESS.md](PROGRESS.md)：進度、交接與待辦（任務在 GitHub issue，依 milestone 分組）
+- [status.md](docs/dev/status.md)：各功能的實機驗證狀態；任務與進度在 [GitHub issue](https://github.com/sinnoken/esphome-ltc-sync/milestones)（依 milestone 分組）
 - [models.md](docs/dev/models.md)：型號與角色的設計、發版方式、實作狀態
 - [functional-tests.md](docs/dev/functional-tests.md)：實機測試的步驟；結果在 [test-results/](docs/dev/test-results/)
 - [verify.md](docs/dev/verify.md)、[accuracy.md](docs/dev/accuracy.md)：量測方法、誤差來源與模擬
@@ -99,7 +99,7 @@ ltc_gen:
 - [decisions.md](docs/dev/decisions.md)、[investigations.md](docs/dev/investigations.md)：設計決策與調查紀錄
 - [development.md](docs/dev/development.md)：主機測試與本機 CI
 - [boards/README.md](boards/README.md)、[hardware/README.md](hardware/README.md)：板子設定檔、載板 PCB 與外殼
-- [CHANGELOG.md](CHANGELOG.md)：版本紀錄
+- 版本紀錄：[GitHub Releases](https://github.com/sinnoken/esphome-ltc-sync/releases)（由各版 milestone 已完成的 issue 自動產生）
 
 ## 授權
 

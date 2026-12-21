@@ -1,6 +1,6 @@
 # Functional tests
 
-The single entry point for functional tests: setup, the steps and pass criteria for each item, and the hardware test records are all in this file. The overall progress table is in [PROGRESS.md phase 1](../../PROGRESS.md), which only has checkmarks and a one-line summary. Details go in `docs/dev/test-results/<date>.md` (one file per day; the "Hardware test records" section at the end of this file is only an index).
+The single entry point for functional tests: setup, the steps and pass criteria for each item, and the hardware test records are all in this file. Tasks and their state are GitHub issues (milestones `v0.5.0`, `hw-carrier-v0.4`); the per-feature hardware status is in [status.md](status.md). Details go in `docs/dev/test-results/<date>.md` (one file per day; the "Hardware test records" section at the end of this file is only an index).
 
 ## Unified hardware test phase (from 2026-12-07)
 
@@ -51,7 +51,7 @@ python3 tools/hwtest.py --batch F1 --simulate A=a.log --simulate B=b.log   # dry
 - Opening the serial port resets the ESP32-C3 (USB-Serial-JTAG). The script treats "open port" as one boot and records the boot log too. The `reset` step resets with RTS (best effort; if that fails, the script asks you to press the board's reset button).
 - Output goes to `logs/hwtest-YYYYmmdd-HHMMSS/` (already in `.gitignore`): the full log of each board (`log_A.txt`, ...; each line is prefixed with the computer time, same format as `serial_log.py`), `runner.log`, and `results.md` (a table of test / result / evidence log lines / notes, which can be pasted directly into `docs/dev/test-results/<date>.md`). The computer time only shows "what happened"; it cannot measure the time difference between two boards.
 - How each step is judged: `expect` (the log line must appear within the timeout), `expect_not` (must not appear within a period), `ask` (visual check, y / n / s to skip), timecode continuity check (the timecode in the `stats:` line advances with the computer time and does not jump), `ltc_compare` (recording: decode ratio, matched, peak-to-peak). Timeouts count from the **latest Enter / reset** (or "continue from the previous line"). A failure in an item marked "record" is only written to the notes and is not counted as a failure.
-- **Fill-in**: after a run, paste the table from `results.md` into `docs/dev/test-results/<date>.md` (one file per day, and add an index line in "Hardware test records" at the end of this file; mark the date, firmware / hardware version, board, and phone). Then update the "Test result" of the item below and the status table below, and update [PROGRESS.md](../../PROGRESS.md) phase 1b / 1c. Simulated (`--simulate`) results must not be marked ✅. `tools/hwtest_samples/` holds hand-made fake logs, used only to verify the script itself.
+- **Fill-in**: after a run, paste the table from `results.md` into `docs/dev/test-results/<date>.md` (one file per day, and add an index line in "Hardware test records" at the end of this file; mark the date, firmware / hardware version, board, and phone). Then update the "Test result" of the item below and the status table below, comment the result on the batch's GitHub issue and update [status.md](status.md). Simulated (`--simulate`) results must not be marked ✅. `tools/hwtest_samples/` holds hand-made fake logs, used only to verify the script itself.
 
 ### Firmware functional tests (by firmware version)
 
@@ -115,7 +115,7 @@ Setup: A and B both run the test firmware (see above), connected to the Mac by U
 | - | **9b** low_power | B (normal firmware) | Select Power Mode = low_power | `Power mode: low_power`; `Entering low-power mode` (200 s); no `Going online` for 120 s after reset; `stats: free-run\|syncing\|waiting for hotspot` | No longer goes online by itself, kept after reboot | ⚠️ B cannot return to hybrid |
 
 - **Order note**: low battery (17) belongs to the hardware track and is not here. 9b always goes last: after selecting low_power, B never comes online by itself and there is no web page / HA to use. To return to hybrid, reflash with `esptool erase-flash` (this also clears the learned hotspot name and the temperature model), or plug USB into a board with `usb_keeps_online: true` firmware.
-- Manual part of item 11: the first window after boot (needs erase flash and reflash) and `online_idle_timeout: 0s` need a YAML change and reflash, and are not in the script. The script cannot see the window length today; it can only confirm indirectly using Sync State and sync err from the `stats:` line (see the open question in PROGRESS).
+- Manual part of item 11: the first window after boot (needs erase flash and reflash) and `online_idle_timeout: 0s` need a YAML change and reflash, and are not in the script. The script cannot see the window length today; it can only confirm indirectly using Sync State and sync err from the `stats:` line (see #20).
 - Item 15 with a base that has no hotspot name (`examples/ltc-master.yaml`), and the midnight crossing and two-node recording alignment of item 20, are not in the script. Do them manually following each item's text.
 
 #### Batch F2: one stereo recording (items 1, 3, 4, listen for 8)
@@ -144,7 +144,7 @@ Setup: test firmware (same as F1, `log_stats: 10s`, `usb_keeps_online: false`); 
 
 - Channel: when B follows the base, it listens on the hotspot channel while online (hybrid), and listens on the same channel with its own radio while in low power. With audio on, the radio is not turned off, and there is one sync window every 10 seconds.
 - AR-1 (D itself): add `pps_pin` on the same board; the click pin should be 60 ms later than PPS (+ "LTC start mod 1 second", default 0). It is not in the script; measure it when a logic analyzer is at hand.
-- Whether 80 MHz is fast enough (the PROGRESS open item "whether it runs at 80 MHz"): after AU2 passes at 160 MHz, run AU1–AU2 again with firmware at the default 80 MHz and record `decode` and `underrun`.
+- Whether 80 MHz is fast enough (open item in #7: "whether it runs at 80 MHz"): after AU2 passes at 160 MHz, run AU1–AU2 again with firmware at the default 80 MHz and record `decode` and `underrun`.
 
 ### Circuit and hardware tests (by hardware version)
 
@@ -160,7 +160,7 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 | 18 | LED blink pattern and brightness (moved from the firmware track) | H3 (backlog) | Visual checklist | hw-carrier-v0.4 | ⬜ |
 | cur | Power consumption (phase 2 measurement; LED current difference, LT-12) | H3 (backlog) | Record inputs | hw-carrier-v0.4 | ⬜ |
 | encl | Enclosure / connector positions (plug, USB-C, switch, LED light pipe, Z_SPLIT) | H3 (backlog) | Visual checklist | hw-carrier-v0.4 | ⬜ |
-| pcb | Carrier PCB prototype check ([PROGRESS "Optional: hardware prototyping"](../../PROGRESS.md)) | H3 (backlog) | Visual checklist | hw-carrier-v0.4 | ⬜ |
+| pcb | Carrier PCB prototype check ([hardware/README.md](../../hardware/README.md) (#16)) | H3 (backlog) | Visual checklist | hw-carrier-v0.4 | ⬜ |
 
 - **Batch H1 (carrier board + adjustable power supply; `bat` + item 17 only)**: the USB detect pin and item 18 LED are no longer in the batch (moved to H3 backlog; `--test usb`, `--test 18` still work). power is connected to BAT. For `bat`, set 4.0 / 3.7 / 3.4 V; at each voltage type in the multimeter value and HA's Battery Voltage; a difference <= 50 mV passes. For `17`: the script slowly lowers the voltage from 4.0 V and waits for `Low battery: X V` (600 s) and `Battery X V below Y V: LTC off, deep sleep (charge, then power cycle)` (180 s). X must be within 0.1 V of the multimeter; after shutdown there must be no output for 60 s, and a rise in voltage must not turn the board on by itself. ⚠️ Low battery protection is inactive while USB is connected, so **you cannot watch the log on the USB serial port**: you need a USB-UART adapter on the board's log pin (the test firmware moves the logger to UART, avoiding the LED / battery pins). Without an adapter, record by hand from the web page / HA, and the script only has the visual questions.
 - **Batch H2 (item 7 only)**: item 8 moved to the F2 recording listening check (`--test 8` still runs the measured version). `7`: select Output Level mic and line, measure peak-to-peak on an oscilloscope (type in mV), LTC still decodes (`--wav 7=…`), and the setting is kept after reboot. `8`: record 60 seconds each with the node off / free-running / syncing, type in the three noise floors (dBFS); free-running and syncing must be within 1 dB of the off state. For the method see [hardware.md verification methods](../manual/hardware.md).
@@ -175,7 +175,7 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 
 ## Principles
 
-- **A functional test proves that a function works; it does not measure error.** Each item only checks "did it act, and is the log right". Values such as accuracy, drift, the effect of temperature compensation, and power consumption go to [PROGRESS.md phase 2 (measurement baseline)](../../PROGRESS.md).
+- **A functional test proves that a function works; it does not measure error.** Each item only checks "did it act, and is the log right". Values such as accuracy, drift, the effect of temperature compensation, and power consumption go to the measurement baseline (#19).
 - Exception: the **bandwidth baseline (R2, R2b)** is measured now, because the later audio reference track and any radio setting change must be compared against it. Also record the chip temperature while measuring, for reference only.
 - **Hardware status is marked ✅ only from measured data or logs**; simulation or a passing build does not count.
 - For each item record: date, firmware (commit or version), hardware, phone model, result and log summary.

@@ -132,3 +132,12 @@ Change one of the following settings on **any online node** (in HA or its web pa
 ## On set: using ESP-NOW
 
 Without a phone, use ESP-NOW: on the receivers, select "Time Source" `espnow` in HA (or `source: espnow` in the YAML). For the base, set Role to `base` in `ltc-node.yaml` (connected to Home Assistant; once SNTP is connected, the timecode matches the local time of day; with a hotspot it follows the hotspot, without one it is its own clock, see [models.md](../dev/models.md); not yet tested on hardware), or flash [`examples/ltc-master.yaml`](../../examples/ltc-master.yaml) (no hotspot, fixed channel, no Wi-Fi, an original ESP32 also works; kept as an example until the hardware tests pass). To let a receiver switch between hotspot and base automatically, select Time Source `auto` (not yet tested on hardware). The former `examples/ltc-node-espnow.yaml` and `examples/ltc-master-wifi.yaml` were removed (2026-12-07).
+
+## Known limitations
+
+- All nodes must use the same 2.4 GHz hotspot; restarting the hotspot makes the timecode jump (whether to avoid it is open, #11).
+- Rebooting the base also makes the timecode jump (the base restarts from `start_timecode`).
+- Synced settings (fps, sync interval, online time) take priority over each node's YAML values (see [Settings sync](#settings-sync-change-one-all-follow)).
+- An iPhone hotspot may hide itself when no device is connected; on Android, turn off auto-off for the hotspot.
+- A USB charger without a data connection is detected only through the 5 V divider to GPIO10 (carrier board).
+- The XIAO ESP32C3 has no antenna on the board: the U.FL antenna must be connected.

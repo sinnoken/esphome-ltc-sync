@@ -59,7 +59,7 @@ Both firmwares use the same sync group hash and ESP-NOW packets, so they interop
 - **Board profiles connect the two**: the JSON files in [`boards/`](../../boards/README.md) are partial profiles of the pins and on-board features. A hardware revision (pin change) adds a new profile and does not need a firmware rebuild.
 - **Files, flashing and updating** (user-facing): see [manual/flashing.md](../manual/flashing.md).
 - **Pins use board profiles**: the JSON in [`boards/`](../../boards/README.md) holds only pins and on-board features (`pin`, `line_pin`, `pps_pin`, `led_pin`, `battery_pin`, `battery_divider`); the native build loads them with `import`, the ESPHome build changes the substitutions of `ltc-node.yaml`. The default is the carrier board.
-- Release steps: for firmware see CLAUDE.md (update `project_version` and CHANGELOG, then run *Actions → Release*); for hardware see above.
+- Release steps: for firmware see CLAUDE.md (update `project_version`, check that the milestone named like the tag holds the closed issues, then run *Actions → Release*; the notes are generated from that milestone); for hardware see above.
 
 ## Implementation status
 

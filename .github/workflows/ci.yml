@@ -1,7 +1,7 @@
 name: CI
 
 # Only run when something that can break the build changed.
-# Docs-only commits (README, PROGRESS.md, docs/) do not trigger CI.
+# Docs-only commits (README, docs/) do not trigger CI.
 on:
   push:
     branches: [main]

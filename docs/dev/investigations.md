@@ -1,6 +1,6 @@
 # Investigations
 
-Findings, causes, and conclusions from hardware tests and code inspection, moved out of PROGRESS.md. For more detailed raw data see [functional-tests.md](functional-tests.md) and [test-results/](../test-results/).
+Findings, causes, and conclusions from hardware tests and code inspection. For more detailed raw data see [functional-tests.md](functional-tests.md) and [test-results/](test-results/).
 
 - **Continuous radio transmit overheats a bare board (2026-12-06, R4)**: continuous radio transmit takes a bare XIAO C3 from 32 °C to over 80 °C in about 90 seconds (first R4 heating run); test loads must always have a temperature limit. This also means audio mode (radio always on, mostly receiving) needs attention to chip temperature, and the enclosure design must consider heat dissipation.
 - **LTC may have a brief gap during a flash write (unverified inference)**: during a flash write the cache is disabled and interrupts not in IRAM are delayed; `rmt_done_cb_` is currently not in IRAM, so when it is delayed the next RMT transaction starts late and the frame-end timestamp is late. What happens during shooting is the temperature model save every 30 minutes (an immediate write on a settings change only happens during setup). Functional test item 3 will check against the time of "Saved temperature model"; if there is a problem, move "put the per-frame path in IRAM" from phase 3 earlier.

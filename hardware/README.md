@@ -95,7 +95,7 @@ Before ordering, check the parts' stock and Basic / Extended status (Extended pa
 
 ## Confirmations around prototyping (optional)
 
-Decide whether to prototype after the functional tests are done. Moved out of PROGRESS.md; the "Checklist before ordering" above already covers hole positions, jacks and the enclosure test-fit. The remaining items:
+Decide whether to prototype after the functional tests are done. The "Checklist before ordering" above already covers hole positions, jacks and the enclosure test-fit. The remaining items:
 
 - [ ] Parts check before ordering: stock, Basic / Extended, and an LCSC substitute for the power switch (method and part numbers in [docs/dev/jlcpcb.md](../docs/dev/jlcpcb.md); do it when the user decides it is needed).
 - [ ] Prototype 5 boards and confirm D1 polarity and part orientation; solder the XIAO battery pads from the back using the method above.
