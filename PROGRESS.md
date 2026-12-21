@@ -21,7 +21,7 @@ Last updated: 2026-12-21 (docs cleanup and ltc_device.cpp split)
 
 For the next session: follow this section in order; details are in the sections below and in docs/dev/functional-tests.md.
 
-**Tasks are tracked as GitHub issues by milestone** (`gh issue list --milestone <name>`): `v0.5.0` (#1, #2, #4–#12; #3 closed: no rc tag), `hw-carrier-v0.4` (#13–#16), `Backlog` (#17–#20). This section is the overview; the issues hold the details and results.
+**Tasks are tracked as GitHub issues by milestone** (`gh issue list --milestone <name>`): `v0.5.0` (#4–#12; #1 done, #3 closed: no rc tag), `hw-carrier-v0.4` (#13–#16), `Backlog` (#2, #15, #17–#20). This section is the overview; the issues hold the details and results.
 
 **Principles**
 - **Fixes before additions**: handle clear bugs first. Defer new features until after v0.5.0 so they do not mix with hardware verification.
@@ -38,7 +38,7 @@ For the next session: follow this section in order; details are in the sections 
 2. Decide whether to do A1 before hardware. A1 adds a `sync_group` hash to ESP-NOW beacon and audio packets.
    - Nature: a feature gap (today only the settings packet is grouped; with two bases on the same channel, a node switches between them).
    - It changes the packet format and bumps the version number, so old and new firmware cannot be mixed; if it is to be done, do it before hardware, otherwise tests must be repeated.
-   - **Undecided (2026-12-21).** Hardware tests go ahead without it; if it is done later, the affected tests are repeated. (#2)
+   - **Decided 2026-12-21: moved to Backlog** (#2): done after v0.5.0 together with other packet-format changes; hardware tests proceed without it.
 
 No release candidate tag (user, 2026-12-21: too few changes since v0.4.0). Hardware tests run on a main commit; record its SHA with the results.
 
