@@ -169,7 +169,7 @@ def T(id, title, track, batch, est, steps, requires="", long=False, doc=""):
 TESTS = []
 
 # ---- firmware track, batch F1 (order matters: state carries over, see "requires") ----
-TESTS.append(T("smoke", "v0.4.0 boot smoke check (+ test 2 regression)", "fw", "F1", 4, [
+TESTS.append(T("smoke", "boot smoke check (+ test 2 regression)", "fw", "F1", 4, [
     P("兩塊都接 Mac USB，手機熱點已開（2.4 GHz、停在熱點畫面）。不要開任何 HA / 網頁（接著要做 14 的準備步驟時才開）。按 Enter 後程式會重設兩塊。"),
     R("A"), R("B"),
     X("A", BOOT, 20, label="A boot log"), X("B", BOOT, 20, label="B boot log"),
