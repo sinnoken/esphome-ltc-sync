@@ -111,15 +111,14 @@ Setup: A and B both run the test firmware (see above), connected to the Mac by U
 - Manual part of item 11: the first window after boot (needs erase flash and reflash) and `online_idle_timeout: 0s` need a YAML change and reflash, and are not in the script. The script cannot see the window length today; it can only confirm indirectly using Sync State and sync err from the `stats:` line.
 - Item 15 with a base that has no AP name (`python3 tools/esphome_target.py esp32-base`, channel 1), and the midnight crossing and two-node recording alignment of item 20, are not in the script. Do them manually following each item's text.
 
-#### Batch F2: one stereo recording (items 1, 3, 4, listen for 8)
+#### Batch F2: one stereo recording (items 1, 3 incl. hybrid switching, listen for 8)
 
-Decision 2026-12-21: one recording of at least 30 minutes covers items 1, 3 and 4. Record the two nodes on the left and right channels; during the recording switch B online → low power → plug USB back to online (item 4). Item 1 is checked from the same recording (the fps in use decodes correctly); other fps values are not tested separately. If a carrier board is available, listen for item 8 (mic pass-through noise) in the same recording instead of a separate batch.
+Decision 2026-12-21: one recording covers items 1 and 3, and item 4 is part of item 3: start recording **before** powering the two nodes and record at least 35 minutes, so the hybrid online → low-power switch (30 minutes after boot) and the sync windows happen inside the recording; at the end plug USB into B and record one more minute (low power → online). Item 1 is checked from the same recording (the fps in use decodes correctly); other fps values are not tested separately. If a carrier board is available, listen for item 8 (mic pass-through noise) in the same recording instead of a separate batch.
 
 | Item | Settings | What you do | Script checks | Pass |
 |---|---|---|---|---|
 | **1** LTC output | One node, the same LTC pin connected to both left and right channels of the recorder (component-free wiring, line-in only); Frame Rate 24 / 25 / 29.97df / 30, 1 minute each | Save 4 WAV files | `--wav 1-24=… 1-25=… 1-29.97=… 1-30=…`: `ltc_compare` decode ratio >= 99 %, 1-frame length matches the fps | All 4 fps values decode, fps correct |
 | **3** Two nodes in sync | Two nodes on the left and right channels, same recorder; **power bank / battery powered** (not on the computer's USB); test firmware, the default `usb_keeps_online: true` is fine | Record >= 30 minutes | `--wav 3=…`: decode >= 99 %, matched >= 99 %, peak-to-peak <= 15 ms (above 1 ms is recorded as a warning); visual: check for a spike at the "Saved temperature model" times | See [item 3](#3-two-nodes-in-sync) |
-| **4** Hybrid switching | Can be recorded together with 3; B online → Enter Low Power → finally plug in the USB data cable | Same; the script attaches once B's serial port appears | `--wav 4=…`: decode >= 99.9 % (no interruption, no timecode jump); B `Going online (Wi-Fi, API, OTA)` (60 s, record; opening the serial port itself resets the board, so what you see may be the boot log); visual: HA shows offline during low power | See [item 4](#4-hybrid-switching) |
 | **8** Mic pass-through noise (listen, optional) | Same recording, carrier board with a microphone connected and silent | Listen to the recorded mic track while the node is off / free-running / syncing; for a measured comparison use `--test 8` | Visual / listening; `--test 8` for numbers | See [item 8](#8-mic-pass-through-noise) |
 
 #### Batch F3: audio reference track step 2 (bare XIAO, no analog circuit needed)
@@ -269,7 +268,7 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 
 ### 4. Hybrid switching
 
-- Steps: boot the hybrid online → press "Enter Low Power" in HA (or wait for `online_timeout`) → plug in the computer's USB. Can be recorded together with item 3.
+- Merged into item 3 (2026-12-21): the switch happens inside item 3's recording (online → low power after 30 minutes, USB at the end). Steps below for reference.
 - Power: the test must start with no computer USB connected (see item 3); plug it in only in the last step, and confirm it returns to online.
 - Expected log: "Entering low-power mode (AP '…', channel …)" → "Going online (Wi-Fi, API, OTA)".
 - Pass: the LTC recording is not interrupted and has no timecode jump across the switch; HA shows the device offline during low power.

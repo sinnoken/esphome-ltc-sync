@@ -319,21 +319,17 @@ TESTS.append(T("1", "LTC 輸出（各 fps）", "fw", "F2", 15, [
     CMP("1-30", "fps 30", fps=30, pair=False),
 ], requires="錄音介面或立體聲錄音機；不需要序列埠", doc="#1-ltc-output"))
 
-TESTS.append(T("3", "兩顆同步（錄 30 分鐘以上）", "fw", "F2", 45, [
-    P("A 接左聲道、B 接右聲道，用同一台錄音機。板子用行動電源 / 電池供電（不接電腦 USB，省電模式才會生效），共地靠音訊線。"
-      "錄音機調成 line、增益讓 LTC 峰值約 -6 dBFS 不削波。開機後錄 >= 30 分鐘，存成 WAV。"),
-    CMP("3", "兩顆同步", fps=25, min_match=99.0, max_p2p=15000, warn_p2p=1000),
-    ASK("對照 serial log 的「Saved temperature model」時間點，offset 沒有尖峰或掉幀？（沒有 log 就略過）", soft=True),
-], requires="錄音機；LT-3 / LT-5", long=True, doc="#3-two-nodes-in-sync"))
-
-TESTS.append(T("4", "混合版切換：上線 -> 省電 -> 插 USB 回上線", "fw", "F2", 45, [
-    P("可和第 3 項同時錄。B 開機上線，按「Enter Low Power」（或等 online_timeout）進省電，錄音繼續；最後插上電腦 USB 資料線。"),
-    CMP("4", "切換前後 LTC 不中斷（與 3 同一份 WAV 也可）", fps=25, min_decoded=99.9, min_match=99.9),
+TESTS.append(T("3", "兩顆同步 + 混合版切換（從開機錄 35 分鐘以上，最後插 USB）", "fw", "F2", 50, [
+    P("A 接左聲道、B 接右聲道，用同一台錄音機。板子用行動電源 / 電池供電（不接電腦 USB，省電模式才會生效），共地靠音訊線；"
+      "韌體用 usb_keeps_online: true（預設）。錄音機調成 line、增益讓 LTC 峰值約 -6 dBFS 不削波。"
+      "**先開始錄音再開機**，錄 >= 35 分鐘：開機後上線 30 分鐘會自動轉省電（上線 -> 省電的切換就在錄音裡），對時視窗也會反覆開關無線電。"
+      "最後在錄音中把 B 插上電腦 USB 資料線，再錄 1 分鐘後停止，存成 WAV。"),
+    CMP("3", "兩顆同步，切換前後 LTC 不中斷", fps=25, min_decoded=99.9, min_match=99.0, max_p2p=15000, warn_p2p=1000),
     CONN("B", 120),
     X("B", r"Going online \(Wi-Fi, API, OTA\)", 60, soft=True,
       label="插 USB 後回到上線（開序列埠會重設板子，看到的也可能是開機 log）"),
-    ASK("省電期間 HA 顯示 B 離線？", soft=True),
-], requires="錄音機；用 usb_keeps_online: true 的韌體（預設）；最後一步才接 USB", long=True, doc="#4-hybrid-switching"))
+    ASK("對照 serial log 的「Saved temperature model」時間點，offset 沒有尖峰或掉幀？（沒有 log 就略過）", soft=True),
+], requires="錄音機；LT-3 / LT-5；usb_keeps_online: true 的韌體（預設）", long=True, doc="#3-two-nodes-in-sync"))
 
 # ---- firmware track, batch F3: audio reference track step 2 (bare XIAO, no analog circuit) ----
 TESTS.append(T("AU1", "音訊：基地台送測試訊號、接收器開始播放", "fw", "F3", 6, [
@@ -473,7 +469,7 @@ TESTS.append(T("pcb", "底板 PCB 打樣檢查", "hw", "H3", 30, [
 
 BATCHES = {
     "F1": "韌體：兩塊 XIAO + 手機熱點 + Mac（腳本）",
-    "F2": "韌體：一份 >= 30 分鐘立體聲錄音（項目 1、3、4；有載板時順便聽項目 8）",
+    "F2": "韌體：一份從開機錄 >= 35 分鐘的立體聲錄音（項目 1、3，含混合版切換；有載板時順便聽項目 8）",
     "F3": "韌體：音訊參考軌第 2 步（基地台 + 1–2 塊接收器，裸 XIAO；AU4 要邏輯分析儀）",
     "H1": "硬體：載板 + 可調電源供應器（電池電壓讀值 + 項目 17 低電量保護）",
     "H2": "硬體：示波器 / 錄音介面（項目 7 輸出電平）",
