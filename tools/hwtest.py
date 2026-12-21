@@ -34,7 +34,7 @@ arrival: use it for "what happened when", not for board-to-board timing).
 
 Output (logs/hwtest-YYYYmmdd-HHMMSS/): log_<board>.txt (every line, host epoch
 first, same format as serial_log.py), runner.log and results.md (table ready to
-paste into docs/dev/test-results/<date>.md, one file per day). Wi-Fi credentials are never needed,
+paste into local/test-results/<date>.md, one file per day). Wi-Fi credentials are never needed,
 printed or stored (the runner does not read them; the board logs do not print them).
 
 Requires pyserial (not needed with --simulate) and, for compare steps, numpy.
@@ -222,7 +222,7 @@ TESTS.append(T("R1", "ESP-NOW 對時（A 基地台、B espnow 接收器；regres
     X("B", r"Time source: espnow \(applied after restart\)", 15), X("B", BOOT, 30, rel="prev"),
     X("B", SYNCED, 120, label="B 聽到基地台並鎖定"),
     X("B", r"stats: .*locked yes", 120, label="B locked yes"),
-], requires="A、B 上線，手機熱點開著", doc="docs/dev/test-results/2026-12-06.md#r1-esp-now-sync"))
+], requires="A、B 上線，手機熱點開著", doc="#completed-radio-and-codec-baselines-2026-12-06"))
 
 TESTS.append(T("12", "Role / Time Source 切換", "fw", "F1", 15, [
     NOTE("接續 R1：A = base、B = espnow。"),
@@ -1070,7 +1070,7 @@ def write_results(r, args, results, outdir, started, aborted):
             for l in e[:2]:
                 lines.append(f"    - `{l}`")
     lines.append("")
-    lines.append("結果回填：到 docs/dev/test-results/<日期>.md（一天一檔，並在 docs/dev/functional-tests.md 的實測紀錄加索引），並更新對應項目的「實測結果」、docs/dev/status.md 的狀態表，結果留言到該批次的 GitHub issue；"
+    lines.append("結果回填：到 local/test-results/<日期>.md（一天一檔，並在 docs/dev/functional-tests.md 的實測紀錄加索引），並更新對應項目的「實測結果」、docs/dev/status.md 的狀態表，結果留言到該批次的 GitHub issue；"
                  + ("模擬結果不可標 ✅。" if r.sim else "只有 ✅（PASS）且有證據的才標 ✅。"))
     with open(os.path.join(outdir, "results.md"), "w") as f:
         f.write("\n".join(lines) + "\n")

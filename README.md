@@ -93,7 +93,7 @@ ltc_gen:
 
 - [status.md](docs/dev/status.md)：各功能的實機驗證狀態；任務與進度在 [GitHub issue](https://github.com/sinnoken/esphome-ltc-sync/milestones)（依 milestone 分組）
 - [models.md](docs/dev/models.md)：型號與角色的設計、發版方式、實作狀態
-- [functional-tests.md](docs/dev/functional-tests.md)：實機測試的步驟；結果在 [test-results/](docs/dev/test-results/)
+- [functional-tests.md](docs/dev/functional-tests.md)：實機測試的步驟；結果摘要在 GitHub issue，原始紀錄只存在本機 `local/test-results/`（不進 repo）
 - [verify.md](docs/dev/verify.md)、[accuracy.md](docs/dev/accuracy.md)：量測方法、誤差來源與模擬
 - [audio-reference.md](docs/dev/audio-reference.md)：音訊參考軌的設計
 - [decisions.md](docs/dev/decisions.md)、[investigations.md](docs/dev/investigations.md)：設計決策與調查紀錄

@@ -27,13 +27,13 @@ ESPHome external component (`components/ltc_gen`): an ESP32 generates SMPTE LTC,
 
 - Work is tracked as GitHub issues grouped by milestone: `v0.5.0`, `hw-carrier-v0.4` (hardware track), `Backlog`. Labels: `hw-test` (needs a run on real hardware by the user), `needs-decision` (waiting for the user), `audio`, `hardware`, plus the GitHub defaults. List with `gh issue list --milestone <name>`.
 - Before starting a task, find or open its issue. Commits reference it (`Refs #n`, or `Fixes #n` when the commit completes it).
-- Results, measured data summaries, blockers and decisions go into an issue comment (English); raw data still goes into `docs/dev/test-results/<date>.md`, and the matching row of `docs/dev/status.md` is updated. The repo is public: never post credentials, hotspot names or anything from `local/`.
+- Results, measured data summaries, blockers and decisions go into an issue comment (English); raw data still goes into `local/test-results/<date>.md`, and the matching row of `docs/dev/status.md` is updated. The repo is public: never post credentials, hotspot names or anything from `local/`.
 - Subagents get the issue number in their brief, read the issue first, and report back as an issue comment as well. Only the lead session closes issues, after checking the work.
 - Decisions (`needs-decision`): ask the user with the AskUserQuestion dialog, options with trade-offs, recommended option first. Only when the user asks for it, a Fable advisor subagent prepares the options and recommendation first (reading the issue, the relevant code and data, and `docs/dev/decisions.md`), and the lead checks it before asking. The decision is written into the issue (and a row in `docs/dev/decisions.md` if it is a design decision); only then is the issue closed or moved.
 
 ## Keeping progress up to date
 
-- There is no PROGRESS.md (removed 2026-12-21): tasks, plans and results live in GitHub issues. Whenever work produces a result (feature done, test passed or failed, user reports measured data, a decision changes): comment on / close the issue, update the row in `docs/dev/status.md`, decisions go into `docs/dev/decisions.md`, raw hardware-test data into `docs/dev/test-results/<date>.md` (one file per day).
+- There is no PROGRESS.md (removed 2026-12-21): tasks, plans and results live in GitHub issues. Whenever work produces a result (feature done, test passed or failed, user reports measured data, a decision changes): comment on / close the issue, update the row in `docs/dev/status.md`, decisions go into `docs/dev/decisions.md`, raw hardware-test data into `local/test-results/<date>.md` (one file per day).
 - Hardware status may be marked ✅ only from data or logs the user provides; otherwise it stays ⬜. Simulation or a passing build is not hardware verification.
 - There is no CHANGELOG.md (removed 2026-12-21): release notes are generated from the closed issues of the milestone named like the tag. Give user-visible changes an issue with a title a user understands. On release, update `project_version` in the root `ltc-node.yaml`, `PROJECT_VER` in `firmware/idf/CMakeLists.txt`, and the current version in `docs/dev/status.md`.
 
@@ -55,9 +55,9 @@ ESPHome external component (`components/ltc_gen`): an ESP32 generates SMPTE LTC,
 - `boards/`: board profiles (pins and on-board features only, i.e. the BOARD scope of the settings); the native build applies them with `import`; `tools/check_boards.py` checks the format and that the pins in `ltc-node.yaml` match the carrier-board profile. When changing default pins in `ltc-node.yaml` or Kconfig, update `boards/` too
 - `hardware/`: generator scripts and outputs for the carrier-board PCB (`pcb/`) and the 3D-printed enclosure (`enclosure/`); see `hardware/README.md`. `*/out/` is generated output: don't read it
 - `docs/manual/` (**user manual**: how to wire, configure and use it): `usage.md` (modes, roles, behavior), `config-reference.md` (every YAML option, lambda API), `hardware.md` (wiring, battery, pins)
-- `docs/dev/` (**developer docs**: design, tests, records): `models.md` (models, roles, implementation status), `functional-tests.md`, `test-results/` (raw hardware-test records, one file per day), `verify.md`, `accuracy.md` (incl. the LT-* baseline), `audio-reference.md`, `decisions.md` (design decisions), `investigations.md`, `power.md` (power estimates), `jlcpcb.md`, `development.md` (local CI, toolchain)
+- `docs/dev/` (**developer docs**: design, tests, records): `models.md` (models, roles, implementation status), `functional-tests.md`, `verify.md`, `accuracy.md` (incl. the LT-* baseline), `audio-reference.md`, `decisions.md` (design decisions), `investigations.md`, `power.md` (power estimates), `jlcpcb.md`, `development.md` (local CI, toolchain)
 - `docs/img/`: images shared by both. Put new user-facing text in `docs/manual/`, everything else in `docs/dev/`; do not mix them
-- `local/` (git-ignored): private test YAMLs with hotspot credentials and raw serial logs. Ignored build caches (`.esphome/`, `.tools/`) are large: search with tools that respect `.gitignore`, not a bare `grep -r` / `find`
+- `local/` (git-ignored, never pushed): private test YAMLs with hotspot credentials (`hwtest*.yaml`, `secrets.yaml`), raw serial logs, and the raw hardware-test records `local/test-results/<date>.md` (one file per day; summaries go into the GitHub issue). Ignored build caches (`.esphome/`, `.tools/`) are large: search with tools that respect `.gitignore`, not a bare `grep -r` / `find`
 
 ## Verification
 

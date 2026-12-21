@@ -32,7 +32,7 @@ test_param_names:
 	python3 check_params.py
 
 # native firmware: native-only rules and settings-file round trip (firmware/idf/host_test)
-build/test_native: ../firmware/idf/host_test/test_native_check.cpp ../firmware/idf/main/native_check.h ../components/ltc_gen/ltc_settings.h | build
+build/test_native: ../firmware/idf/host_test/test_native_check.cpp ../firmware/idf/main/native_check.h ../firmware/idf/main/net_settings.h ../components/ltc_gen/ltc_settings.h | build
 	$(CXX) $(CXXFLAGS) -I../components/ltc_gen -I../firmware/idf/main $< -o $@
 
 build/test_sim: test_sim.cpp ../components/ltc_gen/ltc_core.h | build

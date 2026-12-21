@@ -1,4 +1,4 @@
-# ESP-NOW timestamp check, sender (board A) (docs/dev/test-results/2026-12-06.md, test R5).
+# ESP-NOW timestamp check, sender (board A) (local/test-results/2026-12-06.md, test R5).
 # Not a product config.
 esphome:
   name: ts-tx

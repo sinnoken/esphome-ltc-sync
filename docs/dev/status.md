@@ -1,6 +1,6 @@
 # Status
 
-What is verified on hardware, per feature. Tasks and plans are GitHub issues by milestone (`gh issue list --milestone v0.5.0`); results of a hardware test go into the issue and `test-results/<date>.md`, and the matching row here is updated.
+What is verified on hardware, per feature. Tasks and plans are GitHub issues by milestone (`gh issue list --milestone v0.5.0`); results of a hardware test go into the issue and `local/test-results/<date>.md`, and the matching row here is updated.
 
 Rules: ✅ only from data or logs the user provides; simulation or a passing build does not count. Items that are not tested separately (decision 2026-12-21) stay ⬜ and are observed in use.
 
@@ -8,7 +8,7 @@ Rules: ✅ only from data or logs the user provides; simulation or a passing bui
 
 - **v0.4.0**: released (2026-12-07 02:53 UTC, stable, Latest; the Release workflow ran successfully for the first time with the new layout, with four C3 firmware files (ESPHome factory / ota, native merged / app) and two manifests). The refactoring in this version has not had a boot smoke check yet, and the new features (auto, base auto-switch) have not been measured. Previous version v0.3.0 (2026-12-06).
 - GitHub CI: all passing (host tests + full build of all YAMLs, ESP-IDF 5.5.6 / ESPHome 2026.10.2, versions pinned). CI runs only when code or YAML changes.
-- On hardware: functional tests 2 and 5, R1–R5, and A1–A4 passed (see [test-results/2026-12-06.md](test-results/2026-12-06.md)); 1, 3, 4 (need a recorder) and 7, 8 (need analog circuit) are pending.
+- On hardware: functional tests 2 and 5, R1–R5, and A1–A4 passed (see `local/test-results/2026-12-06.md` (local only, not in the repo)); 1, 3, 4 (need a recorder) and 7, 8 (need analog circuit) are pending.
 
 ## Feature status
 

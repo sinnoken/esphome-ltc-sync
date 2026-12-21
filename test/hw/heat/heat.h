@@ -1,4 +1,4 @@
-// R4 test helper (docs/dev/test-results/2026-12-06.md R4): gently warm the chip with the radio for R4.
+// R4 test helper (local/test-results/2026-12-06.md R4): gently warm the chip with the radio for R4.
 // From start_s to stop_s after boot: transmit 10 ms out of every 100 ms, but
 // only while the chip is below min(base + rise_c, cap_c); base = temperature at
 // start. The chip temperature comes from the ltc_gen temperature sensor.

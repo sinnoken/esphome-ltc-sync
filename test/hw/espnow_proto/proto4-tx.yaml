@@ -1,4 +1,4 @@
-# ESP-NOW audio protection sweep, sender (board A) (docs/dev/test-results/2026-12-06.md, test A4).
+# ESP-NOW audio protection sweep, sender (board A) (local/test-results/2026-12-06.md, test A4).
 # Not a product config.
 esphome:
   name: proto4-tx

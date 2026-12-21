@@ -37,7 +37,7 @@ The C3 has no APLL, so the I2S clock cannot be trimmed at the ppm level. The rat
 
 ## Suggested Defaults (Provisional, 2026-12-06)
 
-Chosen from the functional test A1–A4 measurements ([test-results/2026-12-06.md](test-results/2026-12-06.md)); use these as the starting point for implementation:
+Chosen from the functional test A1–A4 measurements (`local/test-results/2026-12-06.md` (local only, not in the repo)); use these as the starting point for implementation:
 
 | Item | Default | Basis |
 |---|---|---|
@@ -90,7 +90,7 @@ The sender sends **two tracks** at once (for example director talkback + program
 
 ### C3 Measurements (2026-12-06)
 
-XIAO ESP32C3, 160 MHz, Wi-Fi off, 2 channels; CPU is the share of real time spent. The full table and conditions are in [test-results/2026-12-06.md A1](test-results/2026-12-06.md).
+XIAO ESP32C3, 160 MHz, Wi-Fi off, 2 channels; CPU is the share of real time spent. The full table and conditions are in local/test-results/2026-12-06.md A1 (local record 2026-12-06, not in the repo).
 
 | Codec | Setting | Encode CPU | Decode CPU | Memory | Conclusion |
 |---|---|---|---|---|---|
@@ -106,7 +106,7 @@ XIAO ESP32C3, 160 MHz, Wi-Fi off, 2 channels; CPU is the share of real time spen
 
 ### Timing Detail (2026-12-06, A2)
 
-The project's own 25 fps LTC square wave is placed on the L channel and passed through the codec, and the time of each edge is compared (a stress test, not the product path: in audio mode LTC is generated locally by the RMT and does not go through the codec). Details are in [test-results/2026-12-06.md A2](test-results/2026-12-06.md).
+The project's own 25 fps LTC square wave is placed on the L channel and passed through the codec, and the time of each edge is compared (a stress test, not the product path: in audio mode LTC is generated locally by the RMT and does not go through the codec). Details are in local/test-results/2026-12-06.md A2 (local record 2026-12-06, not in the repo).
 
 - SBC from bitpool 20 (48 kHz two channels, 276 kbps) has an edge error of about ±1 µs, nearly transparent; bitpool 12 adds about 8 µs of spread.
 - Opus needs about 96 kbps (48 kHz, 20 ms) to be clean (1 extra edge in 3 seconds); 64 kbps has a few, and 32 kbps breaks down. Low-bitrate perceptual codecs do not preserve sharp transients.
@@ -222,7 +222,7 @@ Besides the output side, the quality of the master's audio capture also limits t
 
 - Low bitrate (for example Opus two tracks at 32–48 kbps, about 80–120 bytes per 20 ms packet): keep the default 1 Mbps; airtime is about 10% or less and the range is best.
 - High bitrate (SBC about 200–350 kbps, aptX, PCM): use ESP-NOW v2 and set the rate to 6 Mbps or more (`esp_now_set_peer_rate_config`) to bring airtime down, at the cost of shorter range.
-- The A3 measurements favor 11M with redundancy (SBC red1 about 14% and Opus red1 about 10% airtime); SBC with protection at 1M takes 70–80%. See [test-results/2026-12-06.md A3](test-results/2026-12-06.md).
+- The A3 measurements favor 11M with redundancy (SBC red1 about 14% and Opus red1 about 10% airtime); SBC with protection at 1M takes 70–80%. See local/test-results/2026-12-06.md A3 (local record 2026-12-06, not in the repo).
 - Fixed channel; broadcast, no encryption, no pairing.
 - **Range is not measured**: RF range depends on the antenna and the result is roughly predictable; if it is not enough at a venue, switch to a physical antenna (the XIAO ESP32C3 comes with a U.FL external antenna) rather than tuning parameters.
 
@@ -282,7 +282,7 @@ The key to the measurement method: **the L channel LTC of the same node is the s
 
 ### Experiment 3: Closed-Loop Parameter Sweep (Unified Hardware Test Phase)
 
-> The radio part was already done first in [test-results/2026-12-06.md A3](test-results/2026-12-06.md) (without analog measurement):
+> The radio part was already done first in local/test-results/2026-12-06.md A3 (local record 2026-12-06, not in the repo) (without analog measurement):
 > - Sync is not affected by the stream or protection (about 5 µs).
 > - Both resending and redundancy bring random loss of 5% down below 1% and 20% down to 3–7%, but do nothing for burst loss (which needs time spreading).
 > - At 11M, SBC with redundancy is about 14% airtime and Opus about 10%; SBC with protection at 1M takes 70–80%.
@@ -458,13 +458,13 @@ Both aim only at low latency and do no multi-node alignment; the difference here
 
 ## To Confirm
 
-- [x] Memory and CPU of decoding the chosen codec on the C3 (Wi-Fi not included): SBC / ADPCM / Opus are feasible, LC3 is not, see [test-results/2026-12-06.md A1](test-results/2026-12-06.md) (only these four were tested)
+- [x] Memory and CPU of decoding the chosen codec on the C3 (Wi-Fi not included): SBC / ADPCM / Opus are feasible, LC3 is not, see local/test-results/2026-12-06.md A1 (local record 2026-12-06, not in the repo) (only these four were tested)
 - [x] ~~Decode the audio output to a Mac to listen / assess perceived quality~~: not done (decided by the user on 2026-12-06: subjective quality is not tested, the reference track only needs to be comparable)
-- [x] Redo the Opus loss test (no data sent on loss): Opus 64 kbps with 5% loss using PLC misses 589 / adds 618 edges; PLC only sounds plausible and carries no timing, see [test-results/2026-12-06.md A2](test-results/2026-12-06.md)
+- [x] Redo the Opus loss test (no data sent on loss): Opus 64 kbps with 5% loss using PLC misses 589 / adds 618 edges; PLC only sounds plausible and carries no timing, see local/test-results/2026-12-06.md A2 (local record 2026-12-06, not in the repo)
 - [x] Time-spreading protection against burst loss (later resends, carrying earlier packets, interleaving) and the trade-off with delay D: measured in A4; final choice is to carry the previous 1 packet, D about 50 ms (see "Suggested Defaults"), and frames that cannot be recovered use loss concealment
-- [x] Precision and time base of the ESP-NOW receive hardware timestamp (`rx_ctrl.timestamp`): about 4–8 µs of jitter against the send callback time, but it is not on the esp_timer time base, see [test-results/2026-12-06.md R5](test-results/2026-12-06.md)
-- [x] Whether the master's transmit completion time can be obtained at µs level (the precondition for two-stage correction): yes; in the same test the callback time and the hardware receive stamp differ by jitter ≤ 42 µs, see [test-results/2026-12-06.md R5](test-results/2026-12-06.md)
-  - Implementation limit: the send callback does not say which send it belongs to, so the master can have only one send in flight at a time (wait for the previous callback before sending the next, which is also Espressif's recommendation) for the two-stage transmit time to match the packet; copies from blind resending must also follow this order, with a defined rule for which copy's transmit time is used. Verification: see [test-results/2026-12-06.md R5](test-results/2026-12-06.md).
+- [x] Precision and time base of the ESP-NOW receive hardware timestamp (`rx_ctrl.timestamp`): about 4–8 µs of jitter against the send callback time, but it is not on the esp_timer time base, see local/test-results/2026-12-06.md R5 (local record 2026-12-06, not in the repo)
+- [x] Whether the master's transmit completion time can be obtained at µs level (the precondition for two-stage correction): yes; in the same test the callback time and the hardware receive stamp differ by jitter ≤ 42 µs, see local/test-results/2026-12-06.md R5 (local record 2026-12-06, not in the repo)
+  - Implementation limit: the send callback does not say which send it belongs to, so the master can have only one send in flight at a time (wait for the previous callback before sending the next, which is also Espressif's recommendation) for the two-stage transmit time to match the packet; copies from blind resending must also follow this order, with a defined rule for which copy's transmit time is used. Verification: see local/test-results/2026-12-06.md R5 (local record 2026-12-06, not in the repo).
 - [ ] The conversion between `rx_ctrl.timestamp` and esp_timer must be updated continuously and offset jumps detected (R5 saw jumps of about 1.5 ms between phases, cause to be found)
 - [ ] Circuit: power hum (packet rate 50 Hz and harmonics), LTC crosstalk onto the R channel, noise floor and level after the two-stage RC filter; whether the C3 PDM can output two channels
 - [ ] How to make the chosen codec "two independent tracks": SBC dual channel mode, whether Opus multistream is usable

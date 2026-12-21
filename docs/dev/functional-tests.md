@@ -1,6 +1,6 @@
 # Functional tests
 
-The single entry point for functional tests: setup, the steps and pass criteria for each item, and the hardware test records are all in this file. Tasks and their state are GitHub issues (milestones `v0.5.0`, `hw-carrier-v0.4`); the per-feature hardware status is in [status.md](status.md). Details go in `docs/dev/test-results/<date>.md` (one file per day; the "Hardware test records" section at the end of this file is only an index).
+The single entry point for functional tests: setup, the steps and pass criteria for each item, and the hardware test records are all in this file. Tasks and their state are GitHub issues (milestones `v0.5.0`, `hw-carrier-v0.4`); the per-feature hardware status is in [status.md](status.md). Details go in `local/test-results/<date>.md` (one file per day; the "Hardware test records" section at the end of this file is only an index).
 
 ## Unified hardware test phase (from 2026-12-07)
 
@@ -49,9 +49,9 @@ python3 tools/hwtest.py --batch F1 --simulate A=a.log --simulate B=b.log   # dry
   Flash with `esphome run local/hwtest.yaml`. The script reads Sync State, timecode, locked and sync error from the `stats:` lines; it neither needs nor reads the Wi-Fi credentials, and the board log does not print the password. Item 20 needs a build with `time_of_day: "true"`; F2 (items 1, 3, 4, `sn`) uses `local/hwtest-f2.yaml`: the same with `usb_keeps_online: true`, because item 4 brings B back online by plugging in USB.
 - Settings changes (Role, Time Source, Power Mode, Frame Rate, "Enter Low Power", ...) are done by you on the board's web page (`http://<name>.local`) or in HA. The script prints what to do and waits for you to press Enter, then starts watching the log. **"Press Enter after you are done"**: log lines that appear before Enter do not count.
 - Opening the serial port resets the ESP32-C3 (USB-Serial-JTAG). The script treats "open port" as one boot and records the boot log too. The `reset` step resets with RTS (best effort; if that fails, the script asks you to press the board's reset button).
-- Output goes to `logs/hwtest-YYYYmmdd-HHMMSS/` (already in `.gitignore`): the full log of each board (`log_A.txt`, ...; each line is prefixed with the computer time, same format as `serial_log.py`), `runner.log`, and `results.md` (a table of test / result / evidence log lines / notes, which can be pasted directly into `docs/dev/test-results/<date>.md`). The computer time only shows "what happened"; it cannot measure the time difference between two boards.
+- Output goes to `logs/hwtest-YYYYmmdd-HHMMSS/` (already in `.gitignore`): the full log of each board (`log_A.txt`, ...; each line is prefixed with the computer time, same format as `serial_log.py`), `runner.log`, and `results.md` (a table of test / result / evidence log lines / notes, which can be pasted directly into `local/test-results/<date>.md`). The computer time only shows "what happened"; it cannot measure the time difference between two boards.
 - How each step is judged: `expect` (the log line must appear within the timeout), `expect_not` (must not appear within a period), `ask` (visual check, y / n / s to skip), timecode continuity check (the timecode in the `stats:` line advances with the computer time and does not jump), `ltc_compare` (recording: decode ratio, matched, peak-to-peak). Timeouts count from the **latest Enter / reset** (or "continue from the previous line"). A failure in an item marked "record" is only written to the notes and is not counted as a failure.
-- **Fill-in**: after a run, paste the table from `results.md` into `docs/dev/test-results/<date>.md` (one file per day, and add an index line in "Hardware test records" at the end of this file; mark the date, firmware / hardware version, board, and phone). Then update the "Test result" of the item below and the status table below, comment the result on the batch's GitHub issue and update [status.md](status.md). Simulated (`--simulate`) results must not be marked ✅. `tools/hwtest_samples/` holds hand-made fake logs, used only to verify the script itself.
+- **Fill-in**: after a run, paste the table from `results.md` into `local/test-results/<date>.md` (one file per day, and add an index line in "Hardware test records" at the end of this file; mark the date, firmware / hardware version, board, and phone). Then update the "Test result" of the item below and the status table below, comment the result on the batch's GitHub issue and update [status.md](status.md). Simulated (`--simulate`) results must not be marked ✅. `tools/hwtest_samples/` holds hand-made fake logs, used only to verify the script itself.
 
 ### Firmware functional tests (by firmware version)
 
@@ -81,7 +81,7 @@ Version under test: **v0.4.0** (the refactored parts only get a boot smoke check
 | AU3 | Audio: recovery after the base reboots (AR-7) | F3 | Automatic | Same | ⬜ |
 | AU4 | Audio: click alignment of two receivers (AR-3) | F3 | Logic analyzer + typed-in values | Same | ⬜ |
 
-Rerunning R4 with the new firmware (after the temperature model began excluding temperature-changing intervals, it has not been rerun) is not in `hwtest.py`: it needs a heater and 35 minutes of continuous log. Follow the procedure in [R4](test-results/2026-12-06.md#r4-temperature-compensation). It is best done separately after F1 finishes, and is still recorded against v0.4.0.
+Rerunning R4 with the new firmware (after the temperature model began excluding temperature-changing intervals, it has not been rerun) is not in `hwtest.py`: it needs a heater and 35 minutes of continuous log. Follow the procedure in R4 (local record 2026-12-06, not in the repo). It is best done separately after F1 finishes, and is still recorded against v0.4.0.
 
 > Item 18 (LED blink), item 17 (low battery), and items 7 and 8 belong to the circuit and hardware track and are not in the table above: a bare XIAO has no lock LED and no battery divider.
 
@@ -460,17 +460,17 @@ Not tested separately (2026-12-21): observed in use.
 
 ### Completed radio and codec baselines (2026-12-06)
 
-The procedures and results are all in [test-results/2026-12-06.md](test-results/2026-12-06.md); no need to read them until they are rerun. R2b is still to be tested, see below.
+The procedures and results are all in `local/test-results/2026-12-06.md` (local only, not in the repo); no need to read them until they are rerun. R2b is still to be tested, see below.
 
-- R1 ESP-NOW sync: ✅, 30/30 samples per window with the antenna attached, 1 and 5 minute calibration succeeded. [Procedure and results](test-results/2026-12-06.md#r1-esp-now-sync)
-- R2 ESP-NOW bandwidth baseline: ✅ recorded, 1M / 11M have almost no packet loss, OFDM rates have 0.5–1.2 % packet loss at -31 dBm. [Procedure and results](test-results/2026-12-06.md#r2-esp-now-bandwidth-baseline)
-- R3 Reference loss and recovery: ✅ ESP-NOW and hotspot versions, the node reconnects by itself without a reboot. [Procedure and results](test-results/2026-12-06.md#r3-reference-loss-and-recovery)
-- R4 Temperature compensation: ✅ heater procedure, it saves and loads back (coefficients match); not rerun with the new firmware. [Procedure and results](test-results/2026-12-06.md#r4-temperature-compensation)
-- R5 ESP-NOW timestamps: hardware receive timestamp jitter about 4–8 µs, no worse under load. [Procedure and results](test-results/2026-12-06.md#r5-esp-now-timestamps)
-- A1 Codec benchmark: SBC / ADPCM / Opus are feasible on the C3; LC3 cannot be used. [Procedure and results](test-results/2026-12-06.md#a1-codec-benchmark)
-- A2 Codec timing details: SBC is nearly transparent at the edges from bitpool 20; Opus needs about 96 kbps. [Procedure and results](test-results/2026-12-06.md#a2-codec-timing-details)
-- A3 ESP-NOW audio protection sweep: redundancy / retransmission works against random packet loss, not against consecutive loss. [Procedure and results](test-results/2026-12-06.md#a3-esp-now-audio-protection-sweep)
-- A4 Time-spread redundancy: at 11M, adding 2–3 packets of offset redundancy works; the latency budget is about 60–80 ms. [Procedure and results](test-results/2026-12-06.md#a4-time-spread-redundancy)
+- R1 ESP-NOW sync: ✅, 30/30 samples per window with the antenna attached, 1 and 5 minute calibration succeeded. Procedure and results (local record 2026-12-06, not in the repo)
+- R2 ESP-NOW bandwidth baseline: ✅ recorded, 1M / 11M have almost no packet loss, OFDM rates have 0.5–1.2 % packet loss at -31 dBm. Procedure and results (local record 2026-12-06, not in the repo)
+- R3 Reference loss and recovery: ✅ ESP-NOW and hotspot versions, the node reconnects by itself without a reboot. Procedure and results (local record 2026-12-06, not in the repo)
+- R4 Temperature compensation: ✅ heater procedure, it saves and loads back (coefficients match); not rerun with the new firmware. Procedure and results (local record 2026-12-06, not in the repo)
+- R5 ESP-NOW timestamps: hardware receive timestamp jitter about 4–8 µs, no worse under load. Procedure and results (local record 2026-12-06, not in the repo)
+- A1 Codec benchmark: SBC / ADPCM / Opus are feasible on the C3; LC3 cannot be used. Procedure and results (local record 2026-12-06, not in the repo)
+- A2 Codec timing details: SBC is nearly transparent at the edges from bitpool 20; Opus needs about 96 kbps. Procedure and results (local record 2026-12-06, not in the repo)
+- A3 ESP-NOW audio protection sweep: redundancy / retransmission works against random packet loss, not against consecutive loss. Procedure and results (local record 2026-12-06, not in the repo)
+- A4 Time-spread redundancy: at 11M, adding 2–3 packets of offset redundancy works; the latency budget is about 60–80 ms. Procedure and results (local record 2026-12-06, not in the repo)
 
 ### R2b. PHY rate, signal strength, and saturation sweep (audio packet shape)
 
@@ -526,6 +526,6 @@ Decision 2026-12-21: two positions only (close range and the expected real dista
 
 ## Hardware test records
 
-Test results go in `docs/dev/test-results/<date>.md` (one file per day); only an index is kept here.
+Test results go in `local/test-results/<date>.md` (one file per day); only an index is kept here.
 
-- [2026-12-06](test-results/2026-12-06.md): the first day of functional tests (two XIAO ESP32C3 boards); procedures, results, and raw records for items 2 and 5, R1–R5, and A1–A4.
+- 2026-12-06 (local record 2026-12-06, not in the repo): the first day of functional tests (two XIAO ESP32C3 boards); procedures, results, and raw records for items 2 and 5, R1–R5, and A1–A4.
