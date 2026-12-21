@@ -47,7 +47,7 @@ Each receiver computes the timecode itself:
 - The receivers do not listen all the time: after a sync they run on their own clock and correct it at the next sync window.
 - **What the number means:** how long the AP has been on. For matching clips in post this is enough; the timecode only has to be the same on every camera and recorder.
 - **When to set a start:**
-  - **Jam Timecode** (button): "now = `start_timecode`", e.g. start at 01:00:00:00 before a shoot. Do it before recording; receivers in low power apply it at their next sync window (up to one sync interval).
+  - **Jam Timecode** (button): "now = `start_timecode`", e.g. start at 01:00:00:00 before a shoot. Do it before recording; receivers in low power apply it at their next sync window (up to one sync interval). `start_timecode` is a group setting ("Start Timecode" in HA): set it on any online node, then press Jam.
   - **Time of day** (`time_of_day`, "Time of Day" switch): the timecode follows the time of day, UTC + the group's UTC offset (needs an online receiver or a base with SNTP; not yet tested on hardware). See [Time of day as timecode](#time-of-day-as-timecode-time_of_day).
   - Both are group settings, shared by [settings sync](#settings-sync-change-one-all-follow): the newest revision wins.
 - **AP restart:** the TSF starts again from 0, so the timecode jumps back to the start (all receivers together, each at its next sync). Continuity across a restart is planned (#11).
@@ -131,11 +131,14 @@ Change one of the following settings on **any online node** (in HA or its web pa
 |---|---|
 | Frame rate | Frame Rate |
 | Restart timing from start_timecode | Jam Timecode (button) |
+| Timecode a Jam restarts at | Start Timecode (`HH:MM:SS:FF`; applies at the next Jam) |
 | Timecode = time of day | Time of Day (switch) |
 | UTC offset of the time of day | UTC Offset |
 | Sync interval | Resync Interval |
 | Online time after power-on | Online Time After Power-on |
+| Low power this long after a change | Online Time After Change |
 
+- **Firmware versions do not mix** (#2): settings, ESP-NOW beacons and audio packets carry a format version and the hash of `sync_group`; nodes of another group are ignored, and so are nodes running firmware from before #2 (and they ignore the new one). Update all nodes of a group together; settings saved by the older firmware are kept.
 - Settings sync is always on for every node (the option `settings_sync` was removed in #56; `settings_sync: false` is still accepted with a warning and ignored). Only nodes with the same `sync_group` share settings.
 - An online node broadcasts its settings once per second over ESP-NOW on the AP channel; a node in low power receives them passively in its sync window and **still only receives, never sends**.
 - Each change adds 1 to the version number and the newest version wins; settings are kept in flash and survive a reboot. The values in the YAML are only the defaults for the first boot; once a synced item has received a setting from another node, the synced value is used and overrides the value in that node's YAML. To return to the YAML value, press "Reset Synced Settings" and reboot. Note: as long as another online node in the group keeps broadcasting a newer setting, the node is synced back after the reboot, so either reset the whole group together or take the other nodes offline first.

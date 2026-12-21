@@ -22,9 +22,20 @@ void LtcDevice::load_settings_() {
   settings_.origin = base_origin_;
   settings_.resync_ms = resync_ms_;
   settings_.online_ms = online_timeout_ms_;
-  settings_.reserved = ltc_core::tod_encode(tod_);
+  settings_.tod = ltc_core::tod_encode(tod_);
+  settings_.start_us = -base_origin_;
+  settings_.after_change_ms = after_change_ms_;
   ltc_core::SettingsPacket p;
-  if (store_->load(ltc_params::keys::SETTINGS, &p) && ltc_core::settings_valid(p, group_hash_) && p.rev > 0) {
+  bool have = store_->load(ltc_params::keys::SETTINGS, &p);
+  if (!have) {
+    // saved by firmware before #2 (packet version 1): the new group fields keep the YAML values
+    ltc_core::SettingsPacketV1 v1;
+    if (store_->load(ltc_params::keys::SETTINGS, &v1) && v1.version == 1) {
+      p = ltc_core::settings_from_v1(v1, settings_);
+      have = true;
+    }
+  }
+  if (have && ltc_core::settings_valid(p, group_hash_) && p.rev > 0) {
     apply_settings_(p, false);
     ESP_LOGI(TAG, "Restored synced settings rev %" PRIu32 " (fps %s)", p.rev, ltc_params::fps_name((Rate) p.rate));
   }
@@ -34,12 +45,14 @@ void LtcDevice::apply_settings_(const ltc_core::SettingsPacket &s, bool save) {
   rate_ = (Rate) s.rate;
   resync_ms_ = s.resync_ms;
   online_timeout_ms_ = s.online_ms;
+  after_change_ms_ = s.after_change_ms;
+  base_origin_ = -s.start_us;  // the next Jam (and a base's next boot) starts here
   // before settings_ = s: set_origin_ compares with the previous settings
   set_origin_(OriginSource::SETTINGS, s.origin);
   // time_of_day + UTC offset: the packet's, or ours if it comes from older firmware
-  ltc_core::TodSettings t = ltc_core::tod_adopt(s.reserved, tod_);
+  ltc_core::TodSettings t = ltc_core::tod_adopt(s.tod, tod_);
   settings_ = s;
-  settings_.reserved = ltc_core::tod_encode(t);
+  settings_.tod = ltc_core::tod_encode(t);
   tod_changed_(t);
   if (save && store_->save(ltc_params::keys::SETTINGS, settings_)) store_->flush();  // a power switch has no shutdown hook
 }
@@ -150,7 +163,7 @@ void LtcDevice::settings_loop_() {
   ltc_core::SettingsPacket in = inbox_;
   inbox_flag_ = false;
   bool jam = jam_pending_;
-  int64_t jo = jam_origin_;
+  int64_t jn = jam_net_;
   jam_pending_ = false;
   portEXIT_CRITICAL(&lock_);
   if (have && ltc_core::settings_valid(in, group_hash_) && in.author != my_id_ && ltc_core::settings_newer(in, settings_)) {
@@ -160,7 +173,7 @@ void LtcDevice::settings_loop_() {
   }
   if (jam) {
     ltc_core::SettingsPacket s = settings_;
-    s.origin = jo;
+    s.origin = jn + base_origin_;  // now = start_timecode
     local_change_(s);
   }
   // outgoing: only while online (connected), so low-power nodes never transmit
@@ -227,6 +240,32 @@ void LtcDevice::set_online_minutes(float m) {
   settings_changed_();
 }
 
+void LtcDevice::set_after_change_minutes(float m) {
+  ltc_core::SettingsPacket s = settings_;
+  s.after_change_ms = ltc_params::minutes_to_ms(m);
+  if (s.after_change_ms != settings_.after_change_ms) local_change_(s);
+  settings_changed_();
+}
+
+std::string LtcDevice::get_start_timecode() const {
+  char b[16];
+  ltc_core::format_timecode(ltc_core::frames_to_timecode(ltc_core::start_us_to_frames(-base_origin_, rate_), rate_), b,
+                            sizeof b);
+  return b;
+}
+
+// The group's start_timecode at the current fps; applies at the next Jam
+// (the running timecode does not change).
+bool LtcDevice::set_start_timecode(const std::string &tc) {
+  int64_t frames;
+  if (ltc_params::parse_timecode(tc.c_str(), rate_, &frames) != nullptr) return false;
+  ltc_core::SettingsPacket s = settings_;
+  s.start_us = ltc_core::start_frames_to_us(frames, rate_);
+  if (s.start_us != settings_.start_us) local_change_(s);
+  settings_changed_();
+  return true;
+}
+
 void LtcDevice::tod_changed_(const ltc_core::TodSettings &t) {
   if (t == tod_) return;
   tod_ = t;
@@ -237,7 +276,7 @@ void LtcDevice::tod_changed_(const ltc_core::TodSettings &t) {
 
 void LtcDevice::set_tod_(const ltc_core::TodSettings &t) {
   ltc_core::SettingsPacket s = settings_;
-  s.reserved = ltc_core::tod_encode(t);
+  s.tod = ltc_core::tod_encode(t);
   if (t != tod_) local_change_(s);  // apply_settings_ takes it over
   settings_changed_();
 }
@@ -266,7 +305,7 @@ void LtcDevice::reset_settings() {
 
 void LtcDevice::settings_changed_() {
   online_timer_.client_seen = true;  // someone is using it
-  if (hybrid_ && online_()) online_timer_.until_ms = now_ms_() + cfg_.after_change_ms;
+  if (hybrid_ && online_()) online_timer_.until_ms = now_ms_() + after_change_ms_;
 }
 
 }  // namespace ltc_device

@@ -607,8 +607,12 @@ class SyncClock {
 // beacon leaves the radio until the send-done callback fires, so beacon N
 // carries the transmit time of beacon N-1. The node pairs it with the local
 // receive time it recorded for N-1.
+//
+// Version 2 (#2) adds the sync group hash, so a receiver ignores the bases of
+// other groups on the same channel. Version 1 beacons are ignored: firmware
+// before and after the change cannot be mixed in one group.
 static const uint32_t BEACON_MAGIC = 0x3243544C;  // "LTC2" little endian
-static const uint8_t BEACON_VERSION = 1;
+static const uint8_t BEACON_VERSION = 2;
 
 #pragma pack(push, 1)
 struct Beacon {
@@ -620,6 +624,7 @@ struct Beacon {
   uint32_t seq;
   int64_t prev_tx_net;  // net time when beacon seq-1 was sent, 0 = unknown
   int64_t origin_net;   // net time of timecode 00:00:00:00
+  uint32_t group;       // hash of sync_group (v2): beacons of other groups are ignored
 };
 #pragma pack(pop)
 
@@ -631,10 +636,12 @@ class BeaconPairer {
     have_session_ = false;
   }
   BeaconPairer() { reset(); }
+  // Only beacons of this sync group are used (ltc_params::fnv1_hash(sync_group)).
+  void set_group(uint32_t g) { group_ = g; }
 
   // Returns true and fills (local, net) when a complete sample is available.
   bool on_beacon(const Beacon &b, int64_t rx_local, int64_t *local_out, int64_t *net_out) {
-    if (b.magic != BEACON_MAGIC || b.version != BEACON_VERSION) return false;
+    if (b.magic != BEACON_MAGIC || b.version != BEACON_VERSION || b.group != group_) return false;
     if (!have_session_ || b.session != session_) {
       reset();
       session_ = b.session;
@@ -663,6 +670,7 @@ class BeaconPairer {
   int64_t rx_[R] = {0};
   bool have_session_ = false, have_info_ = false;
   uint32_t session_ = 0;
+  uint32_t group_ = 0;
   Rate rate_ = Rate::FPS_30;
   int64_t origin_ = 0;
 };
@@ -674,19 +682,44 @@ class BeaconPairer {
 // Nodes in low-power mode pick them up passively during their sync windows.
 // The newest revision wins; ties are broken by the author id, so all nodes
 // converge on the same settings whatever order they hear them in.
+//
+// Version 2 (#2) appends the group's start_timecode and online_after_change
+// (52 bytes). Version 1 packets (36 bytes) from older firmware are not
+// accepted over the air (they also do not match the receive length); a v1
+// record saved in flash is still loaded (settings_from_v1).
 static const uint32_t SETTINGS_MAGIC = 0x5343544C;  // "LTCS"
-static const uint8_t SETTINGS_VERSION = 1;
+static const uint8_t SETTINGS_VERSION = 2;
+static const int64_t DAY_US = 86400000000LL;
+static const uint32_t MAX_DURATION_MS = 86400000;  // longest synced duration (24 h)
 
 #pragma pack(push, 1)
 struct SettingsPacket {
   uint32_t magic;
   uint8_t version;
   uint8_t rate;        // Rate enum
-  uint16_t reserved;   // group time_of_day + UTC offset (tod_encode); 0 = not set (older firmware)
+  uint16_t tod;        // group time_of_day + UTC offset (tod_encode); 0 = not set
   uint32_t group;      // hash of sync_group, foreign groups are ignored
   uint32_t rev;        // revision, bumped on every local change
   uint32_t author;     // id of the node that made the change (tie-break)
   int64_t origin;      // network time of timecode 00:00:00:00
+  uint32_t resync_ms;
+  uint32_t online_ms;
+  // --- version 2 ---
+  int64_t start_us;          // start_timecode as µs after 00:00:00:00 (Jam target, base boot timecode)
+  uint32_t after_change_ms;  // online_after_change
+  uint32_t reserved;         // 0
+};
+
+// Version 1 (36 bytes): flash records saved by older firmware.
+struct SettingsPacketV1 {
+  uint32_t magic;
+  uint8_t version;
+  uint8_t rate;
+  uint16_t tod;
+  uint32_t group;
+  uint32_t rev;
+  uint32_t author;
+  int64_t origin;
   uint32_t resync_ms;
   uint32_t online_ms;
 };
@@ -699,16 +732,42 @@ inline bool settings_newer(const SettingsPacket &a, const SettingsPacket &b) {
 }
 
 inline bool settings_valid(const SettingsPacket &p, uint32_t group) {
-  return p.magic == SETTINGS_MAGIC && p.version == SETTINGS_VERSION && p.group == group && p.rate <= 3;
+  return p.magic == SETTINGS_MAGIC && p.version == SETTINGS_VERSION && p.group == group && p.rate <= 3 &&
+         p.start_us >= 0 && p.start_us < DAY_US && p.after_change_ms <= MAX_DURATION_MS;
+}
+
+// A v1 record (older firmware) as v2: the fields it does not have come from
+// `local` (the values this node starts with).
+inline SettingsPacket settings_from_v1(const SettingsPacketV1 &o, const SettingsPacket &local) {
+  SettingsPacket p = local;
+  p.magic = o.magic;
+  p.version = SETTINGS_VERSION;
+  p.rate = o.rate;
+  p.tod = o.tod;
+  p.group = o.group;
+  p.rev = o.rev;
+  p.author = o.author;
+  p.origin = o.origin;
+  p.resync_ms = o.resync_ms;
+  p.online_ms = o.online_ms;
+  p.reserved = 0;
+  return p;
+}
+
+// start_timecode as µs after 00:00:00:00, and back to whole frames at a rate
+inline int64_t start_frames_to_us(int64_t frames, Rate r) { return (int64_t) std::llround((double) frames * frame_period_us(r)); }
+inline int64_t start_us_to_frames(int64_t us, Rate r) {
+  int64_t f = (int64_t) std::llround((double) us / frame_period_us(r));
+  int64_t n = (int64_t) frames_per_day(r);
+  return f >= n ? n - 1 : (f < 0 ? 0 : f);
 }
 
 // ---------------------------------------------------------------------------
-// Time of day (group settings in SettingsPacket::reserved)
+// Time of day (group settings in SettingsPacket::tod)
 // ---------------------------------------------------------------------------
-// The group's time_of_day switch and UTC offset travel in
-// SettingsPacket::reserved, so the packet keeps its size and version and older
-// firmware still interoperates (it copies the field through unchanged).
-//   bit 15     set (0 = packet from older firmware: keep the local values)
+// The group's time_of_day switch and UTC offset (#45; packed into the field
+// that was reserved in packet version 1).
+//   bit 15     set (0 = not set: keep the local values)
 //   bit 14     time_of_day on
 //   bits 0..10 UTC offset in minutes + 720 (-12:00 .. +14:00)
 // Fixed offset only, no daylight saving time.
@@ -718,7 +777,6 @@ static const int UTC_OFFSET_BIAS = 720;
 static const uint16_t TOD_SET = 0x8000;
 static const uint16_t TOD_ON = 0x4000;
 static const uint16_t TOD_OFFSET_MASK = 0x07FF;
-static const int64_t DAY_US = 86400000000LL;
 
 inline bool utc_offset_valid(int minutes) { return minutes >= UTC_OFFSET_MIN && minutes <= UTC_OFFSET_MAX; }
 
@@ -780,6 +838,14 @@ inline bool tod_check(int64_t net, int64_t tod, int64_t origin, Rate r, int64_t 
 inline uint32_t tod_revision(uint32_t rev, int64_t utc_sec) {
   uint32_t minutes = (uint32_t) (utc_sec / 60);
   return rev < minutes ? minutes : rev;
+}
+
+// First 4 bytes of an ESP-NOW payload (beacon, settings and audio packets are
+// told apart by it; the caller checks len >= 4).
+inline uint32_t espnow_magic(const uint8_t *body) {
+  uint32_t m;
+  memcpy(&m, body, 4);
+  return m;
 }
 
 // Extract an ESP-NOW payload from a raw 802.11 action frame (promiscuous

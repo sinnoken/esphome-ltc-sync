@@ -311,7 +311,8 @@ void LtcDevice::promisc_cb_(void *buf, wifi_promiscuous_pkt_type_t type) {
   if (p[0] == 0xD0) {  // action frame: maybe ESP-NOW settings from an online node
     const uint8_t *body;
     int n = ltc_core::espnow_payload(p, len, &body);
-    if (n == (int) sizeof(ltc_core::SettingsPacket)) self->receive_settings_(body);
+    if (n == (int) sizeof(ltc_core::SettingsPacket) && ltc_core::espnow_magic(body) == ltc_core::SETTINGS_MAGIC)
+      self->receive_settings_(body);
     return;
   }
   if (len < 40 || p[0] != 0x80) return;  // beacon
@@ -351,19 +352,18 @@ void LtcDevice::recv_cb_(const esp_now_recv_info_t *info, const uint8_t *data, i
   int64_t now = esp_timer_get_time();  // first thing: this is the receive timestamp
   LtcDevice *self = instance_;
   if (self == nullptr) return;
-  if (len >= (int) sizeof(audio_core::PacketHeader)) {  // audio packets: told apart by their magic
-    uint32_t magic;
-    memcpy(&magic, data, 4);
-    if (magic == audio_core::AUDIO_MAGIC) {
-      if (self->audio_rx_ && self->audio_ != nullptr) self->audio_->on_packet(data, len, now);
-      return;
-    }
-  }
-  if (len == (int) sizeof(ltc_core::SettingsPacket)) {
-    self->receive_settings_(data);
+  // told apart by their magic (a v2 beacon is as long as a v1 settings packet)
+  if (len < 4) return;
+  uint32_t magic = ltc_core::espnow_magic(data);
+  if (magic == audio_core::AUDIO_MAGIC) {
+    if (self->audio_rx_ && self->audio_ != nullptr) self->audio_->on_packet(data, len, now);
     return;
   }
-  if (len != (int) sizeof(ltc_core::Beacon)) return;
+  if (magic == ltc_core::SETTINGS_MAGIC) {
+    if (len == (int) sizeof(ltc_core::SettingsPacket)) self->receive_settings_(data);
+    return;
+  }
+  if (magic != ltc_core::BEACON_MAGIC || len != (int) sizeof(ltc_core::Beacon)) return;
   if (self->cfg_.role == Role::BASE) return;  // a base does not follow another base
   Event e = {};
   e.type = Event::BEACON;
@@ -398,6 +398,7 @@ void LtcDevice::send_beacon_() {
   ltc_core::Beacon b = {};
   b.magic = ltc_core::BEACON_MAGIC;
   b.version = ltc_core::BEACON_VERSION;
+  b.group = group_hash_;  // constant after start()
   portENTER_CRITICAL(&lock_);
   b.session = session_;  // with the origin: one timeline
   b.rate = (uint8_t) shared_rate_;

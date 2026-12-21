@@ -1,6 +1,7 @@
 // Unit tests for ltc_core.h, cross-checked against libltc (x42/libltc).
 #include "../components/ltc_gen/ltc_core.h"
 
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -202,7 +203,10 @@ static void test_sync_clock_temp_swing() {
 }
 
 static void test_settings() {
-  CHECK(sizeof(SettingsPacket) == 36, "settings packet size %d", (int) sizeof(SettingsPacket));
+  CHECK(sizeof(SettingsPacket) == 52 && SETTINGS_VERSION == 2, "settings packet v2: 52 bytes (#2), got %d",
+        (int) sizeof(SettingsPacket));
+  CHECK(sizeof(SettingsPacketV1) == 36, "v1 record 36 bytes");
+  CHECK(sizeof(Beacon) == 36 && BEACON_VERSION == 2, "beacon v2: 36 bytes with the group");
   SettingsPacket a = {}, b = {};
   a.rev = 3; a.author = 1;
   b.rev = 2; b.author = 9;
@@ -210,17 +214,46 @@ static void test_settings() {
   b.rev = 3;
   CHECK(settings_newer(b, a) && !settings_newer(a, b), "author tie-break");
   // raw ESP-NOW action frame
-  uint8_t f[39 + 36 + 4] = {0};
+  const int N = (int) sizeof(SettingsPacket);
+  uint8_t f[39 + N + 4] = {0};
   f[0] = 0xD0; f[24] = 127; f[25] = 0x18; f[26] = 0xFE; f[27] = 0x34;
-  f[32] = 221; f[33] = 5 + 36; f[34] = 0x18; f[35] = 0xFE; f[36] = 0x34; f[37] = 4; f[38] = 1;
+  f[32] = 221; f[33] = (uint8_t) (5 + N); f[34] = 0x18; f[35] = 0xFE; f[36] = 0x34; f[37] = 4; f[38] = 1;
   a.magic = SETTINGS_MAGIC; a.version = SETTINGS_VERSION; a.group = 77; a.rate = 1;
   memcpy(f + 39, &a, sizeof a);
   const uint8_t *body;
   int n = espnow_payload(f, sizeof f, &body);
-  CHECK(n == 36 && settings_valid(*(const SettingsPacket *) body, 77), "espnow parse");
+  CHECK(n == N && settings_valid(*(const SettingsPacket *) body, 77), "espnow parse");
+  CHECK(espnow_magic(body) == SETTINGS_MAGIC, "told apart by the magic");
   CHECK(!settings_valid(*(const SettingsPacket *) body, 78), "group filter");
   f[37] = 5;
   CHECK(espnow_payload(f, sizeof f, &body) < 0, "reject non-espnow vendor frame");
+  // version 1 (older firmware) is not accepted as v2; a v1 flash record converts
+  SettingsPacket v = a;
+  v.version = 1;
+  CHECK(!settings_valid(v, 77), "v1 over the air rejected");
+  SettingsPacketV1 o = {};
+  o.magic = SETTINGS_MAGIC; o.version = 1; o.rate = 2; o.tod = 0x1234; o.group = 77; o.rev = 9; o.author = 5;
+  o.origin = -123456789; o.resync_ms = 300000; o.online_ms = 60000;
+  SettingsPacket local = {};
+  local.start_us = 3600000000LL; local.after_change_ms = 90000;
+  SettingsPacket c = settings_from_v1(o, local);
+  CHECK(c.version == SETTINGS_VERSION && c.rate == 2 && c.tod == 0x1234 && c.rev == 9 && c.author == 5 &&
+            c.origin == -123456789 && c.resync_ms == 300000 && c.online_ms == 60000,
+        "v1 fields kept");
+  CHECK(c.start_us == 3600000000LL && c.after_change_ms == 90000 && settings_valid(c, 77), "new fields from local");
+  // ranges of the v2 fields
+  c.start_us = DAY_US;
+  CHECK(!settings_valid(c, 77), "start beyond a day rejected");
+  c.start_us = -1;
+  CHECK(!settings_valid(c, 77), "negative start rejected");
+  c.start_us = 0;
+  c.after_change_ms = MAX_DURATION_MS + 1;
+  CHECK(!settings_valid(c, 77), "after_change over 24 h rejected");
+  // start_timecode as µs <-> frames
+  CHECK(start_frames_to_us(90000, Rate::FPS_25) == 3600000000LL, "01:00:00:00 at 25 fps");
+  CHECK(start_us_to_frames(3600000000LL, Rate::FPS_25) == 90000, "and back");
+  CHECK(start_us_to_frames(DAY_US, Rate::FPS_2997_DF) == (int64_t) frames_per_day(Rate::FPS_2997_DF) - 1,
+        "clamped into the day");
 }
 
 static void test_settings_edges() {
@@ -260,7 +293,25 @@ static void test_beacon_pairer() {
   CHECK(!p.on_beacon(bcn(9, 6, 1300), 7000, &l, &n), "new session: history cleared, no pair");
   CHECK(p.session() == 9, "session change taken");
   CHECK(p.on_beacon(bcn(9, 7, 1500), 8000, &l, &n) && l == 7000, "pairs within the new session");
+  // sync group (#2): another group's base is ignored, the session is not disturbed
+  BeaconPairer g;
+  g.set_group(0xAA);
+  Beacon x = bcn(3, 0, 0);
+  x.group = 0xBB;
+  CHECK(!g.on_beacon(x, 1000, &l, &n) && !g.have_info(), "other group ignored");
+  x.group = 0xAA;
+  g.on_beacon(x, 1000, &l, &n);
+  Beacon y = bcn(4, 1, 500);
+  y.group = 0xBB;
+  CHECK(!g.on_beacon(y, 2000, &l, &n) && g.session() == 3, "other group's base does not take over");
+  y = bcn(3, 1, 500);
+  y.group = 0xAA;
+  CHECK(g.on_beacon(y, 2000, &l, &n) && l == 1000, "own group pairs");
+  Beacon v1 = y;
+  v1.version = 1;
+  CHECK(!g.on_beacon(v1, 3000, &l, &n), "v1 beacon ignored");
 }
+
 
 static void test_sync_clock_jump() {
   SyncClock c;
@@ -345,8 +396,8 @@ static void test_tod_encoding() {
   g.on = false;
   g.offset_min = -180;
   CHECK(tod_adopt(tod_encode(g), local) == g, "a set packet replaces both");
-  // packet size and version unchanged
-  CHECK(sizeof(SettingsPacket) == 36 && SETTINGS_VERSION == 1, "packet layout unchanged");
+  // the field sits where v1 had `reserved` (offset 6), so a v1 record keeps it
+  CHECK(offsetof(SettingsPacket, tod) == 6 && offsetof(SettingsPacketV1, tod) == 6, "tod at offset 6");
 }
 
 static void test_tod_math() {
@@ -401,9 +452,9 @@ struct TodNode {
   int anchors = 0;
   void adopt(const SettingsPacket &p) {
     if (p.author == id || !settings_newer(p, s)) return;
-    tod = tod_adopt(p.reserved, tod);
+    tod = tod_adopt(p.tod, tod);
     s = p;
-    s.reserved = tod_encode(tod);
+    s.tod = tod_encode(tod);
   }
   void local_change(SettingsPacket p) {
     p.rev = s.rev + 1;
@@ -411,9 +462,9 @@ struct TodNode {
     adopt_local(p);
   }
   void adopt_local(const SettingsPacket &p) {
-    tod = tod_adopt(p.reserved, tod);
+    tod = tod_adopt(p.tod, tod);
     s = p;
-    s.reserved = tod_encode(tod);
+    s.tod = tod_encode(tod);
   }
   // net and utc: this node's view (clocks may differ by a few ms)
   void check(int64_t net, int64_t utc_us) {
@@ -440,7 +491,7 @@ static void test_tod_converge() {
   a.tod = b.tod = on8;
   for (TodNode *n : {&a, &b}) {
     n->s.rate = (uint8_t) Rate::FPS_25;
-    n->s.reserved = tod_encode(n->tod);
+    n->s.tod = tod_encode(n->tod);
   }
   // both anchor in the same minute (b's SNTP 5 ms off), then exchange packets every minute
   for (int min = 0; min < 30; min++) {
@@ -466,7 +517,7 @@ static void test_tod_converge() {
   SettingsPacket off = a.s;
   TodSettings t = on8;
   t.on = false;
-  off.reserved = tod_encode(t);
+  off.tod = tod_encode(t);
   off.rev += 1;
   c.adopt(off);
   CHECK(!c.tod.on, "group switch off adopted");
@@ -474,7 +525,7 @@ static void test_tod_converge() {
   c.check(5000 * S, utc0 + 3 * 3600 * S);
   CHECK(c.anchors == 0 && c.s.origin == kept, "off: never anchors, the last origin stays");
   SettingsPacket on = c.s;
-  on.reserved = tod_encode(on8);
+  on.tod = tod_encode(on8);
   on.rev += 1;
   on.author = 9;
   c.adopt(on);
@@ -482,11 +533,11 @@ static void test_tod_converge() {
   CHECK(c.tod.on && c.anchors == 1, "on: anchors");
   // a packet from older firmware (reserved 0) keeps the local flag and offset
   SettingsPacket old = c.s;
-  old.reserved = 0;
+  old.tod = 0;
   old.rev += 1;
   old.author = 10;
   c.adopt(old);
-  CHECK(c.tod == on8 && c.s.reserved == tod_encode(on8), "older firmware: local values kept and re-sent");
+  CHECK(c.tod == on8 && c.s.tod == tod_encode(on8), "older firmware: local values kept and re-sent");
 }
 
 int main() {

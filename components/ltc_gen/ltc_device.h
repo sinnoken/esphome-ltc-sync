@@ -107,6 +107,14 @@ class LtcDevice : private ltc_audio::Link {
   void set_resync_minutes(float m);
   float get_online_minutes() const { return online_timeout_ms_ / 60000.0f; }
   void set_online_minutes(float m);
+  // Group settings (#2): online_after_change (hybrid: low power this long after
+  // a change) and start_timecode ("HH:MM:SS:FF" at the group's fps: the
+  // timecode a Jam restarts at, and a base's timecode at boot; applies at the
+  // next Jam). false: not a valid timecode at the current fps.
+  float get_after_change_minutes() const { return after_change_ms_ / 60000.0f; }
+  void set_after_change_minutes(float m);
+  std::string get_start_timecode() const;
+  bool set_start_timecode(const std::string &tc);
   uint32_t settings_rev() const { return settings_.rev; }
   void reset_settings();
   bool set_power_mode(const std::string &mode);  // "hybrid", "low_power", "always_online"
@@ -143,6 +151,7 @@ class LtcDevice : private ltc_audio::Link {
   uint8_t channel() const { return channel_; }
   uint32_t resync_ms() const { return resync_ms_; }
   uint32_t online_timeout_ms() const { return online_timeout_ms_; }
+  uint32_t after_change_ms() const { return after_change_ms_; }
   bool hybrid() const { return hybrid_; }
   bool own_wifi() const { return own_wifi_; }
 
@@ -209,6 +218,7 @@ class LtcDevice : private ltc_audio::Link {
   // audio reference track (ltc_audio.h): the device is its Link
   bool net_time(int64_t local_us, double *net_us, double *rate) override;
   uint32_t timeline_id() override;
+  uint32_t group_id() override { return group_hash_; }
   bool send(const uint8_t *data, size_t len) override;
   void audio_start_();
   void audio_rate_();  // ESP-NOW broadcast at 11M (base with audio)
@@ -303,7 +313,9 @@ class LtcDevice : private ltc_audio::Link {
   int window_result_{0};  // 0 pending, 1 ok, -1 failed
   ltc_core::Rate shared_rate_{ltc_core::Rate::FPS_30};
   int64_t shared_origin_{0};  // written only by set_origin_() (#48)
-  int64_t base_origin_{0};  // origin from start_timecode, kept in µs across fps changes
+  // origin from start_timecode (= -settings_.start_us, group setting since #2),
+  // kept in µs across fps changes; loop-owned
+  int64_t base_origin_{0};
   uint32_t session_{0};
   uint32_t seq_{0};
   uint32_t last_sent_seq_{0};
@@ -389,6 +401,7 @@ class LtcDevice : private ltc_audio::Link {
   bool ota_active_{false};
   ltc_sched::OnlineTimer online_timer_;  // online period: until, since, last connected, client seen
   uint32_t online_timeout_ms_{1800000};
+  uint32_t after_change_ms_{120000};  // group setting (#2)
   ltc_params::PowerMode power_mode_{ltc_params::PowerMode::HYBRID};
   bool always_online_() const { return power_mode_ == ltc_params::PowerMode::ALWAYS_ONLINE; }
   bool low_power_mode_() const { return power_mode_ == ltc_params::PowerMode::LOW_POWER; }
@@ -413,7 +426,7 @@ class LtcDevice : private ltc_audio::Link {
   void espnow_online_stop_();
   uint32_t group_hash_{0};
   uint32_t my_id_{0};
-  // group time_of_day + UTC offset (SettingsPacket::reserved); applied by apply_settings_
+  // group time_of_day + UTC offset (SettingsPacket::tod); applied by apply_settings_
   ltc_core::TodSettings tod_{};
   void set_tod_(const ltc_core::TodSettings &t);
   void tod_changed_(const ltc_core::TodSettings &t);
@@ -421,7 +434,7 @@ class LtcDevice : private ltc_audio::Link {
   ltc_core::SettingsPacket inbox_{};
   bool inbox_flag_{false};
   bool jam_pending_{false};
-  int64_t jam_origin_{0};
+  int64_t jam_net_{0};  // net time of a Jam (task); settings_loop_ adds base_origin_
   bool espnow_online_{false};
   uint32_t last_settings_tx_ms_{0};
 

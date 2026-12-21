@@ -33,12 +33,12 @@ substitutions:
   # none; to set a receiver's first-boot default here, add `source: auto` under ltc_gen below.
   # Power
   power_mode: hybrid            # first-boot default: hybrid | low_power | always_online ("Power Mode" in HA)
-  online_timeout: "30min"       # hybrid: stay online this long after power-on
-  online_after_change: "2min"   # ... or go to low power this long after a setting change
-  resync_interval: "10min"      # low-power resync (online it syncs every minute)
+  online_timeout: "30min"       # hybrid: stay online this long after power-on (group setting, first-boot default)
+  online_after_change: "2min"   # ... or go to low power this long after a setting change (group, first-boot default)
+  resync_interval: "10min"      # low-power resync (online it syncs every minute; group, first-boot default)
   # Timecode
   fps: "25"                     # 24, 25, 29.97df, 30 (also selectable in HA)
-  start_timecode: "00:00:00:00"
+  start_timecode: "00:00:00:00" # group setting, first-boot default ("Start Timecode" in HA; Jam restarts here)
   time_of_day: "false"          # first-boot default; true: timecode = time of day (SNTP), whole group ("Time of Day" in HA)
   output_offset_us: "0"
   output_level: mic             # mic (cameras) or line (recorders); saved per node
@@ -261,6 +261,21 @@ switch:
     turn_off_action:
       - lambda: id(ltc).set_time_of_day(false);
 
+text:
+  - platform: template
+    # SYNCED: the timecode "Jam Timecode" restarts at (HH:MM:SS:FF at the
+    # group's fps); a change applies at the next Jam
+    name: "Start Timecode"
+    icon: mdi:timer-play-outline
+    mode: text
+    min_length: 10
+    max_length: 11
+    entity_category: config
+    lambda: return id(ltc).get_start_timecode();
+    update_interval: 5s
+    set_action:
+      - lambda: id(ltc).set_start_timecode(x);
+
 number:
   - platform: template
     name: "Resync Interval"
@@ -288,6 +303,19 @@ number:
     update_interval: 5s
     set_action:
       - lambda: id(ltc).set_online_minutes(x);
+  - platform: template
+    name: "Online Time After Change"
+    icon: mdi:wifi-arrow-down
+    unit_of_measurement: min
+    min_value: 0
+    max_value: 60
+    step: 1
+    mode: box
+    entity_category: config
+    lambda: return id(ltc).get_after_change_minutes();
+    update_interval: 5s
+    set_action:
+      - lambda: id(ltc).set_after_change_minutes(x);
 
 binary_sensor:
   - platform: status
@@ -317,7 +345,7 @@ button:
     on_press:
       - lambda: id(ltc).sync_now();
   - platform: template
-    name: "Jam Timecode"            # synced: all nodes restart at start_timecode
+    name: "Jam Timecode"            # synced: all nodes restart at the group's Start Timecode
     icon: mdi:timer-refresh-outline
     on_press:
       - lambda: id(ltc).jam();

@@ -26,6 +26,8 @@ class Link {
   virtual bool net_time(int64_t local_us, double *net_us, double *rate) = 0;
   // Changes whenever the net timeline changes (base: new beacon session).
   virtual uint32_t timeline_id() { return 0; }
+  // Hash of the sync group: sent in every packet, other groups' packets are dropped (#2).
+  virtual uint32_t group_id() { return 0; }
   // ESP-NOW broadcast (one frame in flight at a time). false: not sent.
   virtual bool send(const uint8_t *data, size_t len) = 0;
 };

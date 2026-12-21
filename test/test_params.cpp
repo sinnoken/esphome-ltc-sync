@@ -285,6 +285,10 @@ static void test_utc_offset() {
   CHECK(find_param("utc_offset")->scope == Scope::SYNCED && find_param("time_of_day")->scope == Scope::SYNCED,
         "group settings");
   CHECK(find_param("utc_offset")->live && find_param("time_of_day")->live, "live");
+  // group tier since #2: carried by the settings packet
+  CHECK(find_param("start_timecode")->scope == Scope::SYNCED && find_param("online_after_change")->scope == Scope::SYNCED &&
+            find_param("start_timecode")->live && find_param("online_after_change")->live,
+        "start_timecode / online_after_change are live group settings");
   c.utc_offset_min = 7;
   CHECK(validate(c) != nullptr, "validate rejects a non-15-minute offset");
 }

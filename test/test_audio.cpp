@@ -45,12 +45,12 @@ static void test_packet() {
   CHECK(std::fabs(cfg.packet_period_us() - 18666.67) < 0.01, "18.67 ms");
   CHECK(fits_espnow(1, SBC_PACKET_BYTES, SBC_PACKET_BYTES), "default fits ESP-NOW v2");
   CHECK(!fits_espnow(2, SBC_PACKET_BYTES, SBC_PACKET_BYTES), "2 copies do not fit");
-  CHECK(packet_size(1, 644, 644) == 1322, "default packet = 1322 B");
+  CHECK(packet_size(1, 644, 644) == 1326, "default packet = 1326 B");
 
   for (int red = 0; red <= MAX_RED; red++) {
     Packetizer<700> pk;
     cfg.redundancy = (uint8_t) red;
-    pk.start(cfg, 0xABCDEF01, 0);
+    pk.start(cfg, 0xABCDEF01, 0, 0x5EED1234);
     std::vector<std::vector<uint8_t>> pay;
     for (int n = 0; n < 6; n++) {
       std::vector<uint8_t> p(644 - n);  // different lengths on purpose
@@ -64,6 +64,7 @@ static void test_packet() {
       int expect_red = std::min(red, n);
       CHECK(v.hdr.red_count == expect_red, "red_count %d vs %d", v.hdr.red_count, expect_red);
       CHECK(v.hdr.seq == (uint32_t) n && v.hdr.session == 0xABCDEF01, "seq/session");
+      CHECK(v.hdr.group == 0x5EED1234 && v.hdr.version == 2, "sync group carried (v2, #2)");
       CHECK(v.hdr.first_sample == (uint64_t) n * 896, "first_sample");
       CHECK((v.hdr.flags & FLAG_START) == (n == 0 ? FLAG_START : 0), "start flag");
       CHECK(v.main_len == p.size() && !memcmp(v.main, p.data(), p.size()), "main payload");
@@ -85,7 +86,7 @@ static void test_packet() {
   size_t l1 = pk.make(pay.data(), pay.size(), buf.data(), buf.size());
   b.assign(buf.begin(), buf.begin() + l1);
   PacketView v;
-  CHECK(l1 == 1322, "second packet 1322 B, got %zu", l1);
+  CHECK(l1 == 1326, "second packet 1326 B, got %zu", l1);
   CHECK(!packet_parse(b.data(), 0, v) && !packet_parse(nullptr, 100, v), "empty / null");
   for (size_t n = 0; n < b.size(); n += 37) CHECK(!packet_parse(b.data(), n, v), "truncated %zu", n);
   CHECK(!packet_parse(b.data(), b.size() - 1, v), "one byte short");
@@ -106,8 +107,8 @@ static void test_packet() {
   t[31] = 0xFF;  // main_len beyond buffer
   CHECK(!packet_parse(t.data(), t.size(), v), "main_len beyond buffer");
   t = b;
-  t[32] = 0xFF;
-  t[33] = 0xFF;  // red_len beyond buffer
+  t[36] = 0xFF;
+  t[37] = 0xFF;  // red_len beyond buffer
   CHECK(!packet_parse(t.data(), t.size(), v), "red_len beyond buffer");
   CHECK(packet_parse(a.data(), a.size(), v) && v.hdr.red_count == 0, "first packet has no copy");
   uint8_t small[100];

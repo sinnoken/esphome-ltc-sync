@@ -348,7 +348,7 @@ Since #48 there is one writer: `set_origin_(OriginSource src, int64_t origin)` (
 
 | # | Source | Caller | New origin | Who / when | Also written | Posted to the task |
 |---|---|---|---|---|---|---|
-| W1 | `START` | `start()` | `base_origin_` = `-start_frames * frame period` (timecode = `start_timecode` at net 0) | everyone at boot, before `load_settings_()` | `shared_rate_ = rate_` | nothing (`q_` does not exist yet; `start()` posts the first `TIMEBASE` later, reading `shared_origin_`) |
+| W1 | `START` | `start()` | `base_origin_` = `-start_frames * frame period` (timecode = `start_timecode` at net 0); a base again after `load_settings_()` with the restored group start (`base_origin_ = -settings_.start_us`, #2) | everyone at boot, before `load_settings_()`; a base also after it | `shared_rate_ = rate_` | nothing (`q_` does not exist yet; `start()` posts the first `TIMEBASE` later, reading `shared_origin_`) |
 | W2 | `TOD_OWN` | `base_timebase_()` | `tod_origin(local now, time of day)` | base on its own clock, `tod_.on`, `!time_anchored_`, host time valid; once per anchoring | `time_anchored_ = true` | `TIMEBASE` |
 | W3 | `JAM_OWN` | `jam()` | `net + base_origin_` (net = local µs) | base on its own clock, and not (`tod_.on` and time valid) | new `session_` (same `lock_` section); `time_anchored_ = false` | `TIMEBASE` |
 | W4 | `OWN_CLOCK` | `base_own_clock_()` | `own_origin_` (the base's origin before it started to follow) | base after 3 failed first windows | `time_anchored_ = false` | `BASE_OWN`, then `TIMEBASE` |
@@ -398,7 +398,7 @@ stateDiagram-v2
 | State | Represented by |
 |---|---|
 | start_timecode | `shared_origin_ == base_origin_` (W1); `settings_.rev == 0` |
-| Group settings | `settings_` (rev, author, origin, rate, resync, online, ToD in `reserved`); `shared_origin_ = settings_.origin` |
+| Group settings | `settings_` (rev, author, origin, rate, resync, online, ToD in `tod`, `start_us`, `after_change_ms`); `shared_origin_ = settings_.origin` |
 | Base own clock, ToD | `time_anchored_ == true`, `base_on_ap_ == false` |
 | Base Jam without sync | `time_anchored_ == false`, new `session_`; on the own clock only (on the AP timeline, removed in #56) |
 | Base follows | `base_on_ap_ == true`, `own_origin_` holds the own-clock origin |
@@ -407,13 +407,13 @@ Inputs and precedence:
 
 | Input | Path | Precedence |
 |---|---|---|
-| `start_timecode` (YAML) | W1; also the default `settings_.origin` (`settings.cpp:22`) and the Jam offset (`base_origin_` in `dev.cpp:290`, `sched.cpp:326`) | lowest: replaced by any restored or adopted settings with `rev > 0` |
+| `start_timecode` (group setting since #2; YAML = first-boot default) | `settings_.start_us`; `apply_settings_()` sets `base_origin_ = -start_us` (loop-owned). W1; the default `settings_.origin`; the Jam offset (the task reports the net time of a Jam in `jam_net_`, `settings_loop_()` adds `base_origin_`; `jam()` on the own clock adds it directly). A change applies at the next Jam / boot, the running origin is not moved | lowest as an origin: replaced by any restored or adopted settings with `rev > 0` |
 | Synced settings (rev, author) | `settings_loop_()` adopts a valid packet of the group from another author if `settings_newer()` (`settings.cpp:92-96`, `core.h:702-705`: higher rev, tie → higher author) | newest revision wins group-wide |
 | Jam, synced (receiver following the AP, or base with `base_on_ap_`) | `jam()` posts `JAM` (`sched.cpp:309-315`); the task computes `to_net(now) + base_origin_` if the clock is valid (`dev.cpp:288-296`); `settings_loop_()` turns it into `local_change_()` (`settings.cpp:97-101`) → rev + 1 | a normal local change: rev + 1 |
 | Jam, auto receiver following a base | `sync_now()` only (`sched.cpp:305-308`) | does not touch the origin |
 | ~~Jam, receiver without settings sync~~ | ~~`sync_now()` only (`sched.cpp:317-320`)~~ **Removed (#56).** | — |
 | Jam, base not synced | W3, or re-anchor to ToD if `tod_.on` and time valid (`sched.cpp:321-322`) | base-local |
-| time_of_day + UTC offset | group setting in `SettingsPacket::reserved` (`core.h:714-758`); `set_time_of_day()` / `set_utc_offset()` → `set_tod_()` (`settings.cpp:182-207`); adopted with `tod_adopt()` (old firmware's 0 keeps the local value) | as settings |
+| time_of_day + UTC offset | group setting in `SettingsPacket::tod` (the field that was `reserved` in packet v1); `set_time_of_day()` / `set_utc_offset()` → `set_tod_()` (`settings.cpp:182-207`); adopted with `tod_adopt()` (old firmware's 0 keeps the local value) | as settings |
 | ToD anchoring, receiver | `tod_check_()` every 60 s when online receiver with settings enabled, not following a base, host Wi-Fi connected, time valid, net time valid; if more than 2 frames off → `local_change_()`, then rev raised to at least UNIX minutes (`tod_revision`, `core.h:786-789`) and saved again (`status.cpp:198-235`) | wins over manual revisions lower than the current UNIX minute |
 | ToD anchoring, base following | same check (`status.cpp:200`), through the settings (W7 removed in #56) | as above |
 | ToD anchoring, base own clock | W2, once per `time_anchored_ == false` (cleared by `jam()` before its ToD return, `set_origin_()` for W3 / W4 / W5, `tod_changed_()`) | overrides start_timecode and Jam on the own clock |
@@ -424,16 +424,16 @@ Persistence:
 | What | Saved | Line |
 |---|---|---|
 | `settings_` (including origin, ToD) | on every `apply_settings_(…, true)` (adopted or local change) and on the `tod_check_` revision bump; `reset_settings()` saves rev 0 | `settings.cpp:51`, `status.cpp:232`, `settings.cpp:213` |
-| restored at boot | valid for the group and `rev > 0` (every device since #56; before only `settings_member_()`) | `settings.cpp:27-30` |
+| restored at boot | valid for the group and `rev > 0` (every device since #56; before only `settings_member_()`). A 36-byte v1 record of older firmware is loaded too (`settings_from_v1`: `start_us` / `after_change_ms` from the YAML) | `load_settings_()` |
 | base own-clock origin (W2, W3, W4), `own_origin_` | not saved: after a reboot the base starts again at `start_timecode` (or ToD) | — |
 
 Propagation:
 
 | Path | What | Line |
 |---|---|---|
-| Base beacon, every 100 ms | `session_`, `shared_rate_`, `shared_origin_`, `prev_tx_net` (on the AP timeline converted with `nm_*`) | `radio.cpp:271-299` |
+| Base beacon, every 100 ms | `session_`, `shared_rate_`, `shared_origin_`, `prev_tx_net` (on the AP timeline converted with `nm_*`), `group` (v2, #2: `BeaconPairer` drops other groups) | `send_beacon_()` |
 | Settings broadcast, every 1 s | online receivers (`wifi_phase_()` and connected), hosted base when connected, following and settings enabled; stand-alone devices never send (`own_wifi_` return) | `settings.cpp:102-128` |
-| Settings receive | ESP-NOW `recv_cb_` (online, auto / audio radios) and promiscuous action frames during windows (`radio.cpp:187-192`) | `settings.cpp:73-80` |
+| Settings receive | ESP-NOW `recv_cb_` (online, auto / audio radios) and promiscuous action frames during windows; packets are told apart by their magic (`espnow_magic`), then the length (`SettingsPacket` v2 = 52 B, `Beacon` v2 = 36 B, audio v2 header 36 B); a v1 packet of older firmware is ignored | `recv_cb_()`, `promisc_cb_()` |
 
 ## 3. State members of `LtcDevice`
 

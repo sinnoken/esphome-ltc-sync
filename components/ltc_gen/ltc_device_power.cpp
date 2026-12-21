@@ -101,7 +101,7 @@ bool LtcDevice::set_power_mode(const std::string &mode) {
       want_online_ = true;
       break;
     case ltc_sched::ModeChange::LEAVE_AFTER_GRACE:  // low power after the usual grace time
-      online_timer_.until_ms = now + cfg_.after_change_ms;
+      online_timer_.until_ms = now + after_change_ms_;
       break;
   }
   return true;

@@ -50,12 +50,14 @@ struct Config {
 // ---------------------------------------------------------------------------
 // 1. Packet format (little endian, versioned like the ltc_core beacon)
 // ---------------------------------------------------------------------------
-// [PacketHeader 32 B][u16 red_len[red_count]][main payload][red 1][red 2]...
+// [PacketHeader 36 B][u16 red_len[red_count]][main payload][red 1][red 2]...
 // Redundant copy k is the packet seq-k: its first sample is first_sample -
 // k * samples. The payloads are opaque codec bytes (each copy is decodable on
 // its own). Assumes a little-endian host (ESP32 and x86 both are).
+// Version 2 (#2) adds the sync group hash: receivers drop other groups' audio;
+// version 1 packets are rejected (old and new firmware do not mix).
 static const uint32_t AUDIO_MAGIC = 0x3141544C;  // "LTA1" little endian
-static const uint8_t AUDIO_VERSION = 1;
+static const uint8_t AUDIO_VERSION = 2;
 static const uint16_t FLAG_START = 1;  // first packet after a (re)start of the stream
 
 #pragma pack(push, 1)
@@ -73,14 +75,15 @@ struct PacketHeader {
   uint8_t red_count;     // redundant copies that follow the main payload
   uint8_t reserved;
   uint16_t main_len;     // bytes of the main payload
+  uint32_t group;        // hash of sync_group (v2)
 };
 #pragma pack(pop)
-static_assert(sizeof(PacketHeader) == 32, "PacketHeader must be 32 bytes");
+static_assert(sizeof(PacketHeader) == 36, "PacketHeader must be 36 bytes");
 
 constexpr size_t packet_size(size_t red_count, size_t main_len, size_t red_len_each) {
   return sizeof(PacketHeader) + 2 * red_count + main_len + red_count * red_len_each;
 }
-// The default configuration must fit one ESP-NOW v2 frame (1322 B <= 1470 B)
+// The default configuration must fit one ESP-NOW v2 frame (1326 B <= 1470 B)
 static_assert(packet_size(1, SBC_PACKET_BYTES, SBC_PACKET_BYTES) <= ESPNOW_V2_MAX,
               "default SBC packet (7 frames + 1 redundant copy) must fit ESP-NOW v2");
 // ...and this is why the redundancy is limited: 2 copies do not fit.
@@ -95,6 +98,7 @@ struct PacketIn {
   Codec codec = Codec::SBC;
   uint16_t flags = 0;
   uint32_t session = 0;
+  uint32_t group = 0;
   uint32_t seq = 0;
   uint64_t first_sample = 0;
   uint16_t samples = 896;
@@ -132,6 +136,7 @@ inline size_t packet_build(const PacketIn &in, uint8_t *out, size_t cap) {
   h.channels = in.channels;
   h.red_count = in.red_count;
   h.main_len = in.main_len;
+  h.group = in.group;
   memcpy(out, &h, sizeof h);
   size_t p = sizeof h;
   for (int k = 0; k < in.red_count; k++) {
@@ -197,9 +202,10 @@ inline bool packet_parse(const uint8_t *data, size_t len, PacketView &v) {
 template<size_t MAXPAY = 1024>
 class Packetizer {
  public:
-  void start(const Config &cfg, uint32_t session, uint64_t first_sample = 0) {
+  void start(const Config &cfg, uint32_t session, uint64_t first_sample = 0, uint32_t group = 0) {
     cfg_ = cfg;
     session_ = session;
+    group_ = group;
     seq_ = 0;
     next_sample_ = first_sample;
     hist_n_ = 0;
@@ -212,6 +218,7 @@ class Packetizer {
     in.codec = cfg_.codec;
     in.flags = seq_ == 0 ? FLAG_START : 0;
     in.session = session_;
+    in.group = group_;
     in.seq = seq_;
     in.first_sample = next_sample_;
     in.samples = cfg_.samples_per_packet();
@@ -246,7 +253,7 @@ class Packetizer {
     uint16_t len = 0;
   };
   Config cfg_;
-  uint32_t session_ = 0, seq_ = 0;
+  uint32_t session_ = 0, seq_ = 0, group_ = 0;
   uint64_t next_sample_ = 0;
   Hist hist_[MAX_RED];
   int hist_n_ = 0;

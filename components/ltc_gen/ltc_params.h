@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 #include "ltc_core.h"
@@ -65,7 +66,7 @@ struct Config {
   // sensor) and the learned model is always saved (#56).
   // timecode
   ltc_core::Rate rate = ltc_core::Rate::FPS_30;  // SYNCED
-  int64_t start_frames = 0;           // timecode at network time 0 (node) / at boot (base)
+  int64_t start_frames = 0;           // SYNCED (#2): Jam target; timecode at net time 0 (rev 0) / at boot (base)
   int32_t output_offset_us = 0;
   // output
   uint8_t output_level = 0;           // NODE: 0 mic, 1 line
@@ -73,7 +74,7 @@ struct Config {
   bool invert = false;
   // power (hybrid: AP source with Wi-Fi)
   uint32_t online_timeout_ms = 1800000;  // SYNCED
-  uint32_t after_change_ms = 120000;
+  uint32_t after_change_ms = 120000;    // SYNCED (#2)
   bool usb_keeps_online = true;
   PowerMode power_mode = PowerMode::HYBRID;  // NODE (first-boot default)
   // settings sync (always on; only devices of the same group take part)
@@ -222,6 +223,42 @@ inline std::string utc_offset_name(int minutes) {
   int a = minutes < 0 ? -minutes : minutes;
   snprintf(b, sizeof b, "%c%02d:%02d", minutes < 0 ? '-' : '+', (a / 60) % 100, a % 60);
   return b;
+}
+
+// "HH:MM:SS:FF" (also ';' or '.' before the frames) -> frames at the given
+// rate; same rules as __init__.py. nullptr = ok, otherwise the reason.
+inline const char *parse_timecode(const char *s, ltc_core::Rate rate, int64_t *frames) {
+  static const char *const FORMAT = "timecode must look like HH:MM:SS:FF";
+  if (s == nullptr) return FORMAT;
+  auto dig = [](char c) { return c >= '0' && c <= '9'; };
+  size_t n = strlen(s), i = 0;
+  int v[4];
+  if (n < 1 || !dig(s[0])) return FORMAT;
+  v[0] = s[0] - '0';
+  i = 1;
+  if (i < n && dig(s[i])) v[0] = v[0] * 10 + (s[i++] - '0');
+  for (int k = 1; k < 4; k++) {
+    if (i >= n) return FORMAT;
+    char sep = s[i];
+    bool ok = (k < 3) ? (sep == ':') : (sep == ':' || sep == ';' || sep == '.');
+    if (!ok || i + 2 >= n + 0 || !dig(s[i + 1]) || !dig(s[i + 2])) return FORMAT;
+    v[k] = (s[i + 1] - '0') * 10 + (s[i + 2] - '0');
+    i += 3;
+  }
+  if (i != n) return FORMAT;
+  int h = v[0], m = v[1], sec = v[2], f = v[3];
+  if (h > 23 || m > 59 || sec > 59 || f > 29) return "timecode out of range";
+  ltc_core::RateInfo ri = ltc_core::rate_info(rate);
+  if (f >= (int) ri.nominal) return "start_timecode frame does not exist at this fps";
+  if (ri.drop && sec == 0 && f < 2 && m % 10 != 0)
+    return "start_timecode uses a label skipped by drop-frame (frames 00/01 of most minutes)";
+  int64_t fr = (((int64_t) h * 60 + m) * 60 + sec) * ri.nominal + f;
+  if (ri.drop) {
+    int64_t total_min = (int64_t) h * 60 + m;
+    fr -= 2 * (total_min - total_min / 10);
+  }
+  *frames = fr;
+  return nullptr;
 }
 
 // Minutes from a number entity / UI -> ms, clamped to 0..24 h (NaN and negatives -> 0).

@@ -52,7 +52,7 @@ class PrefStore : public ltc_params::Store {
     size_t len;
     ESPPreferenceObject pref;
   };
-  static const int SLOTS = 12;  // ltc_params::keys has 9 records
+  static const int SLOTS = 12;  // ltc_params::keys has 9 records (+ the v1 settings record read once, #2)
   Slot slots_[SLOTS];
   int used_{0};
 };
@@ -161,6 +161,12 @@ class LtcGen : public Component {
   void set_resync_minutes(float m) { dev_.set_resync_minutes(m); }
   float get_online_minutes() const { return dev_.get_online_minutes(); }
   void set_online_minutes(float m) { dev_.set_online_minutes(m); }
+  // online_after_change ("Online Time After Change") and start_timecode
+  // ("Start Timecode", "HH:MM:SS:FF", applies at the next Jam): group settings (#2)
+  float get_after_change_minutes() const { return dev_.get_after_change_minutes(); }
+  void set_after_change_minutes(float m) { dev_.set_after_change_minutes(m); }
+  std::string get_start_timecode() const { return dev_.get_start_timecode(); }
+  bool set_start_timecode(const std::string &tc) { return dev_.set_start_timecode(tc); }
   // timecode = time of day on / off ("Time of Day" switch; off keeps the last
   // origin) and the group's UTC offset "+08:00" ("UTC Offset" select).
   void set_time_of_day(bool on) { dev_.set_time_of_day(on); }

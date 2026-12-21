@@ -440,7 +440,7 @@ The procedures and results are all in `local/test-results/2026-12-06.md` (local 
   2. The packet loss rate of each rate at different signal strengths, and the **consecutive packet loss length** (redundancy only recovers 1 neighboring packet; 2 or more consecutive packets need concealment).
   3. The current 11M is an old 802.11b rate; can OFDM at 12M and above replace it?
 - Tool: [test/hw/espnow_bench](../../test/hw/espnow_bench) (the same set as R2; the receiver is unchanged). Flash A with `bw-tx-phy.yaml` or `bw-tx-sat.yaml`, and B with `bw-rx.yaml` (run `esphome run` in that folder). Both boards need antennas. Record B's log with `tools/serial_log.py`, one file per location and per suite, then summarize with `python3 bwsum.py <log>`.
-- The packet shape is fixed to the current audio stream: 1322 B (7 SBC frames + the previous packet as redundancy), 54 packets per second, broadcast (no ACK, no retransmission).
+- The packet shape is fixed to the current audio stream: 1326 B (1322 B before #2; 7 SBC frames + the previous packet as redundancy), 54 packets per second, broadcast (no ACK, no retransmission).
 - Two suites:
 
 | suite | Content | Per round |
@@ -466,7 +466,7 @@ Decision 2026-12-21: two positions only (close range and the expected real dista
   2. **Choosing a rate**: at the expected real distance, among the rates with packet loss <= 1 % and almost no consecutive loss of 3 or more packets (`3-5`, `6+`) (provisional: <= 1 time per round), choose the fastest. Compare with the close-range result to see how much margin remains. The thresholds are provisional and will be set after measuring.
   3. Compare with 11M at the same position: at the real distance the new rate should not be clearly worse than 11M, otherwise keep 11M.
   4. Different rates need different signal strengths. Recording "at what strength each rate starts losing packets" is the basis for later judging whether the field is good enough.
-- Airtime reference (each packet is 1322 B plus about 43 B of ESP-NOW packet header, 54 packets per second; only the packet itself, without idle gaps or backoff, so the share is lower than the measured one in A3; calculated):
+- Airtime reference (each packet is 1326 B plus about 43 B of ESP-NOW packet header, 54 packets per second; only the packet itself, without idle gaps or backoff, so the share is lower than the measured one in A3; calculated):
 
 | Rate | Per packet about | Airtime share |
 |---|---|---|

@@ -171,7 +171,7 @@ void LtcGen::dump_config() {
   if (c.role == Role::RECEIVER)
     ESP_LOGCONFIG(TAG, "  Source: %s, AP '%s'", c.source == Source::AUTO ? "auto (AP, else a base)" : "ap",
                   dev_.ap_ssid().c_str());
-  ESP_LOGCONFIG(TAG, "  Frame rate: %s", dev_.get_fps().c_str());
+  ESP_LOGCONFIG(TAG, "  Frame rate: %s, start timecode %s", dev_.get_fps().c_str(), dev_.get_start_timecode().c_str());
   ESP_LOGCONFIG(TAG, "  Time of day: %s (UTC offset %s)", ONOFF(dev_.get_time_of_day()), dev_.get_utc_offset().c_str());
   ESP_LOGCONFIG(TAG, "  Audio reference track: %s%s", dev_.get_audio().c_str(),
                 c.audio == ltc_params::Audio::OFF ? "" : c.role == Role::BASE ? " (sending test signal)" : " (receiving)");
@@ -186,7 +186,7 @@ void LtcGen::dump_config() {
   ESP_LOGCONFIG(TAG, "  Output offset: %" PRId32 " us", c.output_offset_us);
   if (dev_.hybrid()) {
     ESP_LOGCONFIG(TAG, "  Hybrid: online %" PRIu32 " s after boot, %" PRIu32 " s after a change; USB host keeps online: %s",
-                  dev_.online_timeout_ms() / 1000, c.after_change_ms / 1000, YESNO(c.usb_keeps_online));
+                  dev_.online_timeout_ms() / 1000, dev_.after_change_ms() / 1000, YESNO(c.usb_keeps_online));
     ESP_LOGCONFIG(TAG, "  Power mode: %s", dev_.get_power_mode().c_str());
   }
 }

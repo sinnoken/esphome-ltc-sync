@@ -18,6 +18,7 @@ void LtcDevice::apply_config_() {
   channel_ = cfg_.channel != 0 ? cfg_.channel : 1;
   resync_ms_ = cfg_.resync_ms;
   online_timeout_ms_ = cfg_.online_timeout_ms;
+  after_change_ms_ = cfg_.after_change_ms;
   power_mode_ = cfg_.power_mode;
 }
 
@@ -65,11 +66,14 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   audio_rx_ = cfg_.audio == ltc_params::Audio::ON && cfg_.role == Role::RECEIVER;
 
   // timebase defaults from YAML, possibly replaced by synced settings
-  base_origin_ = -(int64_t) llround((double) cfg_.start_frames * ltc_core::frame_period_us(rate_));
+  base_origin_ = -ltc_core::start_frames_to_us(cfg_.start_frames, rate_);
   set_origin_(OriginSource::START, base_origin_);
   tod_.on = cfg_.time_of_day;
   tod_.offset_min = cfg_.utc_offset_min;
   load_settings_();
+  pairer_.set_group(group_hash_);  // before the task starts
+  // a base on its own clock starts at the group's start_timecode (restored)
+  if (cfg_.role == Role::BASE) set_origin_(OriginSource::START, base_origin_);
 
   // Hybrid: a receiver whose host has Wi-Fi is online (HA, OTA) for a while
   // and syncs on its own radio in low power (AP beacons or base beacons).
@@ -310,10 +314,11 @@ void LtcDevice::task_() {
           engine_.clock().update_temperature(e.local_us, e.value);
           break;
         case Event::JAM:
+          // net time now; the loop adds the group's start (base_origin_ is loop-owned)
           if (engine_.clock().valid()) {
-            int64_t o = (int64_t) llround(engine_.clock().to_net(esp_timer_get_time())) + base_origin_;
+            int64_t n = (int64_t) llround(engine_.clock().to_net(esp_timer_get_time()));
             portENTER_CRITICAL(&lock_);
-            jam_origin_ = o;
+            jam_net_ = n;
             jam_pending_ = true;
             portEXIT_CRITICAL(&lock_);
           }

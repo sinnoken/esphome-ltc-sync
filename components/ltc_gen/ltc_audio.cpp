@@ -117,7 +117,7 @@ void AudioEngine::tx_task_() {
       // (re)start on a block boundary: new session, receivers start over
       next_first = (floor_div(cur, BLOCK) + 1) * BLOCK;
       uint32_t session = esp_random();
-      pk_->start(cfg, session, (uint64_t) next_first);
+      pk_->start(cfg, session, (uint64_t) next_first, link_->group_id());
       esp_sbc_enc_reset(enc_);
       if (running) {
         portENTER_CRITICAL(&lock_);
@@ -379,7 +379,7 @@ int AudioEngine::decode_(const uint8_t *p, size_t len, int16_t *pcm, int max) {
 void AudioEngine::ingest_(const uint8_t *data, int len, int64_t local_us) {
   PacketView pv;
   if (!packet_parse(data, len, pv) || pv.hdr.codec != (uint8_t) Codec::SBC || pv.hdr.channels != CH ||
-      pv.hdr.samples != BLOCK || pv.hdr.nframes != FRAMES) {
+      pv.hdr.samples != BLOCK || pv.hdr.nframes != FRAMES || pv.hdr.group != link_->group_id()) {  // other group: dropped
     portENTER_CRITICAL(&lock_);
     rxs_.invalid++;
     portEXIT_CRITICAL(&lock_);

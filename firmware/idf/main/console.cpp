@@ -106,6 +106,8 @@ struct DevView {
   bool hybrid = false;
   bool time_of_day = false;
   std::string utc_offset;
+  std::string start_timecode;
+  uint32_t after_change_ms = 0;
 };
 
 static DevView read_device() {
@@ -119,6 +121,8 @@ static DevView read_device() {
     v.hybrid = g_dev->hybrid();
     v.time_of_day = g_dev->get_time_of_day();
     v.utc_offset = g_dev->get_utc_offset();
+    v.start_timecode = g_dev->get_start_timecode();
+    v.after_change_ms = g_dev->after_change_ms();
   });
   return v;
 }
@@ -132,6 +136,8 @@ static std::string device_value(const std::string &key, const DevView &v) {
   if (key == "power_mode") return v.power_mode;
   if (key == "time_of_day") return v.time_of_day ? "true" : "false";
   if (key == "utc_offset") return v.utc_offset;
+  if (key == "start_timecode") return v.start_timecode;
+  if (key == "online_after_change") return format_duration_ms(v.after_change_ms);
   return "";
 }
 
@@ -146,9 +152,13 @@ static const char *apply_live(const std::string &key, const Settings &s) {
     else if (key == "power_mode") ok = g_dev->set_power_mode(power_mode_name(s.cfg.power_mode));
     else if (key == "time_of_day") g_dev->set_time_of_day(s.cfg.time_of_day);
     else if (key == "utc_offset") ok = g_dev->set_utc_offset(utc_offset_name(s.cfg.utc_offset_min));
+    else if (key == "start_timecode") ok = g_dev->set_start_timecode(s.start_timecode);
+    else if (key == "online_after_change") g_dev->set_after_change_minutes(s.cfg.after_change_ms / 60000.0f);
     else ok = false;
   });
-  return ok ? nullptr : "the device refused the value (output_level line needs line_pin; power_mode needs the hybrid Wi-Fi mode)";
+  return ok ? nullptr
+            : "the device refused the value (output_level line needs line_pin; power_mode needs the hybrid Wi-Fi mode; "
+              "start_timecode must exist at the group's running fps)";
 }
 
 // finalize + native_check on a copy (the copy gets start_frames / has_line_pin). nullptr = ok.

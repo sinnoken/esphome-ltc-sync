@@ -37,42 +37,6 @@ struct Settings {
 // ---------------------------------------------------------------------------
 // text forms
 // ---------------------------------------------------------------------------
-// "HH:MM:SS:FF" (also ';' or '.' before the frames) -> frames at the given
-// rate; same rules as __init__.py. nullptr = ok, otherwise the reason.
-inline const char *parse_timecode(const char *s, ltc_core::Rate rate, int64_t *frames) {
-  static const char *const FORMAT = "timecode must look like HH:MM:SS:FF";
-  if (s == nullptr) return FORMAT;
-  auto dig = [](char c) { return c >= '0' && c <= '9'; };
-  size_t n = strlen(s), i = 0;
-  int v[4];
-  if (n < 1 || !dig(s[0])) return FORMAT;
-  v[0] = s[0] - '0';
-  i = 1;
-  if (i < n && dig(s[i])) v[0] = v[0] * 10 + (s[i++] - '0');
-  for (int k = 1; k < 4; k++) {
-    if (i >= n) return FORMAT;
-    char sep = s[i];
-    bool ok = (k < 3) ? (sep == ':') : (sep == ':' || sep == ';' || sep == '.');
-    if (!ok || i + 2 >= n + 0 || !dig(s[i + 1]) || !dig(s[i + 2])) return FORMAT;
-    v[k] = (s[i + 1] - '0') * 10 + (s[i + 2] - '0');
-    i += 3;
-  }
-  if (i != n) return FORMAT;
-  int h = v[0], m = v[1], sec = v[2], f = v[3];
-  if (h > 23 || m > 59 || sec > 59 || f > 29) return "timecode out of range";
-  ltc_core::RateInfo ri = ltc_core::rate_info(rate);
-  if (f >= (int) ri.nominal) return "start_timecode frame does not exist at this fps";
-  if (ri.drop && sec == 0 && f < 2 && m % 10 != 0)
-    return "start_timecode uses a label skipped by drop-frame (frames 00/01 of most minutes)";
-  int64_t fr = (((int64_t) h * 60 + m) * 60 + sec) * ri.nominal + f;
-  if (ri.drop) {
-    int64_t total_min = (int64_t) h * 60 + m;
-    fr -= 2 * (total_min - total_min / 10);
-  }
-  *frames = fr;
-  return nullptr;
-}
-
 // Durations like ESPHome: "500ms", "3s", "10min", "1h"; a bare "0" is 0.
 inline bool parse_duration_ms(const std::string &s, uint32_t *ms) {
   size_t i = 0;
@@ -173,8 +137,9 @@ inline const ParamDef PARAMS[] = {
      LTC_P_GET(fps_name(s.cfg.rate)),
      LTC_P_SET(ltc_core::Rate r; if (!parse_fps(v, &r)) return "fps must be 24, 25, 29.97df or 30"; s.cfg.rate = r;
                return nullptr;)},
-    {"start_timecode", Scope::BUILD, Kind::TIMECODE, nullptr, 0, 0, false,
-     "timecode at network time 0 (node) or at boot (base)", LTC_P_GET(s.start_timecode),
+    {"start_timecode", Scope::SYNCED, Kind::TIMECODE, nullptr, 0, 0, true,
+     "group: timecode a Jam restarts at (and at network time 0 before any change, or at boot on a base)",
+     LTC_P_GET(s.start_timecode),
      LTC_P_SET(int64_t f; const char *e = parse_timecode(v.c_str(), ltc_core::Rate::FPS_30, &f);
                // checked against the final fps in finalize(); here only the format
                if (e != nullptr && strstr(e, "look like") != nullptr) return e; s.start_timecode = v; return nullptr;)},
@@ -193,7 +158,7 @@ inline const ParamDef PARAMS[] = {
      LTC_P_GET(format_duration_ms(s.cfg.online_timeout_ms)),
      LTC_P_SET(uint32_t x; if (!parse_duration_ms(v, &x) || x > 86400000) return "online_timeout: a duration up to 24h";
                s.cfg.online_timeout_ms = x; return nullptr;)},
-    {"online_after_change", Scope::BUILD, Kind::DURATION, nullptr, 0, 86400000, false,
+    {"online_after_change", Scope::SYNCED, Kind::DURATION, nullptr, 0, 86400000, true,
      "hybrid: low power this long after a change", LTC_P_GET(format_duration_ms(s.cfg.after_change_ms)),
      LTC_P_SET(uint32_t x; if (!parse_duration_ms(v, &x)) return "online_after_change: a duration like 2min";
                s.cfg.after_change_ms = x; return nullptr;)},
