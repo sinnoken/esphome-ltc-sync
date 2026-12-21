@@ -20,6 +20,31 @@ Notes for mode 1:
 
 The 24 h simulation results behind these numbers are in [accuracy.md](../dev/accuracy.md#24-hour-simulation-testtest_simcpp). The 15 ms per day target is met most reliably by mode 1 (periodic sync), because the error does not accumulate; the real effect of temperature compensation depends on the crystal and the temperature sensor, so measure it with `ltc_compare.py` (see [verify.md](../dev/verify.md)).
 
+## Where the timecode comes from
+
+Every Wi-Fi access point, a phone hotspot included, puts a **64-bit microsecond counter (TSF)** in each beacon it sends (about every 100 ms). It starts at 0 when the hotspot starts and only counts up; it is not a time of day. Wi-Fi uses it for its own power saving; this project borrows it. Nothing has to be installed on the phone.
+
+Each receiver computes the timecode itself:
+
+> timecode = `start_timecode` + TSF (converted to frames at the group's fps)
+
+| Hotspot on for | TSF | Timecode (`start_timecode` 00:00:00:00) |
+|---|---|---|
+| 0 | 0 | 00:00:00:00 |
+| 30 min | 1,800,000,000 µs | 00:30:00:00 |
+| 2 h 15 min | 8,100,000,000 µs | 02:15:00:00 |
+
+- **No setup needed.** All receivers read the same counter, so they show the same timecode. Boot order does not matter: a receiver that starts later shows the same timecode after its first sync. There is no master among the receivers and no election; the hotspot is the only reference.
+- The receivers do not listen all the time: after a sync they run on their own clock and correct it at the next sync window.
+- **What the number means:** how long the hotspot has been on. For matching clips in post this is enough; the timecode only has to be the same on every camera and recorder.
+- **When to set a start:**
+  - **Jam Timecode** (button): "now = `start_timecode`", e.g. start at 01:00:00:00 before a shoot. Do it before recording; receivers in low power apply it at their next sync window (up to one sync interval).
+  - **`time_of_day: true`**: the timecode follows the time of day (needs an online receiver with SNTP; not yet tested on hardware). See [Time of day as timecode](#time-of-day-as-timecode-time_of_day).
+  - Both are group settings, shared by [settings sync](#settings-sync-change-one-all-follow): the newest revision wins.
+- **Hotspot restart:** the TSF starts again from 0, so the timecode jumps back to the start (all receivers together, each at its next sync). Continuity across a restart is planned (#11).
+- **Other access points** nearby are ignored: a receiver uses only the beacons of its own hotspot (by name). The TSF does not run out (64 bits of microseconds: about 580,000 years); the timecode itself wraps from 23:59:59 to 00:00:00 like any SMPTE timecode, on all receivers at once.
+- **Base mode** (no phone): the base is the reference instead of the hotspot; see [Where the time comes from](#where-the-time-comes-from-auto-and-the-base).
+
 ## Configuration
 
 The repo root has only one product YAML, `ltc-node.yaml`. Everything adjustable is gathered in `substitutions:` at the top, and all nodes share the same file (`name_add_mac_suffix: true`, the name gets a MAC suffix automatically). Power behavior is chosen with the power mode (`power_mode`); it is stored per unit in flash, not synced, and can be changed at any time with the "Power Mode" drop-down in HA (a configuration entity):

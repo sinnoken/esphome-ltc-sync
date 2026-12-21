@@ -84,7 +84,7 @@ ltc_gen:
 
 **使用說明**（`docs/manual/`，英文）
 
-- [usage.md](docs/manual/usage.md)：推薦模式、角色與時間來源、電源模式、狀態切換、時刻當 timecode、電池保護、設定同步
+- [usage.md](docs/manual/usage.md)：timecode 從哪裡來（不用設起點）、推薦模式、角色與時間來源、電源模式、狀態切換、時刻當 timecode、電池保護、設定同步
 - [config-reference.md](docs/manual/config-reference.md)：所有 YAML 選項、lambda API 與限制
 - [hardware.md](docs/manual/hardware.md)：接線（裸 XIAO 與載板）、電池、輸出電平、腳位
 - [flashing.md](docs/manual/flashing.md)：燒錄檔、燒錄方式、更新與設定保留
