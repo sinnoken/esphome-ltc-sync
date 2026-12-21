@@ -6,6 +6,7 @@
 // Used by the ESPHome component (ltc_gen.{h,cpp}: YAML, entities, wifi
 // component) and by the native ESP-IDF firmware (firmware/idf). What only a
 // host can provide goes through Host; storage through ltc_params::Store.
+#include <atomic>
 #include <cmath>
 #include <string>
 
@@ -101,7 +102,7 @@ class LtcDevice : private ltc_audio::Link {
   void set_ota_active(bool a) { ota_active_ = a; }
   // hybrid: online_; otherwise online while the host's Wi-Fi runs the radio
   // (hosted base); a stand-alone device is never online
-  bool is_online() const { return hybrid_ ? online_ : (!own_wifi_ && !base_own_radio_); }
+  bool is_online() const { return hybrid_ ? online_() : (!own_wifi_ && !base_own_radio_()); }
   float get_resync_minutes() const { return resync_ms_ / 60000.0f; }
   void set_resync_minutes(float m);
   float get_online_minutes() const { return online_timeout_ms_ / 60000.0f; }
@@ -151,7 +152,19 @@ class LtcDevice : private ltc_audio::Link {
 
   // radio
   void radio_init_();
-  void radio_on_();
+  // --- radio executor (ltc_device_radio.cpp, #58): the one place that changes
+  // the radio. radio_enter_() changes the owner (RadioState); the window radio
+  // (receiver: radio_on_/off_, base: capture) runs on top of it. ---
+  using RadioState = ltc_sched::RadioState;
+  RadioState radio_state_{RadioState::STANDALONE};
+  void radio_enter_(RadioState next);
+  void radio_boot_wifi_off_();  // hybrid booted to low power: the host's Wi-Fi from boot goes off
+  void base_radio_boot_();      // base at boot: (stand-alone: start the radio), channel, ESP-NOW
+  void set_channel_(uint8_t ch);
+  bool host_ap_info_(uint8_t *channel, std::string *ssid);  // hosted: the connected AP
+  bool online_() const { return radio_state_ == RadioState::ONLINE; }
+  bool base_own_radio_() const { return radio_state_ == RadioState::BASE_OWN_RADIO; }
+  void radio_on_();   // receiver window radio
   void radio_off_();
   static void recv_cb_(const esp_now_recv_info_t *info, const uint8_t *data, int len);
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0)
@@ -160,7 +173,7 @@ class LtcDevice : private ltc_audio::Link {
   static void send_cb_(const uint8_t *mac, esp_now_send_status_t status);
 #endif
   static void promisc_cb_(void *buf, wifi_promiscuous_pkt_type_t type);
-  bool ap_find_channel_();
+  bool ap_find_channel_();  // passive scan for ap_ssid_, blocks ~2 s (finding 21): only radio_on_() and the base SCAN probe
   static void beacon_timer_cb_(void *arg);
   void send_beacon_();
 
@@ -223,7 +236,7 @@ class LtcDevice : private ltc_audio::Link {
   void publish_ssid_();
   ltc_core::Rate rate_{ltc_core::Rate::FPS_30};
   uint8_t channel_{1};
-  uint32_t resync_ms_{600000};
+  std::atomic<uint32_t> resync_ms_{600000};  // also read by the task
   uint32_t last_stats_ms_{0};
   // window progress, written by the real-time task
   int win_samples_{0};
@@ -248,7 +261,9 @@ class LtcDevice : private ltc_audio::Link {
   TaskHandle_t task_handle_{nullptr};
   esp_timer_handle_t beacon_timer_{nullptr};
   bool radio_ready_{false};
-  bool radio_on_flag_{false};
+  // window radio on: receiver radio_on_() done (also between windows with
+  // audio), base capture on (window or listen probe); loop only
+  bool win_radio_{false};
   bool own_wifi_{true};  // false when the host's Wi-Fi stack owns the radio
   std::string last_ref_ap_;  // for the "Reference AP changed" warning (loop only)
   uint8_t ap_bssid_[6] = {0};  // written by loop and promisc_cb_ under lock_
@@ -304,25 +319,26 @@ class LtcDevice : private ltc_audio::Link {
   uint32_t last_temp_ms_{0};
   uint32_t last_save_ms_{0};
   bool started_{false};
-  bool wifi_off_pending_{false};  // hybrid start in low power: switch the host's Wi-Fi off once
+  bool wifi_off_pending_{false};  // hybrid started in LOW_POWER: the host's Wi-Fi from boot is still on (one-shot)
 
   // hybrid mode (AP source + the host's Wi-Fi)
   void power_manager_();
   void go_low_power_();
   void go_online_(uint32_t until_ms);
+  void power_boot_step_(uint32_t now);  // hybrid booted to low power: host Wi-Fi off once
   bool usb_host_connected_();
   void settings_changed_();
   void start_beacon_capture_();
   // the receiver's radio belongs to the host's Wi-Fi (associated with the AP)
-  bool wifi_phase_() const { return hybrid_ && online_; }
+  bool wifi_phase_() const { return hybrid_ && online_(); }
   // the source can be used without going online first (AP: name known)
   bool source_ready_() const { return cfg_.source != Source::AP || !ap_ssid_.empty(); }
   // AUTO: what the last good window followed (task-owned; copy in following_shared_)
   enum class Follow : uint8_t { NONE, AP, BASE };
   Follow following_{Follow::NONE};
-  Follow following_shared_{Follow::NONE};
+  std::atomic<Follow> following_shared_{Follow::NONE};  // written by the task under lock_, read by loop
   bool win_tsf_{false};  // this window has AP samples (task-owned)
-  bool follow_changed_{false};  // set by the task, logged by loop()
+  std::atomic<bool> follow_changed_{false};  // set by the task, logged by loop()
   // --- base: follows the AP timeline when there is one, else is the clock ---
   void base_manager_();
   void base_start_tsf_(bool measured = false);
@@ -330,19 +346,16 @@ class LtcDevice : private ltc_audio::Link {
   void base_probe_(bool on);  // base on its own clock: measure the AP in the background
   void base_follow_ap_();     // the AP is there: measure it (in the background if possible), then follow
   void base_espnow_down_();
-  void base_reconnect_();  // own radio -> host Wi-Fi (Home Assistant) again
   bool net_now_(int64_t *net);  // AP-timeline time now, from the task's snapshot
   void base_radio_up_();   // own radio: STA started, channel, ESP-NOW
   void base_espnow_up_();  // ESP-NOW broadcast peer, send / receive callbacks
   void win_radio_on_();    // sync window radio: receivers switch the radio, a base only captures
   void win_radio_off_();
-  bool win_radio_active_() const { return cfg_.role == Role::BASE ? capture_on_ : radio_on_flag_; }
+  bool win_radio_active_() const { return win_radio_; }
   bool base_on_ap_{false};        // loop-owned: the base disciplines its clock to the AP
   volatile bool base_on_ap_shared_{false};  // for the beacon timer
-  bool base_own_radio_{false};  // the base switched the host's Wi-Fi off and runs the radio itself
   bool espnow_up_{false};       // written under lock_; senders check it under lock_
   int espnow_sending_{0};       // esp_now_send() calls in progress (lock_); deinit waits for 0
-  bool capture_on_{false};
   uint32_t base_lost_ms_{0};    // last time the host's Wi-Fi was connected (or boot)
   uint32_t last_probe_ms_{0};
   // base broadcasting audio: probe for the AP by listening on the current
@@ -366,7 +379,6 @@ class LtcDevice : private ltc_audio::Link {
   void follow_(Follow f);
   uint8_t scan_skip_{0};  // AUTO following a base: scan for the AP every few windows
   bool hybrid_{false};
-  bool online_{false};
   bool want_online_{false};
   bool keep_bssid_{false};
   bool charging_{false};

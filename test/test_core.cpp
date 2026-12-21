@@ -251,14 +251,14 @@ static void test_beacon_pairer() {
   BeaconPairer p;
   int64_t l, n;
   CHECK(!p.on_beacon(bcn(7, 0, 0), 1000, &l, &n), "seq 0 never pairs");
-  CHECK(p.take_session_changed(), "first beacon starts a session");
+  CHECK(p.session() == 7, "first beacon starts a session");
   CHECK(p.on_beacon(bcn(7, 1, 500), 2000, &l, &n) && l == 1000 && n == 500, "pair seq 0 rx with seq 1 follow-up");
   CHECK(!p.on_beacon(bcn(7, 2, 0), 3000, &l, &n), "prev_tx 0 = unknown, no pair");
   CHECK(!p.on_beacon(bcn(7, 4, 900), 5000, &l, &n), "missed seq 3: no pair");
   CHECK(p.on_beacon(bcn(7, 5, 1100), 6000, &l, &n) && l == 5000 && n == 1100, "pairs again after a loss");
-  CHECK(!p.take_session_changed(), "same session");
+  CHECK(p.session() == 7, "same session");
   CHECK(!p.on_beacon(bcn(9, 6, 1300), 7000, &l, &n), "new session: history cleared, no pair");
-  CHECK(p.take_session_changed(), "session change reported");
+  CHECK(p.session() == 9, "session change taken");
   CHECK(p.on_beacon(bcn(9, 7, 1500), 8000, &l, &n) && l == 7000, "pairs within the new session");
 }
 

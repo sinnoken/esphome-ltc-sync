@@ -25,6 +25,50 @@ static const uint32_t BOOT_WIFI_OFF_MS = 100;     // hybrid booting to low power
 static const uint32_t BOOT_WIFI_OFF_MARGIN_MS = 500;  // ... and the first window not before this much later
 
 // ---------------------------------------------------------------------------
+// Radio owner (#58): one state per device. A sync window (or an audio
+// receiver's stream) runs on top of it with the window radio on, and so does
+// a base's listen probe; neither changes the owner.
+// ---------------------------------------------------------------------------
+enum class RadioState : uint8_t {
+  STANDALONE,       // receiver without host Wi-Fi: the device starts its radio per window
+  ONLINE,           // hybrid receiver: host Wi-Fi associated; windows capture on its channel
+  LOW_POWER,        // hybrid receiver: host Wi-Fi off; the device radio per window (audio: stays on)
+  BASE_HOSTED,      // base: host Wi-Fi owns the radio; ESP-NOW on its channel
+  BASE_OWN_RADIO,   // hosted base without Wi-Fi: the device runs STA + ESP-NOW on the broadcast channel
+  BASE_STANDALONE,  // base without host Wi-Fi: the device radio since boot
+};
+
+// state at boot (`online`: a hybrid receiver starts online)
+inline RadioState boot_radio_state(bool base, bool own_wifi, bool online) {
+  if (base) return own_wifi ? RadioState::BASE_STANDALONE : RadioState::BASE_HOSTED;
+  if (own_wifi) return RadioState::STANDALONE;
+  return online ? RadioState::ONLINE : RadioState::LOW_POWER;
+}
+
+// the transitions after boot: online <-> low power, hosted <-> own radio
+inline bool radio_transition_ok(RadioState from, RadioState to) {
+  switch (to) {
+    case RadioState::ONLINE: return from == RadioState::LOW_POWER;
+    case RadioState::LOW_POWER: return from == RadioState::ONLINE;
+    case RadioState::BASE_OWN_RADIO: return from == RadioState::BASE_HOSTED;
+    case RadioState::BASE_HOSTED: return from == RadioState::BASE_OWN_RADIO;
+    default: return false;
+  }
+}
+
+inline const char *radio_state_name(RadioState s) {
+  switch (s) {
+    case RadioState::STANDALONE: return "stand-alone";
+    case RadioState::ONLINE: return "online";
+    case RadioState::LOW_POWER: return "low power";
+    case RadioState::BASE_HOSTED: return "base hosted";
+    case RadioState::BASE_OWN_RADIO: return "base own radio";
+    case RadioState::BASE_STANDALONE: return "base stand-alone";
+  }
+  return "?";
+}
+
+// ---------------------------------------------------------------------------
 // Sync windows
 // ---------------------------------------------------------------------------
 enum class WinState : uint8_t { IDLE, OPEN, CLOSING };

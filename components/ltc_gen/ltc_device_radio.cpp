@@ -33,9 +33,12 @@ void LtcDevice::start_beacon_capture_() {
   esp_wifi_set_promiscuous(true);
 }
 
+// Receiver: the window radio (also kept on between windows with audio).
+// The path depends on the owner: ONLINE captures on the host's connection,
+// STANDALONE / LOW_POWER start and stop the radio themselves.
 void LtcDevice::radio_on_() {
-  if (radio_on_flag_) return;
-  if (cfg_.role == Role::RECEIVER && wifi_phase_()) {
+  if (win_radio_) return;
+  if (wifi_phase_()) {
     // Associated through ESPHome's wifi component: sniff our own AP's beacons
     // on the current channel. No channel change, connection stays up.
     wifi_ap_record_t ap;
@@ -52,82 +55,218 @@ void LtcDevice::radio_on_() {
     start_beacon_capture_();
     // audio packets / base beacons (auto) on the AP's channel
     if (audio_rx_ || cfg_.source == Source::AUTO) espnow_online_start_();
-    radio_on_flag_ = true;
+    win_radio_ = true;
     return;
   }
   if (!radio_ready_) return;
-  bool start_radio = own_wifi_ || hybrid_;
-  if (start_radio) {
-    if (hybrid_) esp_wifi_set_mode(WIFI_MODE_STA);  // ESPHome's wifi is disabled now
-    esp_wifi_start();
-    esp_wifi_set_ps(WIFI_PS_NONE);
+  // STANDALONE or LOW_POWER: the device starts the radio
+  if (hybrid_) esp_wifi_set_mode(WIFI_MODE_STA);  // ESPHome's wifi is disabled now
+  esp_wifi_start();
+  esp_wifi_set_ps(WIFI_PS_NONE);
+  bool auto_src = cfg_.source == Source::AUTO;
+  if (cfg_.channel != 0) {
+    channel_ = cfg_.channel;
+    ap_channel_known_ = true;
+  } else if (!ap_channel_known_ && !ap_ssid_.empty()) {
+    // AUTO following a base: a 2 s scan only every 6th window
+    bool scan = !auto_src || following_shared_ != Follow::BASE || scan_skip_ == 0;
+    if (auto_src) scan_skip_ = (uint8_t) ((scan_skip_ + 1) % 6);
+    if (scan) ap_channel_known_ = ap_find_channel_();
   }
-  if (cfg_.role == Role::RECEIVER) {
-    bool auto_src = cfg_.source == Source::AUTO;
-    if (cfg_.channel != 0) {
-      channel_ = cfg_.channel;
-      ap_channel_known_ = true;
-    } else if (!ap_channel_known_ && !ap_ssid_.empty()) {
-      // AUTO following a base: a 2 s scan only every 6th window
-      bool scan = !auto_src || following_shared_ != Follow::BASE || scan_skip_ == 0;
-      if (auto_src) scan_skip_ = (uint8_t) ((scan_skip_ + 1) % 6);
-      if (scan) ap_channel_known_ = ap_find_channel_();
-    }
-    // AUTO without the AP: stay on the last AP channel (or channel:,
-    // or 1), where the base relays / broadcasts too
-    // Phones may randomise the BSSID per AP session: match by SSID again,
-    // unless we just learned it while online.
-    if (!keep_bssid_) ap_bssid_known_ = false;
-    start_beacon_capture_();
-    esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);
-    if (auto_src || audio_rx_) {  // base beacons (auto) / audio packets on the same channel
-      if (esp_now_init() == ESP_OK) esp_now_register_recv_cb(recv_cb_);
-      else ESP_LOGE(TAG, "esp_now_init failed");
-    }
-    radio_on_flag_ = true;
-    return;
+  // AUTO without the AP: stay on the last AP channel (or channel:,
+  // or 1), where the base relays / broadcasts too
+  // Phones may randomise the BSSID per AP session: match by SSID again,
+  // unless we just learned it while online.
+  if (!keep_bssid_) ap_bssid_known_ = false;
+  start_beacon_capture_();
+  esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);
+  if (auto_src || audio_rx_) {  // base beacons (auto) / audio packets on the same channel
+    if (esp_now_init() == ESP_OK) esp_now_register_recv_cb(recv_cb_);
+    else ESP_LOGE(TAG, "esp_now_init failed");
   }
-  // base (receivers returned above)
-  if (own_wifi_ || hybrid_) esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);
-  if (esp_now_init() != ESP_OK) {
-    ESP_LOGE(TAG, "esp_now_init failed");
-    return;
-  }
-  if (cfg_.role == Role::BASE) {
-    esp_now_register_send_cb(send_cb_);
-    esp_now_register_recv_cb(recv_cb_);  // settings from online receivers
-    portENTER_CRITICAL(&lock_);
-    espnow_up_ = true;
-    portEXIT_CRITICAL(&lock_);
-    esp_now_peer_info_t peer = {};
-    memcpy(peer.peer_addr, BROADCAST, 6);
-    peer.channel = 0;  // current channel
-    wifi_mode_t mode = WIFI_MODE_STA;
-    esp_wifi_get_mode(&mode);
-    peer.ifidx = (mode == WIFI_MODE_AP) ? WIFI_IF_AP : WIFI_IF_STA;
-    peer.encrypt = false;
-    esp_now_add_peer(&peer);
-    audio_rate_();
-  }
-  radio_on_flag_ = true;
+  win_radio_ = true;
 }
 
 void LtcDevice::radio_off_() {
-  if (!radio_on_flag_) return;
-  radio_on_flag_ = false;
-  if (cfg_.role == Role::RECEIVER && wifi_phase_()) {
+  if (!win_radio_) return;
+  win_radio_ = false;
+  if (wifi_phase_()) {
     esp_wifi_set_promiscuous(false);
     esp_wifi_set_ps(saved_ps_);
     return;
   }
-  if (cfg_.role == Role::RECEIVER) {
-    esp_wifi_set_promiscuous(false);
-    if (cfg_.source == Source::AUTO || audio_rx_) esp_now_deinit();
-    if (own_wifi_ || hybrid_) esp_wifi_stop();
+  esp_wifi_set_promiscuous(false);
+  if (cfg_.source == Source::AUTO || audio_rx_) esp_now_deinit();
+  esp_wifi_stop();
+}
+
+// Base at boot: a stand-alone base starts the radio on channel_; ESP-NOW with
+// the broadcast peer (hosted: on whatever channel the host's Wi-Fi is on).
+// The beacon timer is started by start().
+void LtcDevice::base_radio_boot_() {
+  if (!radio_ready_) return;
+  if (own_wifi_) {
+    esp_wifi_start();
+    esp_wifi_set_ps(WIFI_PS_NONE);
+    esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);
+  }
+  if (esp_now_init() != ESP_OK) {
+    ESP_LOGE(TAG, "esp_now_init failed");
     return;
   }
+  esp_now_register_send_cb(send_cb_);
+  esp_now_register_recv_cb(recv_cb_);  // settings from online receivers
+  portENTER_CRITICAL(&lock_);
+  espnow_up_ = true;
+  portEXIT_CRITICAL(&lock_);
+  esp_now_peer_info_t peer = {};
+  memcpy(peer.peer_addr, BROADCAST, 6);
+  peer.channel = 0;  // current channel
+  wifi_mode_t mode = WIFI_MODE_STA;
+  esp_wifi_get_mode(&mode);
+  peer.ifidx = (mode == WIFI_MODE_AP) ? WIFI_IF_AP : WIFI_IF_STA;
+  peer.encrypt = false;
+  esp_now_add_peer(&peer);
+  audio_rate_();
+}
+
+// Owner changes (RadioState), in the order the steps always had.
+void LtcDevice::radio_enter_(RadioState next) {
+  RadioState from = radio_state_;
+  if (!ltc_sched::radio_transition_ok(from, next)) {
+    ESP_LOGE(TAG, "Radio: no transition %s -> %s", ltc_sched::radio_state_name(from), ltc_sched::radio_state_name(next));
+    return;
+  }
+  switch (next) {
+    case RadioState::ONLINE:
+      radio_off_();  // still LOW_POWER: the low-power path stops the device radio
+      radio_state_ = next;
+      host_->wifi_enable();
+      break;
+    case RadioState::LOW_POWER:
+      if (audio_rx_) radio_off_();  // the online radio (kept on for audio) is handed back first
+      espnow_online_stop_();
+      radio_state_ = next;
+      host_->wifi_disable();
+      break;
+    case RadioState::BASE_OWN_RADIO:
+      win_radio_off_();  // still hosted: restores the power save
+      base_espnow_down_();
+      host_->wifi_disable();
+      radio_state_ = next;
+      base_radio_up_();
+      break;
+    case RadioState::BASE_HOSTED:
+      base_espnow_down_();
+      esp_wifi_stop();
+      radio_state_ = next;
+      base_lost_ms_ = now_ms_();
+      host_->wifi_enable();
+      ESP_LOGI(TAG, "Base: AP found, reconnecting");
+      break;
+    default:
+      break;
+  }
+  ESP_LOGV(TAG, "Radio: %s -> %s", ltc_sched::radio_state_name(from), ltc_sched::radio_state_name(next));
+}
+
+void LtcDevice::radio_boot_wifi_off_() { host_->wifi_disable(); }
+
+void LtcDevice::set_channel_(uint8_t ch) {
+  channel_ = ch;
+  esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);
+}
+
+bool LtcDevice::host_ap_info_(uint8_t *channel, std::string *ssid) {
+  wifi_ap_record_t ap;
+  if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) return false;
+  *channel = ap.primary;
+  *ssid = std::string((const char *) ap.ssid);
+  return true;
+}
+
+void LtcDevice::win_radio_on_() {
+  if (cfg_.role != Role::BASE) {
+    radio_on_();
+    return;
+  }
+  if (win_radio_) return;
+  if (radio_state_ == RadioState::BASE_HOSTED) {
+    wifi_ap_record_t ap;
+    if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+      portENTER_CRITICAL(&lock_);
+      memcpy(ap_bssid_, ap.bssid, 6);
+      ap_bssid_known_ = true;
+      portEXIT_CRITICAL(&lock_);
+    }
+    esp_wifi_get_ps(&saved_ps_);
+    esp_wifi_set_ps(WIFI_PS_NONE);
+  } else {
+    ap_bssid_known_ = false;  // own radio: match the AP by name
+  }
+  start_beacon_capture_();
+  win_radio_ = true;
+}
+
+void LtcDevice::win_radio_off_() {
+  if (cfg_.role != Role::BASE) {
+    radio_off_();
+    return;
+  }
+  if (!win_radio_) return;
+  esp_wifi_set_promiscuous(false);
+  if (radio_state_ == RadioState::BASE_HOSTED) esp_wifi_set_ps(saved_ps_);
+  win_radio_ = false;
+}
+
+void LtcDevice::base_espnow_up_() {
+  if (espnow_up_) return;
+  if (esp_now_init() != ESP_OK) {
+    ESP_LOGE(TAG, "esp_now_init failed");
+    return;
+  }
+  esp_now_register_send_cb(send_cb_);
+  esp_now_register_recv_cb(recv_cb_);
+  esp_now_peer_info_t peer = {};
+  memcpy(peer.peer_addr, BROADCAST, 6);
+  peer.channel = 0;  // current channel
+  peer.ifidx = WIFI_IF_STA;
+  peer.encrypt = false;
+  esp_now_add_peer(&peer);
+  audio_rate_();
+  portENTER_CRITICAL(&lock_);
+  espnow_up_ = true;
+  portEXIT_CRITICAL(&lock_);
+  if (beacon_timer_ != nullptr && !esp_timer_is_active(beacon_timer_)) esp_timer_start_periodic(beacon_timer_, 100000);
+}
+
+void LtcDevice::base_espnow_down_() {
+  if (!espnow_up_) return;
+  if (beacon_timer_ != nullptr) esp_timer_stop(beacon_timer_);  // no more beacons
+  // senders check espnow_up_ under the lock: none starts after this, and a
+  // beacon (timer callback already running) or audio frame that passed the
+  // check is waited for, so no esp_now_send() runs during or after deinit
+  portENTER_CRITICAL(&lock_);
+  espnow_up_ = false;
+  portEXIT_CRITICAL(&lock_);
+  for (;;) {
+    portENTER_CRITICAL(&lock_);
+    int busy = espnow_sending_;
+    portEXIT_CRITICAL(&lock_);
+    if (busy == 0) break;
+    vTaskDelay(1);
+  }
   esp_now_deinit();
-  if (own_wifi_ || hybrid_) esp_wifi_stop();
+  if (audio_tx_) tx_release_();  // no send callback comes for a frame still in the air
+}
+
+void LtcDevice::base_radio_up_() {
+  esp_wifi_set_mode(WIFI_MODE_STA);
+  esp_wifi_start();
+  esp_wifi_set_ps(WIFI_PS_NONE);
+  if (cfg_.channel != 0 && !ap_channel_known_) channel_ = cfg_.channel;
+  esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);
+  base_espnow_up_();
 }
 
 // ap_ssid_ changed (loop): the copy promisc_cb_ matches against

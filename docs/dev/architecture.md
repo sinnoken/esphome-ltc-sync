@@ -4,7 +4,7 @@ How the device layer (`LtcDevice`) keeps its state: which task runs what, who ow
 
 **Mode reductions (#56):** `source: wifi` (now `ap` + `power_mode: always_online`) and `source: espnow` (now `auto`) are gone from the device layer, settings sync is always on (`settings_member_()` removed: every device is a member), temperature compensation is automatic and the temperature model always saved. The states and paths this removed are marked **Removed (#56)** below; their `file:line` references point at the code before #56. Stored values: a saved source 1 (`espnow`) loads as `auto`, 2 (`wifi`) as `ap` with power mode `always_online`, and the new value is saved once (`ltc_params::migrate_source()`, `start()`).
 
-Files: [ltc_device.h](../../components/ltc_gen/ltc_device.h), [ltc_device.cpp](../../components/ltc_gen/ltc_device.cpp) (start, real-time task, `loop()`), [ltc_device_radio.cpp](../../components/ltc_gen/ltc_device_radio.cpp) (radio, callbacks, beacon timer, audio link), [ltc_device_sched.cpp](../../components/ltc_gen/ltc_device_sched.cpp) (sync windows, hybrid power, base manager, jam / fps), [ltc_device_settings.cpp](../../components/ltc_gen/ltc_device_settings.cpp) (settings sync, time of day settings), [ltc_device_status.cpp](../../components/ltc_gen/ltc_device_status.cpp) (temperature, state text, `tod_check_()`, battery), [ltc_device_priv.h](../../components/ltc_gen/ltc_device_priv.h); shared core [ltc_core.h](../../components/ltc_gen/ltc_core.h).
+Files: [ltc_device.h](../../components/ltc_gen/ltc_device.h), [ltc_device.cpp](../../components/ltc_gen/ltc_device.cpp) (start, real-time task, `loop()`), [ltc_device_radio.cpp](../../components/ltc_gen/ltc_device_radio.cpp) (radio, callbacks, beacon timer, audio link), [ltc_device_sched.cpp](../../components/ltc_gen/ltc_device_sched.cpp) (timebase, jam / fps, role / source / audio; until #58 also sync windows, hybrid power and base manager, now [ltc_device_window.cpp](../../components/ltc_gen/ltc_device_window.cpp), [ltc_device_power.cpp](../../components/ltc_gen/ltc_device_power.cpp), [ltc_device_base.cpp](../../components/ltc_gen/ltc_device_base.cpp)), [ltc_sched.h](../../components/ltc_gen/ltc_sched.h) (scheduler decisions, #49), [ltc_device_settings.cpp](../../components/ltc_gen/ltc_device_settings.cpp) (settings sync, time of day settings), [ltc_device_status.cpp](../../components/ltc_gen/ltc_device_status.cpp) (temperature, state text, `tod_check_()`, battery), [ltc_device_priv.h](../../components/ltc_gen/ltc_device_priv.h); shared core [ltc_core.h](../../components/ltc_gen/ltc_core.h).
 
 Names: role `NODE` = receiver, role `MASTER` = base (`ltc_device.h:35`, YAML names in `__init__.py:79`).
 
@@ -72,6 +72,29 @@ The resulting device kinds (input combinations for #47):
 
 Three diagrams: the receiver's power states, the sync window that runs inside them, and the base.
 
+**Scheduler (#49, #58).** Since the refactor the decisions are plain functions in [ltc_sched.h](../../components/ltc_gen/ltc_sched.h) (no ESP-IDF: `window_due` / `window_should_end` / `window_close`, `online_step` / `should_go_online`, `base_step` / `base_connected_follow` / `base_found`), and every radio change is performed in [ltc_device_radio.cpp](../../components/ltc_gen/ltc_device_radio.cpp). The radio's owner is one explicit state, `radio_state_` (`ltc_sched::RadioState`); the window radio (`win_radio_`) and a base's listen probe (`probe_listen_`) run on top of it without changing the owner. The `file:line` references in 2a below are from before the refactor (`sched.cpp` = the old `ltc_device_sched.cpp`); the functions keep their names and now live in `ltc_device_window.cpp` (`node_schedule_`), `ltc_device_power.cpp` (`power_manager_`, `go_online_`, `go_low_power_`, `power_boot_step_`), `ltc_device_base.cpp` (`base_manager_`, `base_probe_`, `base_follow_ap_`) and `ltc_device_radio.cpp` (`radio_on_/off_`, `win_radio_on_/off_`, `base_espnow_up_/down_`, `base_radio_up_`, `radio_enter_`).
+
+| `RadioState` | Diagram state | Radio owner |
+|---|---|---|
+| `STANDALONE` | 2a-1 Stand-alone (receiver) | device, radio per window |
+| `ONLINE` | 2a-1 Online | host Wi-Fi |
+| `LOW_POWER` | 2a-1 Low power (with `wifi_off_pending_`: Wi-Fi off pending) | device, radio per window (audio: stays on) |
+| `BASE_HOSTED` | 2a-3 Hosted, not connected / connected | host Wi-Fi; ESP-NOW on its channel |
+| `BASE_OWN_RADIO` | 2a-3 Own radio (probes on top) | device, broadcast channel |
+| `BASE_STANDALONE` | 2a-3 Stand-alone (probes on top) | device since boot |
+
+| Transition | Performed by `radio_enter_()` (order of steps unchanged) | Called from |
+|---|---|---|
+| boot | `start()`: `boot_radio_state()`; a base runs `base_radio_boot_()` (stand-alone: start, PS none, channel; ESP-NOW + peer) | `start()` |
+| `LOW_POWER` → `ONLINE` | `radio_off_()` (low-power path), state, `wifi_enable()` | `go_online_()` |
+| `ONLINE` → `LOW_POWER` | audio: `radio_off_()` (online path); `espnow_online_stop_()`, state, `wifi_disable()` | `go_low_power_()` |
+| `LOW_POWER` (Wi-Fi off pending) | `radio_boot_wifi_off_()` = `wifi_disable()` once, 100 ms after boot | `power_boot_step_()` |
+| `BASE_HOSTED` → `BASE_OWN_RADIO` | `win_radio_off_()`, `base_espnow_down_()`, `wifi_disable()`, state, `base_radio_up_()` | `base_manager_()` (`OWN_RADIO`) |
+| `BASE_OWN_RADIO` → `BASE_HOSTED` | `base_espnow_down_()`, `esp_wifi_stop()`, state, `base_lost_ms_`, `wifi_enable()` (was `base_reconnect_()`) | `base_manager_()` (`RECONNECT`, probe heard / found) |
+| channel | `set_channel_()` (base probe result, end of a failed background measurement) | `base_manager_()`, `base_probe_()` |
+
+Any other transition is refused with an error log (`radio_transition_ok()`).
+
 #### 2a-1. Receiver: online / low power
 
 ```mermaid
@@ -96,8 +119,8 @@ stateDiagram-v2
     Boot --> Online : hybrid and online_ at boot
     Boot --> WifiOffPending : hybrid and not online_ at boot
     WifiOffPending --> LowPower : loop after 100 ms, wifi_disable, first window 500 ms later
-    Online --> LowPower : go_low_power_ (timeout, no network, no client)
-    LowPower --> Online : go_online_ (hold or want_online_)
+    Online --> LowPower : go_low_power_, radio_enter_(LOW_POWER) (timeout, no network, no client)
+    LowPower --> Online : go_online_, radio_enter_(ONLINE) (hold or want_online_)
     Online --> Online : hold extends online_until_ (charging, OTA, always_online, USB)
 ```
 
@@ -139,7 +162,7 @@ Every place that turns the receiver's radio on or off:
 | ESP-NOW init / deinit | `radio.cpp:96`, `:105`, `espnow_online_start_()` `settings.cpp:131-142` (from `radio.cpp:46`, `:65`, `settings.cpp:123`) / `radio.cpp:140`, `:144`, `espnow_online_stop_()` `settings.cpp:144-148` (from `sched.cpp:187`, `settings.cpp:118`) |
 | channel scan (blocking, ~2 s) | `ap_find_channel_()` `radio.cpp:157-176` from `radio.cpp:86` |
 
-`radio_on_()` and `radio_off_()` choose their path from `wifi_phase_()`, `hears_ap_()` and `cfg_.source` at the time of the call (`radio.cpp:38`, `:50`, `:77`, `:133`, `:138`); nothing records which path turned the radio on. `go_online_` and `go_low_power_` call `radio_off_()` before changing `online_` so that the same path is taken.
+`radio_on_()` and `radio_off_()` (receivers only since #58; the base's boot path is `base_radio_boot_()`) choose their path from `wifi_phase_()` (= `radio_state_ == ONLINE`) and `cfg_.source` at the time of the call (`radio.cpp:38`, `:50`, `:77`, `:133`, `:138`); nothing records which path turned the radio on. `radio_enter_()` calls `radio_off_()` before it changes `radio_state_` so that the same path is taken.
 
 #### 2a-2. Sync window (`WinState`)
 
@@ -195,11 +218,11 @@ stateDiagram-v2
     state "Stand-alone (own_wifi_)" as Standalone
     state "Probe, channel scan" as ProbeScan
     state "Probe, listen with audio" as ProbeListen
-    BootRadio --> HostedWait : host owns Wi-Fi
+    BootRadio --> HostedWait : host owns Wi-Fi (BASE_HOSTED)
     BootRadio --> Standalone : own_wifi_
     HostedWait --> HostedConn : wifi_connected
     HostedConn --> HostedWait : connection lost
-    HostedWait --> OwnRadio : 30 s without Wi-Fi, window IDLE, SSID known or channel set (no SSID: stays, no probes)
+    HostedWait --> OwnRadio : radio_enter_(BASE_OWN_RADIO), 30 s without Wi-Fi, window IDLE, SSID known or channel set (no SSID: stays, no probes)
     OwnRadio --> ProbeScan : every 60 s, no audio
     OwnRadio --> ProbeListen : every 60 s, audio_tx_
     Standalone --> ProbeScan : every 60 s unless following with channel known
@@ -208,9 +231,9 @@ stateDiagram-v2
     ProbeScan --> Standalone : stand-alone build, base_probe_ if found
     ProbeListen --> OwnRadio : hosted build, not heard after 500 ms
     ProbeListen --> Standalone : stand-alone build, base_probe_ if heard
-    ProbeScan --> HostedWait : found, base_reconnect_
-    ProbeListen --> HostedWait : heard, base_reconnect_
-    OwnRadio --> HostedWait : base_on_ap_ and channel known, base_reconnect_
+    ProbeScan --> HostedWait : found, radio_enter_(BASE_HOSTED)
+    ProbeListen --> HostedWait : heard, radio_enter_(BASE_HOSTED)
+    OwnRadio --> HostedWait : base_on_ap_ and channel known, radio_enter_(BASE_HOSTED)
 ```
 
 | State | Represented by | Radio owner, what is on |
@@ -315,7 +338,7 @@ When the timecode jumps (all visible on every node that follows):
 | Reference stepped (new base, AP TSF reset) | `SyncClock::end_window()` residual over `jump_us` (50 ms): re-anchor, `windows_ok_ = 0` | `core.h:443-447`, `core.h:509` |
 | Base beacon carries a new origin / rate | `BEACON` handler re-sets the timebase | `dev.cpp:250-254` |
 
-The pairer's `session_changed_` flag (`take_session_changed()`, `core.h:661-665`) is not read anywhere in the device layer; a session change only resets the pairing ring.
+A session change only resets the pairing ring (the unused `take_session_changed()` was removed in #58).
 
 ### 2c. Origin ownership (`shared_origin_`)
 
@@ -409,12 +432,13 @@ Boolean and enum state (`dev.h`). "loop" = main loop, including runtime API call
 | `win_needs_span_` | window must measure the rate (task → loop) | task `dev.cpp:273` | `node_schedule_` `sched.cpp:30` |
 | `streaming_` | RMT stream running (task) | task | task |
 | `radio_ready_` | Wi-Fi driver initialised (or host's) | `radio_init_` `radio.cpp:22` | `radio_on_` `radio.cpp:70` |
-| `radio_on_flag_` | receiver: window / low-power radio on; base: set once at boot (not read) | `radio_on_`, `radio_off_` | `radio_on_/off_`, `settings_loop_` (keeps ESP-NOW while on), `win_radio_active_` (→ `read_temperature_`) |
+| `radio_state_` (enum, #58) | radio owner: `STANDALONE`, `ONLINE`, `LOW_POWER`, `BASE_HOSTED`, `BASE_OWN_RADIO`, `BASE_STANDALONE` (section 2a) | `start`, `radio_enter_` | `online_()`, `base_own_radio_()`, `wifi_phase_`, `win_radio_on_/off_`, `base_manager_` |
+| `win_radio_` (#58) | window radio on: receiver `radio_on_()` done (with audio also between windows), base capture on (window or listen probe). Replaces `radio_on_flag_` (receiver; on a base set once at boot and never read) and `capture_on_` (base) | `radio_on_/off_`, `win_radio_on_/off_` | same, `settings_loop_` (keeps ESP-NOW while on), `win_radio_active_` (→ `read_temperature_`) |
 | `own_wifi_` | no host Wi-Fi: the device drives the radio | `start` `dev.cpp:35` | everywhere |
 | `ap_bssid_known_` (volatile; set with `ap_bssid_` under `lock_`) | AP BSSID known: capture matches by BSSID, else by SSID (`ap_ssid_raw_` copy) | `radio_on_`, `promisc_cb_`, `forget_bssid_`, `win_radio_on_` | `promisc_cb_`, `go_low_power_`, probe end |
 | `ap_channel_known_` | receiver: AP channel known, no scan; base: AP heard / found | `radio_on_`, `node_schedule_` (5 places), `base_manager_`, `base_own_clock_` | `radio_on_`, `node_schedule_`, `base_manager_`, `base_radio_up_` |
 | `low_battery_` | below warning voltage | `battery_check_` | `snapshot` |
-| `client_seen_` | an API client connected during this online period | `power_manager_`, `settings_changed_`, `go_online_` | `power_manager_` |
+| `online_timer_.client_seen` (`ltc_sched::OnlineTimer`, with `until_ms`, `since_ms`, `last_connected_ms`, #49) | an API client connected during this online period | `power_manager_` (`online_step`), `settings_changed_`, `go_online_` | `power_manager_` |
 | `synced_` (lock) | clock synced within max age | task | `snapshot`, LED, stats |
 | `model_learned_` (lock) | temperature model learned | task | `save_model_`, stats |
 | `window_result_` (lock, int) | 0 pending, 1 ok, -1 failed | task, `node_schedule_` | `node_schedule_` |
@@ -425,22 +449,21 @@ Boolean and enum state (`dev.h`). "loop" = main loop, including runtime API call
 | `started_` | `start()` succeeded | `start` | `start`, `loop` |
 | `wifi_off_pending_` | hybrid booted to low power: disable the host's Wi-Fi once | `start`, `loop` | `loop` |
 | `following_` (enum, task) | auto: what the last good window followed | `follow_` | task, `follow_` |
-| `following_shared_` (enum, lock) | copy for loop | `follow_` | `jam`, `radio_on_`, `tod_check_`, `state_text_`, loop log |
+| `following_shared_` (`std::atomic`, written under lock) | copy for loop | `follow_` | `jam`, `radio_on_`, `tod_check_`, `state_text_`, loop log |
 | `win_tsf_` (task) | current window has AP samples | task | task |
-| `follow_changed_` (lock) | log the follow switch | `follow_`, `loop` | `loop` |
+| `follow_changed_` (`std::atomic`, written under lock) | log the follow switch | `follow_`, `loop` | `loop` |
 | `base_on_ap_` | base disciplines its clock to the AP | `base_start_tsf_`, `base_own_clock_` | `loop`, `base_timebase_`, `jam`, `base_manager_`, `apply_settings_`, `settings_enabled_`, `tod_check_`, `read_temperature_`, `state_text_` |
 | `base_on_ap_shared_` (volatile, lock) | copy for the beacon timer | task `BASE_FOLLOW` / `BASE_OWN` | `send_beacon_` |
 | `base_probing_` | base on its own clock (hosted or stand-alone) measures the AP in the background (#55, #57) | `base_probe_`, `node_schedule_` (success) | `loop`, `node_schedule_`, `base_manager_` |
 | `probing_`, `probe_clock_` (task) | window samples go to the background clock; `probe_clock_` allocated in `start()` for a base | task `BASE_PROBE` / `BASE_FOLLOW` | task `TSF_SAMPLE` / `WINDOW_*`, `note_window_progress_` |
-| `base_own_radio_` | hosted base switched the host's Wi-Fi off and runs the radio | `base_manager_`, `base_reconnect_` | `base_manager_`, `win_radio_on_/off_`, `settings_loop_` |
+| ~~`base_own_radio_`~~ | **Replaced (#58)** by `radio_state_ == BASE_OWN_RADIO` (`base_own_radio_()`) | `radio_enter_` | `is_online`, `settings_loop_` |
 | `espnow_up_` (lock) | base: ESP-NOW initialised with the broadcast peer | `radio_on_` base path, `base_espnow_up_/down_` | `send_beacon_`, `espnow_send_` (under `lock_`, with `espnow_sending_`), `settings_loop_`, `is_online` |
 | `espnow_sending_` (lock, int) | `esp_now_send()` calls in progress; `base_espnow_down_()` waits for 0 before deinit | `send_beacon_`, `espnow_send_` | `base_espnow_down_` |
 | `ap_ssid_raw_`, `ap_ssid_raw_len_` (lock) | copy of `ap_ssid_` for `promisc_cb_` | `publish_ssid_()` (start, `go_low_power_`, `base_manager_`) | `promisc_cb_` |
-| `capture_on_` | base: promiscuous capture on | `win_radio_on_/off_` | `win_radio_active_`, `read_temperature_` |
 | `probe_listen_` (volatile) | base probe by listening (no samples) | `base_manager_` | `promisc_cb_`, `base_manager_` |
 | `nm_valid_` (lock) | net-time snapshot valid | task | `send_beacon_`, `net_time`, `net_now_` |
 | `hybrid_` | hybrid receiver | `start` | many |
-| `online_` | hybrid receiver online | `start`, `go_online_`, `go_low_power_` | `wifi_phase_`, `power_manager_`, `loop`, `state_text_`, API |
+| ~~`online_`~~ | **Replaced (#58)** by `radio_state_ == ONLINE` (`online_()`) | `start`, `radio_enter_` | `wifi_phase_`, `power_manager_`, `power_boot_step_`, `state_text_`, API |
 | `want_online_` | go online at the next idle loop | `go_online`, `set_power_mode`, `power_manager_` | `power_manager_` |
 | `keep_bssid_` | trust the BSSID learned while online in the first low-power windows | `go_low_power_`, `go_online_`, `forget_bssid_` | `radio_on_` |
 | `charging_`, `ota_active_` | hold online (and `charging_`: no battery cutoff) | API | `power_manager_`, `battery_check_` |
@@ -468,10 +491,10 @@ Each says why it is suspicious; "unclear" means the code alone does not decide i
 
 **Dead or redundant**
 
-8. `hears_base_()` (`dev.h:316`) is never called.
-9. `BeaconPairer::take_session_changed()` (`core.h:661-665`) is never called by the device layer; a session change has no effect beyond the pairer reset.
-10. Mirrored flags: `base_on_ap_` / `base_on_ap_shared_` and `following_` / `following_shared_` are two copies of one state, updated at different moments (loop immediately, task when it handles the event). Between `base_start_tsf_()` and the task handling `BASE_FOLLOW`, the beacon timer still sends with `base_on_ap_shared_ == false` and the new `shared_origin_` (AP-timeline origin on the own-clock net) — unclear whether receivers can see one such beacon.
-11. `ap_channel_known_` has two meanings: receiver "no scan needed" and base "AP heard / found". It has 11 write sites (section 3) across `radio_on_`, `node_schedule_`, `base_manager_` and `base_own_clock_`.
+8. `hears_base_()` (`dev.h:316`) is never called. **Fixed:** already gone before #58 (no longer in the code).
+9. `BeaconPairer::take_session_changed()` (`core.h:661-665`) is never called by the device layer; a session change has no effect beyond the pairer reset. **Fixed (#58):** removed with its flag; the host test checks `session()` instead.
+10. Mirrored flags: `base_on_ap_` / `base_on_ap_shared_` and `following_` / `following_shared_` are two copies of one state, updated at different moments (loop immediately, task when it handles the event). Between `base_start_tsf_()` and the task handling `BASE_FOLLOW`, the beacon timer still sends with `base_on_ap_shared_ == false` and the new `shared_origin_` (AP-timeline origin on the own-clock net) — unclear whether receivers can see one such beacon. **Kept (#58):** not redundant: the task copies change together with `session_`, `nm_valid_` and the engine in one `lock_` section, and merging them would change when beacons switch timeline (behaviour, so out of scope for the refactor). On a base the receiver-side mirror `radio_on_flag_` / `capture_on_` was merged into `win_radio_` instead (see section 3).
+11. `ap_channel_known_` has two meanings: receiver "no scan needed" and base "AP heard / found". It has 11 write sites (section 3) across `radio_on_`, `node_schedule_`, `base_manager_` and `base_own_clock_`. **Fixed (#58), as one meaning:** in both roles it means "`channel_` is the AP's current channel" (a receiver need not scan; a base heard / found the AP on `channel_`, which `base_radio_up_()` and the probes rely on). The field and its write sites stay (they follow the window results); the channel itself only changes in the radio executor (`set_channel_()`, `radio_on_()`, `ap_find_channel_()`, `base_radio_up_()`).
 12. `is_online()` returns `!hybrid_ || online_` (`dev.h:100`): true for a stand-alone receiver that is never online. **Fixed (#53):** `is_online()` = `hybrid_ ? online_ : (!own_wifi_ && !base_own_radio_)`: false for stand-alone devices and for a base running its own radio (`dev.h:100-102`).
 13. ESP-NOW on a receiver has two owners: `espnow_online_start_()` is called from `radio_on_()` (source espnow online, or audio, `radio.cpp:46`, `:65`) and from `settings_loop_()`, and `settings_loop_()` stops it whenever not online (`settings.cpp:117-121`). With source wifi + audio, a disconnect stops the audio ESP-NOW while `radio_on_flag_` stays true; it comes back only when `settings_loop_()` sees the connection again. Low-power `radio_on_()` also calls `esp_now_init()` directly (`radio.cpp:96`, `:105`) without `espnow_online_`. **Fixed (#53):** `settings_loop_()` stops `espnow_online_` only while `radio_on_flag_` is false; a window's ESP-NOW (espnow, auto, audio) is ended by `radio_off_()` / `go_low_power_()` (`settings.cpp:116-122`). The direct `esp_now_init()` in low-power `radio_on_()` is unchanged (not online, `espnow_online_` is off then). **#56:** source espnow and wifi are gone; the online espnow path of `radio_on_()` was removed, so online the owners are the auto / audio window and `settings_loop_()`.
 
@@ -484,7 +507,7 @@ Each says why it is suspicious; "unclear" means the code alone does not decide i
 18. **Hybrid low-power boot: the first window races the host's Wi-Fi.** `next_win_ms_` starts at 0, so the first `loop()` opens a window (`sched.cpp:15`) and `radio_on_()` starts the radio and may scan (`radio.cpp:72-87`) while the host's Wi-Fi from boot is still connecting; `wifi_disable()` follows ≥ 100 ms later (`dev.cpp:481-490`) and may stop the radio mid-window. What `WiFiComponent::disable()` does to a running capture is not visible here. **Fixed (#53):** `node_schedule_()` does not run while `wifi_off_pending_`; after `wifi_disable()` (synchronous in both hosts: ESPHome `disable()` → disconnect + `esp_wifi_stop()`, native the same) the first window waits at least another 500 ms (`dev.cpp:481-490`).
 19. **Hybrid / hosted "AP" is whatever AP the host connects to.** Online windows sniff the connected AP (`radio.cpp:50-69`) and `go_low_power_()` adopts its SSID as the AP (`sched.cpp:177-183`); a hosted base follows its AP (`sched.cpp:528-545`). If `wifi:` points at a router instead of the phone hotspot, online and low-power windows follow different timelines. Unclear whether this is supported.
 20. **Auto receiver online without settings sync hears no base.** Online `radio_on_()` starts ESP-NOW only for audio (`radio.cpp:65`); base beacons arrive only through `espnow_online_` from `settings_loop_()`, which needs settings sync. So an online auto receiver with `settings_sync: false` can only follow the AP. **Fixed (#53):** Online `radio_on_()` also starts `espnow_online_` for source auto (`radio.cpp:64-65`), so base beacons are heard without settings sync. **Moot (#56):** settings sync is always on.
-21. **Blocking scans in `loop()`.** `ap_find_channel_()` blocks ~2 s (`radio.cpp:164`, 13 channels × 150 ms) from `radio_on_()` and `base_manager_()`; everything else in `loop()` (LED, power manager, settings, ESPHome) waits. The LTC task is not affected.
+21. **Blocking scans in `loop()`.** `ap_find_channel_()` blocks ~2 s (`radio.cpp:164`, 13 channels × 150 ms) from `radio_on_()` and `base_manager_()`; everything else in `loop()` (LED, power manager, settings, ESPHome) waits. The LTC task is not affected. **Isolated (#58), still blocking:** `ap_find_channel_()` is the only blocking radio call and lives in the radio executor; it is reached only from `radio_on_()` (receiver window start, channel unknown) and the base's `SCAN` probe (`base_step()`); timing unchanged.
 22. **Own-clock ToD is anchored once.** `base_timebase_()` anchors when `!time_anchored_` and then never re-checks (`sched.cpp:283`), unlike `tod_check_()` every 60 s on the AP timeline; the own clock drifts from the time of day by its crystal error. Unclear whether intended.
 23. **Two flash writes per ToD anchoring.** `tod_check_()` calls `local_change_()` (saves, `settings.cpp:51`) and then saves again with the raised revision (`status.cpp:232-232`). **Fixed (#53):** `local_change_()` takes a minimum revision; `tod_check_()` passes `tod_revision(rev + 1, now)` and saves once (`status.cpp:229-231`, `settings.cpp:61-66`).
 24. **Audio receiver always shows "syncing".** `state_text_()` reports "syncing" whenever `radio_on_flag_` (`status.cpp:75-76`), which is permanently true with `audio_rx_`. **Fixed (#53):** "syncing" is shown while `win_state_ != IDLE` instead of `radio_on_flag_` (`status.cpp:75-76`).
@@ -494,7 +517,7 @@ Each says why it is suspicious; "unclear" means the code alone does not decide i
 25. `promisc_cb_()` (Wi-Fi task) reads `ap_ssid_` (a `std::string`) and reads / writes `ap_bssid_` without a lock (`radio.cpp:195-215`), while `loop()` assigns `ap_ssid_` (`sched.cpp:178`, `:536`) and writes `ap_bssid_` (`radio.cpp:56`, `sched.cpp:385`). `go_low_power_()` assigns the SSID before it turns an audio receiver's capture off (`sched.cpp:178` vs `:186`). Normally `ap_bssid_known_` is true in those moments so the string is not read, but nothing guarantees it; a reallocation during a read would be a use-after-free. **Fixed (#53):** `promisc_cb_()` copies `ap_bssid_known_`, `ap_bssid_` and a fixed `char ap_ssid_raw_[32]` copy of the SSID under `lock_` and writes the learned BSSID under `lock_`; `loop()` writes `ap_bssid_` under `lock_` and refreshes the SSID copy with `publish_ssid_()` after every `ap_ssid_` assignment.
 26. `send_beacon_()` (timer task) reads `session_` outside `lock_` (`radio.cpp:277`) and the origin inside it, so a beacon can pair a new session with the old origin or the reverse (writers: `jam` `sched.cpp:327`, task `dev.cpp:309`, `:321`). It also reads `radio_on_flag_`, `espnow_up_` without the lock; `base_espnow_down_()` stops the timer first (`sched.cpp:432`), which covers `espnow_up_`. **Fixed (#53):** `session_` is read inside the same `lock_` section as the origin and rate (`radio.cpp:278`).
 27. `base_espnow_down_()` waits at most 50 ms for an audio frame in flight (`sched.cpp:433`) and deinitialises ESP-NOW even if it did not get the slot; the audio task can then call `esp_now_send()` during or after deinit (it checks `espnow_up_` without the lock, `radio.cpp:379`). **Fixed (#53):** Senders check `espnow_up_` under `lock_` and count themselves in `espnow_sending_`; `base_espnow_down_()` clears `espnow_up_` under `lock_`, waits until `espnow_sending_ == 0` (also covers a beacon callback already running after `esp_timer_stop`), then deinitialises and frees the tx slot (`sched.cpp:430-448`).
-28. Plain fields read across contexts without the lock (benign on a 32-bit CPU but not formally synchronised): `follow_changed_` (`dev.cpp:474`), `following_shared_` (`radio.cpp:84`, `sched.cpp:305`, `status.cpp:202`, `:80`), `resync_ms_` in the task (`dev.cpp:357`, written by `apply_settings_` and the setters).
+28. Plain fields read across contexts without the lock (benign on a 32-bit CPU but not formally synchronised): `follow_changed_` (`dev.cpp:474`), `following_shared_` (`radio.cpp:84`, `sched.cpp:305`, `status.cpp:202`, `:80`), `resync_ms_` in the task (`dev.cpp:357`, written by `apply_settings_` and the setters). **Fixed (#58):** the three are `std::atomic` (same semantics: the writers still update `following_shared_` / `follow_changed_` inside `lock_`; the task reads `resync_ms_` once per iteration).
 
 ## What could not be determined from the code
 

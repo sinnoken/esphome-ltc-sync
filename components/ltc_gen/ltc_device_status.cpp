@@ -86,9 +86,9 @@ std::string LtcDevice::state_text_(const ltc_core::Stats &st, bool synced, int64
     s = !base_on_ap_ ? "base, own clock" : synced ? "base, AP timeline" : "base, AP lost, free-run";
   else if (!st.clock_valid)
     s = cfg_.source == Source::AUTO ? "waiting for AP or base" : "waiting for AP";
-  else if (hybrid_ && online_ && always_online_())
+  else if (hybrid_ && online_() && always_online_())
     s = synced ? "online (always)" : "online, waiting for sync";
-  else if (hybrid_ && online_)
+  else if (hybrid_ && online_())
     s = synced ? "online, low power in " + std::to_string((int) ((int32_t) (online_timer_.until_ms - now_ms_()) / 60000 + 1)) + " min"
                : "online, waiting for sync";
   else if (win_state_ != WinState::IDLE)
