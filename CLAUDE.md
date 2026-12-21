@@ -15,7 +15,7 @@ ESPHome external component (`components/ltc_gen`): an ESP32 generates SMPTE LTC,
 
 ## Issues and milestones
 
-- Work is tracked as GitHub issues grouped by milestone: `v0.5.0-rc1`, `v0.5.0`, `hw-carrier-v0.4` (hardware track), `Backlog`. Labels: `hw-test` (needs a run on real hardware by the user), `needs-decision` (waiting for the user), `audio`, `hardware`, plus the GitHub defaults. List with `gh issue list --milestone <name>`.
+- Work is tracked as GitHub issues grouped by milestone: `v0.5.0`, `hw-carrier-v0.4` (hardware track), `Backlog`. Labels: `hw-test` (needs a run on real hardware by the user), `needs-decision` (waiting for the user), `audio`, `hardware`, plus the GitHub defaults. List with `gh issue list --milestone <name>`.
 - Before starting a task, find or open its issue. Commits reference it (`Refs #n`, or `Fixes #n` when the commit completes it).
 - Results, measured data summaries, blockers and decisions go into an issue comment (English); raw data still goes into `docs/test-results/<date>.md`, and PROGRESS.md keeps the one-line status. The repo is public: never post credentials, hotspot names or anything from `local/`.
 - Subagents get the issue number in their brief, read the issue first, and report back as an issue comment as well. Only the lead session closes issues, after checking the work.

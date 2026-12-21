@@ -21,7 +21,7 @@ Last updated: 2026-12-21 (docs cleanup and ltc_device.cpp split)
 
 For the next session: follow this section in order; details are in the sections below and in docs/functional-tests.md.
 
-**Tasks are tracked as GitHub issues by milestone** (`gh issue list --milestone <name>`): `v0.5.0-rc1` (#1–#3), `v0.5.0` (#4–#12), `hw-carrier-v0.4` (#13–#16), `Backlog` (#17–#20). This section is the overview; the issues hold the details and results.
+**Tasks are tracked as GitHub issues by milestone** (`gh issue list --milestone <name>`): `v0.5.0` (#1, #2, #4–#12; #3 closed: no rc tag), `hw-carrier-v0.4` (#13–#16), `Backlog` (#17–#20). This section is the overview; the issues hold the details and results.
 
 **Principles**
 - **Fixes before additions**: handle clear bugs first. Defer new features until after v0.5.0 so they do not mix with hardware verification.
@@ -30,7 +30,7 @@ For the next session: follow this section in order; details are in the sections 
 **Current state**
 - Latest main is 8c2e1a9 (fix the audio base cutting the stream every minute), all four CI jobs pass.
 - All known clear bugs are fixed.
-- 2026-12-21 cleanup (the user decided to do it before rc1; behavior unchanged): `ltc_device.cpp` was split by function into 5 .cpp files + `ltc_device_priv.h` (pure move, line-by-line comparison shows nothing added or dropped; the local ESPHome `ltc-node.yaml` and the native IDF both build, 0 warnings). Docs: design decisions moved to docs/decisions.md, investigations to docs/investigations.md, power estimates to docs/power.md, test baseline to docs/accuracy.md, raw 2026-12-06 hardware test records to docs/test-results/2026-12-06.md. The rc1 hardware verification will cover this split too.
+- 2026-12-21 cleanup (the user decided to do it before hardware verification; behavior unchanged): `ltc_device.cpp` was split by function into 5 .cpp files + `ltc_device_priv.h` (pure move, line-by-line comparison shows nothing added or dropped; the local ESPHome `ltc-node.yaml` and the native IDF both build, 0 warnings). Docs: design decisions moved to docs/decisions.md, investigations to docs/investigations.md, power estimates to docs/power.md, test baseline to docs/accuracy.md, raw 2026-12-06 hardware test records to docs/test-results/2026-12-06.md. The rc1 hardware verification will cover this split too.
 - The R2b tool in `test/hw/espnow_bench` (25f0f94) has **not been compiled yet**. It is not in CI; run `esphome compile bw-tx-phy.yaml` and `bw-rx.yaml` on the Mac.
 
 **Phase 1: before going to hardware (no hardware needed)**
@@ -38,10 +38,11 @@ For the next session: follow this section in order; details are in the sections 
 2. Decide whether to do A1 before hardware. A1 adds a `sync_group` hash to ESP-NOW beacon and audio packets.
    - Nature: a feature gap (today only the settings packet is grouped; with two bases on the same channel, a node switches between them).
    - It changes the packet format and bumps the version number, so old and new firmware cannot be mixed; if it is to be done, do it before hardware, otherwise tests must be repeated.
-   - **Wait for the user to decide.** (#2)
-3. (#3) Tag v0.5.0-rc1 (the user runs the Release workflow on GitHub with prerelease checked).
+   - **Undecided (2026-12-21).** Hardware tests go ahead without it; if it is done later, the affected tests are repeated. (#2)
 
-**Phase 2: firmware hardware verification (for rc1, the user does the hands-on work)**
+No release candidate tag (user, 2026-12-21: too few changes since v0.4.0). Hardware tests run on a main commit; record its SHA with the results.
+
+**Phase 2: firmware hardware verification (on a main commit, the user does the hands-on work)**
 - Order: F1 (#4) → R2b (#5) → F2 (#6) → F3 / AU (#7) (see "unified hardware test phase" below and functional-tests.md).
 - F1 starts with the boot smoke check.
 
