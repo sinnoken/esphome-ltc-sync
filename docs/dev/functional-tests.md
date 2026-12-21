@@ -144,7 +144,7 @@ Setup: test firmware (same as F1, `log_stats: 10s`, `usb_keeps_online: false`); 
 
 - Channel: when B follows the base, it listens on the hotspot channel while online (hybrid), and listens on the same channel with its own radio while in low power. With audio on, the radio is not turned off, and there is one sync window every 10 seconds.
 - AR-1 (D itself): add `pps_pin` on the same board; the click pin should be 60 ms later than PPS (+ "LTC start mod 1 second", default 0). It is not in the script; measure it when a logic analyzer is at hand.
-- Whether 80 MHz is fast enough (open item in #7: "whether it runs at 80 MHz"): after AU2 passes at 160 MHz, run AU1–AU2 again with firmware at the default 80 MHz and record `decode` and `underrun`.
+- Whether 80 MHz is fast enough (open item in #4: "whether it runs at 80 MHz"): after AU2 passes at 160 MHz, run AU1–AU2 again with firmware at the default 80 MHz and record `decode` and `underrun`.
 
 ### Circuit and hardware tests (by hardware version)
 

@@ -405,7 +405,7 @@ TESTS.append(T("AU2", "音訊：10 分鐘統計（掉包、超過 D、解碼負�
     P("10 分鐘到了，按 Enter 讀統計。"),
     X("B", r"audio rx: playing .*concealed \(([\d.]+)%\)", 30, save="conc", abs_max=1.0, label="補償比例 <= 1 %（桌上）"),
     X("B", r"audio rx: playing .*primary>D (\d+)", 30, save="pod", soft=True, abs_max=0,
-      label="主封包超過 D 才到（#7 待測；記錄）"),
+      label="主封包超過 D 才到（#4 待測；記錄）"),
     X("B", r"audio rx: playing .*margin min (-?[\d.]+) ms", 30, save="margin", soft=True, label="最小餘裕（記錄）"),
     X("B", r"audio rx: playing .*decode (\d+) us/frame avg", 30, save="dec", abs_max=1067,
       label="解碼 <= 40 % CPU（AR-8：每幀 2.67 ms 的 40 % = 1067 us）"),

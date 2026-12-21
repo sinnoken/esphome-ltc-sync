@@ -411,7 +411,7 @@ audio rx: playing | packets 3210 (queue drop 0, bad 0, before sync 12) | blocks 
 audio tx: sent 532, failed 0, restarts 0, encode errors 0 | packet 1322 B | encode 480 us/frame avg, 700 max | heap free 100000, min 90000
 ```
 
-(The numbers are a format example, not measurements.) `primary>D` is the "count of packets that arrived after delay D" (#7), and `margin min` is the minimum margin; `decode` is the decode time per frame (128 samples = 2.67 ms), and dividing by 2667 µs gives the CPU share (the 40% of AR-8 ≈ 1067 µs); decode and encode times are reset with every printed line, and the other counters accumulate from the start of the stream (they restart on a session change). `before sync` counts packets received and dropped before the clock was locked.
+(The numbers are a format example, not measurements.) `primary>D` is the "count of packets that arrived after delay D" (#4), and `margin min` is the minimum margin; `decode` is the decode time per frame (128 samples = 2.67 ms), and dividing by 2667 µs gives the CPU share (the 40% of AR-8 ≈ 1067 µs); decode and encode times are reset with every printed line, and the other counters accumulate from the start of the stream (they restart on a session change). `before sync` counts packets received and dropped before the clock was locked.
 
 **How to test (bare XIAO, 2–3 boards)**: the automated steps are in `tools/hwtest.py --batch F3` (AU1–AU4, [functional-tests.md](functional-tests.md)).
 
