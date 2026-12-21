@@ -11,6 +11,7 @@ void LtcDevice::node_schedule_() {
   uint32_t t = now_ms_() - boot_ms_;
   switch (win_state_) {
     case WinState::IDLE:
+      if (probe_listen_) break;  // base listen probe owns the capture until it ends
       if (sync_now_ || (next_win_ms_ != UINT32_MAX && t >= next_win_ms_)) {
         sync_now_ = false;
         win_radio_on_();
@@ -59,7 +60,7 @@ void LtcDevice::node_schedule_() {
         // audio: keep the clock fresh from the beacons (the radio is on anyway)
         if (audio_rx_ && (next_win_ms_ == ltc_core::NodeSchedule::NEVER || next_win_ms_ - t > AUDIO_RESYNC_MS))
           next_win_ms_ = t + AUDIO_RESYNC_MS;
-      } else if (cfg_.source == Source::HOTSPOT && !hs_channel_known_) {
+      } else if (cfg_.role == Role::NODE && cfg_.source == Source::HOTSPOT && !hs_channel_known_) {
         // hotspot not found: rescan on the next window
         win_radio_off_();
         forget_bssid_();
@@ -162,8 +163,12 @@ void LtcDevice::power_manager_() {
       go_low_power_();
     }
   } else if ((hold || want_online_) && win_state_ == WinState::IDLE) {
+    // asked to go online (Go Online, power mode): the regular online time (at
+    // least a minute); only held (USB, charging, OTA): a minute, which the
+    // hold above keeps extending while it lasts
+    uint32_t stay = want_online_ ? std::max<uint32_t>(online_timeout_ms_, 60000) : 60000;
     want_online_ = false;
-    go_online_(now + 60000);
+    go_online_(now + stay);
   }
 }
 
@@ -171,6 +176,7 @@ void LtcDevice::go_low_power_() {
   if (!hybrid_) return;
   if (hears_hotspot_() && !ssid_configured_ && !learned_ssid_.empty() && learned_ssid_ != hotspot_ssid_) {
     hotspot_ssid_ = learned_ssid_;
+    publish_ssid_();
     ltc_params::SsidRecord sp{};
     strncpy(sp.ssid, hotspot_ssid_.c_str(), sizeof(sp.ssid) - 1);
     if (store_->save(ltc_params::keys::HOTSPOT_SSID, sp)) store_->flush();
@@ -332,7 +338,10 @@ void LtcDevice::jam() {
 bool LtcDevice::set_fps(const std::string &fps) {
   Rate r;
   if (!ltc_params::parse_fps(fps, &r)) return false;
-  if (settings_enabled_()) {
+  // members record it in the group settings; a base on its own clock too, so
+  // it broadcasts the same fps once it follows the hotspot (apply_settings_
+  // keeps its own origin)
+  if (settings_member_()) {
     if ((uint8_t) r != settings_.rate) {
       ltc_core::SettingsPacket s = settings_;
       s.rate = (uint8_t) r;
@@ -342,7 +351,8 @@ bool LtcDevice::set_fps(const std::string &fps) {
     return true;
   }
   rate_ = r;
-  if (cfg_.role == Role::MASTER) {
+  // source espnow: the rate comes with the base's beacons
+  if (cfg_.role == Role::MASTER || cfg_.source != Source::ESPNOW) {
     portENTER_CRITICAL(&lock_);
     // the origin is a point in time, independent of the rate, so every node
     // that switches to the same fps ends up with the same labels
@@ -371,8 +381,10 @@ void LtcDevice::win_radio_on_() {
   if (!base_own_radio_ && !own_wifi_) {
     wifi_ap_record_t ap;
     if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+      portENTER_CRITICAL(&lock_);
       memcpy(hs_bssid_, ap.bssid, 6);
       hs_bssid_known_ = true;
+      portEXIT_CRITICAL(&lock_);
     }
     esp_wifi_get_ps(&saved_ps_);
     esp_wifi_set_ps(WIFI_PS_NONE);
@@ -409,17 +421,30 @@ void LtcDevice::base_espnow_up_() {
   peer.encrypt = false;
   esp_now_add_peer(&peer);
   audio_rate_();
+  portENTER_CRITICAL(&lock_);
   espnow_up_ = true;
+  portEXIT_CRITICAL(&lock_);
   if (beacon_timer_ != nullptr && !esp_timer_is_active(beacon_timer_)) esp_timer_start_periodic(beacon_timer_, 100000);
 }
 
 void LtcDevice::base_espnow_down_() {
   if (!espnow_up_) return;
-  if (beacon_timer_ != nullptr) esp_timer_stop(beacon_timer_);  // no send while deinit runs
-  bool held = audio_tx_ && tx_acquire_(TX_OTHER, 50);           // ... nor an audio frame
+  if (beacon_timer_ != nullptr) esp_timer_stop(beacon_timer_);  // no more beacons
+  // senders check espnow_up_ under the lock: none starts after this, and a
+  // beacon (timer callback already running) or audio frame that passed the
+  // check is waited for, so no esp_now_send() runs during or after deinit
+  portENTER_CRITICAL(&lock_);
   espnow_up_ = false;
+  portEXIT_CRITICAL(&lock_);
+  for (;;) {
+    portENTER_CRITICAL(&lock_);
+    int busy = espnow_sending_;
+    portEXIT_CRITICAL(&lock_);
+    if (busy == 0) break;
+    vTaskDelay(1);
+  }
   esp_now_deinit();
-  if (held) tx_release_();
+  if (audio_tx_) tx_release_();  // no send callback comes for a frame still in the air
 }
 
 void LtcDevice::base_reconnect_() {
@@ -509,6 +534,7 @@ void LtcDevice::base_manager_() {
       std::string ssid((const char *) ap.ssid);
       if (!ssid_configured_ && !ssid.empty() && ssid != hotspot_ssid_) {
         hotspot_ssid_ = ssid;
+        publish_ssid_();
         ltc_params::SsidRecord sp{};
         strncpy(sp.ssid, ssid.c_str(), sizeof(sp.ssid) - 1);
         if (store_->save(ltc_params::keys::HOTSPOT_SSID, sp)) store_->flush();
@@ -559,10 +585,11 @@ void LtcDevice::base_manager_() {
     base_reconnect_();  // the hotspot is there (windows hear it): back to Home Assistant
     return;
   }
-  if (audio_tx_ && !base_tsf_) {
+  if (audio_tx_) {
     // Broadcasting audio: a channel scan leaves this channel for ~2 s and cuts
-    // the stream every probe. Listen for the hotspot here instead; a hotspot
-    // that came back on another channel is found once audio is off.
+    // the stream every probe. Listen for the hotspot here instead (also while
+    // following it and it was lost); a hotspot that came back on another
+    // channel is found once audio is off.
     probe_listen_ = true;  // before the capture starts: no samples from the probe
     win_radio_on_();
     probe_until_ms_ = now + PROBE_LISTEN_MS;

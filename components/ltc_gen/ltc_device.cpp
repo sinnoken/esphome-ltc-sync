@@ -104,6 +104,7 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
     }
     base_lost_ms_ = boot_ms_;
   }
+  publish_ssid_();
 
   q_ = xQueueCreate(64, sizeof(Event));
   if (q_ == nullptr) return false;
@@ -479,9 +480,15 @@ void LtcDevice::loop() {
   }
   if (wifi_off_pending_ && now - boot_ms_ >= 100) {
     wifi_off_pending_ = false;
-    if (!online_) host_->wifi_disable();
+    if (!online_) {
+      host_->wifi_disable();
+      // the first window starts our own radio: not before the host's Wi-Fi
+      // (started at boot) is switched off, plus a margin for its stop events
+      uint32_t first = now - boot_ms_ + 500;
+      if (next_win_ms_ < first) next_win_ms_ = first;
+    }
   }
-  if (cfg_.role == Role::NODE || base_tsf_) node_schedule_();
+  if ((cfg_.role == Role::NODE || base_tsf_) && !wifi_off_pending_) node_schedule_();
   if (cfg_.role == Role::MASTER) base_manager_();
   tod_check_();
   if (hybrid_) power_manager_();

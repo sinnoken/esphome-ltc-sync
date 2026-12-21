@@ -12,8 +12,9 @@ void LtcDevice::read_temperature_() {
   float t;
   if (temperature_sensor_get_celsius(tsens_, &t) != ESP_OK) return;
   last_temp_ = t;
-  // Skip while the radio heats the die during a sync window.
-  if ((cfg_.role == Role::NODE || base_tsf_) && cfg_.temperature_compensation && !radio_on_flag_ && !capture_on_) {
+  // Skip while the radio heats the die during a sync window (base: capture;
+  // its ESP-NOW broadcast is always on) and while a base sends audio.
+  if ((cfg_.role == Role::NODE || base_tsf_) && cfg_.temperature_compensation && !win_radio_active_() && !audio_tx_) {
     Event e = {};
     e.type = Event::TEMPERATURE;
     e.local_us = esp_timer_get_time();
@@ -71,7 +72,7 @@ std::string LtcDevice::state_text_(const ltc_core::Stats &st, bool synced, int64
   else if (hybrid_ && online_)
     s = synced ? "online, low power in " + std::to_string((int) ((int32_t) (online_until_ms_ - now_ms_()) / 60000 + 1)) + " min"
                : "online, waiting for sync";
-  else if (radio_on_flag_)
+  else if (win_state_ != WinState::IDLE)
     s = "syncing";
   else {
     int64_t mins = (esp_timer_get_time() - anchor) / 60000000LL;
@@ -227,12 +228,8 @@ void LtcDevice::tod_check_() {
   } else {
     ltc_core::SettingsPacket sp = settings_;
     sp.origin = origin;
-    local_change_(sp);
-    uint32_t rev = ltc_core::tod_revision(settings_.rev, tv.tv_sec);
-    if (rev != settings_.rev) {
-      settings_.rev = rev;
-      if (store_->save(ltc_params::keys::SETTINGS, settings_)) store_->flush();
-    }
+    // one save: the revision is raised to the UNIX minute inside local_change_
+    local_change_(sp, ltc_core::tod_revision(settings_.rev + 1, tv.tv_sec));
   }
   ESP_LOGI(TAG, "Timecode anchored to time of day (was off by %.0f ms)", (double) diff / 1000.0);
 }

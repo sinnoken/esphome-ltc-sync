@@ -52,15 +52,18 @@ void LtcDevice::radio_on_() {
     // on the current channel. No channel change, connection stays up.
     wifi_ap_record_t ap;
     if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) return;  // not connected: window will fail
+    portENTER_CRITICAL(&lock_);
     memcpy(hs_bssid_, ap.bssid, 6);
     hs_bssid_known_ = true;
+    portEXIT_CRITICAL(&lock_);
     channel_ = ap.primary;
     hs_channel_known_ = true;
     learned_ssid_ = std::string((const char *) ap.ssid);
     esp_wifi_get_ps(&saved_ps_);
     esp_wifi_set_ps(WIFI_PS_NONE);  // receive every beacon during the window
     start_beacon_capture_();
-    if (audio_rx_) espnow_online_start_();  // audio packets on the AP's channel
+    // audio packets / base beacons (auto) on the AP's channel
+    if (audio_rx_ || cfg_.source == Source::AUTO) espnow_online_start_();
     radio_on_flag_ = true;
     return;
   }
@@ -106,7 +109,9 @@ void LtcDevice::radio_on_() {
   if (cfg_.role == Role::MASTER) {
     esp_now_register_send_cb(send_cb_);
     esp_now_register_recv_cb(recv_cb_);  // settings from online receivers
+    portENTER_CRITICAL(&lock_);
     espnow_up_ = true;
+    portEXIT_CRITICAL(&lock_);
     esp_now_peer_info_t peer = {};
     memcpy(peer.peer_addr, BROADCAST, 6);
     peer.channel = 0;  // current channel
@@ -138,6 +143,15 @@ void LtcDevice::radio_off_() {
   }
   esp_now_deinit();
   if (own_wifi_ || hybrid_) esp_wifi_stop();
+}
+
+// hotspot_ssid_ changed (loop): the copy promisc_cb_ matches against
+void LtcDevice::publish_ssid_() {
+  size_t n = std::min(hotspot_ssid_.size(), sizeof(hs_ssid_));
+  portENTER_CRITICAL(&lock_);
+  memcpy(hs_ssid_, hotspot_ssid_.data(), n);
+  hs_ssid_len_ = (uint8_t) n;
+  portEXIT_CRITICAL(&lock_);
 }
 
 bool LtcDevice::hotspot_find_channel_() {
@@ -178,16 +192,26 @@ void LtcDevice::promisc_cb_(void *buf, wifi_promiscuous_pkt_type_t type) {
   }
   if (len < 40 || p[0] != 0x80) return;  // beacon
   const uint8_t *bssid = p + 16;
-  if (self->hs_bssid_known_) {
-    if (memcmp(bssid, self->hs_bssid_, 6) != 0) return;
+  // loop() changes the hotspot and BSSID: work on copies taken under the lock
+  uint8_t want[6];
+  char ssid[sizeof(self->hs_ssid_)];
+  portENTER_CRITICAL(&self->lock_);
+  bool known = self->hs_bssid_known_;
+  memcpy(want, self->hs_bssid_, 6);
+  uint8_t sl = self->hs_ssid_len_;
+  memcpy(ssid, self->hs_ssid_, sl);
+  portEXIT_CRITICAL(&self->lock_);
+  if (known) {
+    if (memcmp(bssid, want, 6) != 0) return;
   } else {
-    if (self->hotspot_ssid_.empty()) return;  // no name: never follow an unknown (or hidden) AP
+    if (sl == 0) return;  // no name: never follow an unknown (or hidden) AP
     // first IE must be the SSID
     const uint8_t *ie = p + 36;
-    size_t sl = self->hotspot_ssid_.size();
-    if (ie[0] != 0 || ie[1] != sl || 38 + (int) sl > len || memcmp(ie + 2, self->hotspot_ssid_.data(), sl) != 0) return;
+    if (ie[0] != 0 || ie[1] != sl || 38 + (int) sl > len || memcmp(ie + 2, ssid, sl) != 0) return;
+    portENTER_CRITICAL(&self->lock_);
     memcpy(self->hs_bssid_, bssid, 6);
     self->hs_bssid_known_ = true;
+    portEXIT_CRITICAL(&self->lock_);
   }
   if (self->probe_listen_) return;  // base probe: only "is the hotspot here", no samples
   uint64_t tsf = 0;
@@ -245,14 +269,13 @@ void LtcDevice::send_cb_(const uint8_t *mac, esp_now_send_status_t status) {
 void LtcDevice::beacon_timer_cb_(void *arg) { static_cast<LtcDevice *>(arg)->send_beacon_(); }
 
 void LtcDevice::send_beacon_() {
-  if (!radio_on_flag_) return;
   // audio on: wait (briefly) for the audio frame in flight; else skip this beacon
   if (audio_tx_ && !tx_acquire_(TX_BEACON, 3)) return;
   ltc_core::Beacon b = {};
   b.magic = ltc_core::BEACON_MAGIC;
   b.version = ltc_core::BEACON_VERSION;
-  b.session = session_;
   portENTER_CRITICAL(&lock_);
+  b.session = session_;  // with the origin: one timeline
   b.rate = (uint8_t) shared_rate_;
   b.origin_net = shared_origin_;
   b.seq = seq_++;
@@ -262,9 +285,16 @@ void LtcDevice::send_beacon_() {
   if (tsf && prev != 0) prev = (int64_t) llround(nm_net_ + nm_rate_ * (double) (prev - nm_local_));
   b.prev_tx_net = prev;
   last_sent_seq_ = b.seq;
+  // hotspot timeline not measured yet: stay silent; ESP-NOW down: nothing to send on
+  bool send = !(tsf && !valid) && espnow_up_;
+  if (send) espnow_sending_++;  // base_espnow_down_() waits for it
   portEXIT_CRITICAL(&lock_);
-  bool ok = !(tsf && !valid) && espnow_up_;  // hotspot timeline not measured yet: stay silent
-  if (ok) ok = esp_now_send(BROADCAST, (const uint8_t *) &b, sizeof(b)) == ESP_OK;
+  bool ok = send && esp_now_send(BROADCAST, (const uint8_t *) &b, sizeof(b)) == ESP_OK;
+  if (send) {
+    portENTER_CRITICAL(&lock_);
+    espnow_sending_--;
+    portEXIT_CRITICAL(&lock_);
+  }
   if (!ok && audio_tx_) tx_release_();
 }
 
@@ -346,11 +376,18 @@ void LtcDevice::tx_release_() {
 
 bool LtcDevice::espnow_send_(TxKind kind, const uint8_t *data, size_t len, int wait_ms) {
   if (!tx_acquire_(kind, wait_ms)) return false;
-  if (!espnow_up_ || esp_now_send(BROADCAST, data, len) != ESP_OK) {
-    tx_release_();
-    return false;
+  portENTER_CRITICAL(&lock_);
+  bool up = espnow_up_;
+  if (up) espnow_sending_++;  // base_espnow_down_() waits for it
+  portEXIT_CRITICAL(&lock_);
+  bool ok = up && esp_now_send(BROADCAST, data, len) == ESP_OK;
+  if (up) {
+    portENTER_CRITICAL(&lock_);
+    espnow_sending_--;
+    portEXIT_CRITICAL(&lock_);
   }
-  return true;
+  if (!ok) tx_release_();
+  return ok;
 }
 
 }  // namespace ltc_device

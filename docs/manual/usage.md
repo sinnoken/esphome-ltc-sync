@@ -100,6 +100,7 @@ boot ──> online (Wi-Fi, HA, web page, OTA)
 - Set Wi-Fi to the **phone hotspot** (2.4 GHz), the same one for all nodes. While online the node receives beacons on the hotspot's channel, and in low power it receives the same hotspot, so both modes use one time base and the LTC output is never interrupted.
 - First Wi-Fi setup: like an Athom plug, use ESPHome's improv (USB) or the fallback hotspot the node opens itself (captive portal; `ap: {}` in the YAML has no ssid, so the name is ESPHome's default, which includes the device name).
 - It does not enter low power while an OTA is in progress, a computer USB is plugged in, the "charging" detect pin is high, or `power_mode: always_online`. To detect "plugged into a charger" (even without a data line), connect the XIAO's 5V pin through a 100 kΩ/100 kΩ divider to GPIO10 (D10); the YAML already has a commented-out example.
+- **Coming back online from low power:** "Go Online" or a power-mode change keeps it online for `online_timeout` (at least 60 s). A computer USB, the "charging" pin or an OTA keeps it online while it lasts, and it returns to low power 60 s after it ends.
 - Every configuration with `wifi:` (`ltc-node.yaml`) needs `api: reboot_timeout: 0s` and `wifi: reboot_timeout: 0s` (the template sets them; leaving them out is rejected by the config check). Otherwise, when Wi-Fi is off, no HA client connects on set, or the hotspot disappears for a while, ESPHome reboots by default after 15 minutes and the LTC is interrupted.
 
 ### Battery protection

@@ -97,7 +97,9 @@ class LtcDevice : private ltc_audio::Link {
   void go_online();
   void set_charging(bool c) { charging_ = c; }
   void set_ota_active(bool a) { ota_active_ = a; }
-  bool is_online() const { return !hybrid_ || online_; }
+  // hybrid: online_; otherwise online while the host's Wi-Fi runs the radio
+  // (wifi source, hosted base); a stand-alone device is never online
+  bool is_online() const { return hybrid_ ? online_ : (!own_wifi_ && !base_own_radio_); }
   float get_resync_minutes() const { return resync_ms_ / 60000.0f; }
   void set_resync_minutes(float m);
   float get_online_minutes() const { return online_timeout_ms_ / 60000.0f; }
@@ -212,6 +214,10 @@ class LtcDevice : private ltc_audio::Link {
   uint8_t level_{0};
   volatile int pending_level_{-1};
   std::string hotspot_ssid_;
+  // copy of hotspot_ssid_ for promisc_cb_ (Wi-Fi task), written by publish_ssid_ (lock_)
+  char hs_ssid_[32] = {0};
+  uint8_t hs_ssid_len_{0};
+  void publish_ssid_();
   ltc_core::Rate rate_{ltc_core::Rate::FPS_30};
   uint8_t channel_{1};
   uint32_t resync_ms_{600000};
@@ -241,7 +247,7 @@ class LtcDevice : private ltc_audio::Link {
   bool radio_ready_{false};
   bool radio_on_flag_{false};
   bool own_wifi_{true};  // false when the host's Wi-Fi stack owns the radio
-  uint8_t hs_bssid_[6] = {0};
+  uint8_t hs_bssid_[6] = {0};  // written by loop and promisc_cb_ under lock_
   volatile bool hs_bssid_known_{false};
   bool hs_channel_known_{false};
 #if SOC_TEMP_SENSOR_SUPPORTED
@@ -329,7 +335,8 @@ class LtcDevice : private ltc_audio::Link {
   bool base_tsf_{false};        // loop-owned: the base disciplines its clock to the hotspot
   volatile bool base_tsf_shared_{false};  // for the beacon timer
   bool base_own_radio_{false};  // the base switched the host's Wi-Fi off and runs the radio itself
-  bool espnow_up_{false};
+  bool espnow_up_{false};       // written under lock_; senders check it under lock_
+  int espnow_sending_{0};       // esp_now_send() calls in progress (lock_); deinit waits for 0
   bool capture_on_{false};
   uint32_t base_lost_ms_{0};    // last time the host's Wi-Fi was connected (or boot)
   uint32_t last_probe_ms_{0};
@@ -365,15 +372,19 @@ class LtcDevice : private ltc_audio::Link {
   wifi_ps_type_t saved_ps_{WIFI_PS_NONE};
 
   // settings sync
-  // group member for settings sync: receivers that follow the hotspot timeline,
-  // and a base once it follows the hotspot (base_tsf_)
+  // group member for settings sync (settings_sync on): every receiver except
+  // source espnow -- an auto receiver stays a member while it follows a base
+  // (it keeps adopting / sending the group's settings; its TIMEBASE is ignored
+  // then) -- and a base. A base exchanges settings only while it follows the
+  // hotspot (settings_enabled_); on its own clock it still records local
+  // changes in settings_ (rev + 1, saved) but keeps its own origin.
   bool settings_member_() const {
     return cfg_.settings_sync && (cfg_.role == Role::MASTER || cfg_.source != Source::ESPNOW);
   }
   bool settings_enabled_() const { return settings_member_() && (cfg_.role == Role::NODE || base_tsf_); }
   void load_settings_();
   void apply_settings_(const ltc_core::SettingsPacket &s, bool save);
-  void local_change_(ltc_core::SettingsPacket s);
+  void local_change_(ltc_core::SettingsPacket s, uint32_t min_rev = 0);
   void receive_settings_(const uint8_t *body);
   void settings_loop_();
   void espnow_online_start_();

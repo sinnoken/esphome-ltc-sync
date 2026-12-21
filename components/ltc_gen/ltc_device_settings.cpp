@@ -58,11 +58,12 @@ void LtcDevice::apply_settings_(const ltc_core::SettingsPacket &s, bool save) {
   }
 }
 
-void LtcDevice::local_change_(ltc_core::SettingsPacket s) {
+void LtcDevice::local_change_(ltc_core::SettingsPacket s, uint32_t min_rev) {
   s.magic = ltc_core::SETTINGS_MAGIC;
   s.version = ltc_core::SETTINGS_VERSION;
   s.group = group_hash_;
   s.rev = settings_.rev + 1;  // settings_ is always the newest we have seen
+  if (s.rev < min_rev) s.rev = min_rev;
   s.author = my_id_;
   apply_settings_(s, true);
   ESP_LOGI(TAG, "Settings changed locally -> rev %" PRIu32 ", broadcasting", s.rev);
@@ -114,7 +115,9 @@ void LtcDevice::settings_loop_() {
   }
   bool online = wifi_phase_() && host_->wifi_connected();
   if (!online) {
-    espnow_online_stop_();
+    // a window's radio_on_() may use it too (source espnow, auto, audio):
+    // radio_off_() / go_low_power_() end it then
+    if (!radio_on_flag_) espnow_online_stop_();
     return;
   }
   espnow_online_start_();
@@ -144,8 +147,10 @@ void LtcDevice::espnow_online_stop_() {
   espnow_online_ = false;
 }
 
+// Group settings: a member records them in settings_ (a base on its own clock
+// too, so it broadcasts them once it follows the hotspot); others keep them local.
 void LtcDevice::set_resync_minutes(float m) {
-  if (!settings_enabled_()) {
+  if (!settings_member_()) {
     resync_ms_ = ltc_params::minutes_to_ms(m);
     return;
   }
@@ -156,7 +161,7 @@ void LtcDevice::set_resync_minutes(float m) {
 }
 
 void LtcDevice::set_online_minutes(float m) {
-  if (!settings_enabled_()) {
+  if (!settings_member_()) {
     online_timeout_ms_ = ltc_params::minutes_to_ms(m);
     return;
   }
@@ -175,7 +180,7 @@ void LtcDevice::tod_changed_(const ltc_core::TodSettings &t) {
 }
 
 void LtcDevice::set_tod_(const ltc_core::TodSettings &t) {
-  if (settings_enabled_()) {
+  if (settings_member_()) {
     ltc_core::SettingsPacket s = settings_;
     s.reserved = ltc_core::tod_encode(t);
     if (t != tod_) local_change_(s);  // apply_settings_ takes it over
@@ -202,7 +207,7 @@ bool LtcDevice::set_utc_offset(const std::string &offset) {
 }
 
 void LtcDevice::reset_settings() {
-  if (!settings_enabled_()) return;
+  if (!settings_member_()) return;
   ltc_core::SettingsPacket s = settings_;
   s.rev = 0;
   if (store_->save(ltc_params::keys::SETTINGS, s)) store_->flush();
