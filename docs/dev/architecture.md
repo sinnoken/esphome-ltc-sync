@@ -183,7 +183,7 @@ Inside the task: `WINDOW_BEGIN` clears the clock's window samples and `win_tsf_`
 
 #### 2a-3. Base: hosted / own radio / probes
 
-`base_manager_()` (`sched.cpp:525-611`) runs every loop on a base.
+`base_manager_()` (`sched.cpp:572-675`) runs every loop on a base.
 
 ```mermaid
 stateDiagram-v2
@@ -199,15 +199,15 @@ stateDiagram-v2
     BootRadio --> Standalone : own_wifi_
     HostedWait --> HostedConn : wifi_connected
     HostedConn --> HostedWait : connection lost
-    HostedWait --> OwnRadio : 30 s without Wi-Fi, SSID known, window IDLE
+    HostedWait --> OwnRadio : 30 s without Wi-Fi, window IDLE (no SSID: stays, no probes)
     OwnRadio --> ProbeScan : every 60 s, no audio
     OwnRadio --> ProbeListen : every 60 s, audio_tx_
     Standalone --> ProbeScan : every 60 s unless following with channel known
     Standalone --> ProbeListen : every 60 s, audio_tx_, unless following with channel known
     ProbeScan --> OwnRadio : hosted build, not found
-    ProbeScan --> Standalone : stand-alone build, base_start_tsf_ if found
+    ProbeScan --> Standalone : stand-alone build, base_probe_ if found
     ProbeListen --> OwnRadio : hosted build, not heard after 500 ms
-    ProbeListen --> Standalone : stand-alone build, base_start_tsf_ if heard
+    ProbeListen --> Standalone : stand-alone build, base_probe_ if heard
     ProbeScan --> HostedWait : found, base_reconnect_
     ProbeListen --> HostedWait : heard, base_reconnect_
     OwnRadio --> HostedWait : base_on_ap_ and channel known, base_reconnect_
@@ -226,10 +226,10 @@ stateDiagram-v2
 | Transition | Trigger / condition | Function (file:line) |
 |---|---|---|
 | Hosted connected → measure the AP in the background | `!base_on_ap_`, `!base_probing_` and no failed attempt in the last `BASE_PROBE_MS` = 60 s: `base_probe_(true)`; output, beacons and session stay on the own clock; switch only after a window succeeds (see 2b). Without memory for `probe_clock_`: `base_start_tsf_()` as before #55 | `sched.cpp:576-584` |
-| Hosted → own radio | `ap_ssid_` known, `now - base_lost_ms_ >= BASE_NO_WIFI_MS` (30 s), `win_state_ == IDLE`: `win_radio_off_()`, `base_espnow_down_()`, `wifi_disable()`, `base_radio_up_()` | `sched.cpp:552-560` |
-| Hosted without SSID | stays hosted and keeps reconnecting | `sched.cpp:548-561` |
+| Hosted → own radio | `now - base_lost_ms_ >= BASE_NO_WIFI_MS` (30 s), `win_state_ == IDLE`: a running background measurement is stopped quietly, `win_radio_off_()`, `base_espnow_down_()`, `wifi_disable()`, `base_radio_up_()` on `channel:` (or the last AP channel, or 1) | `sched.cpp:597-616` |
+| Hosted without SSID (#57) | same switch after 30 s; with no AP name the own-radio branch never probes, so it stays on its own radio until reboot (no endless reconnect, no channel hopping): the behaviour of the former `examples/ltc-master.yaml` | `sched.cpp:597-616`, `:640` |
 | Own radio → hosted | probe found / heard the AP, or windows hear it (`base_on_ap_ && ap_channel_known_`): `base_reconnect_()` = ESP-NOW down, `esp_wifi_stop()`, `base_own_radio_ = false`, `wifi_enable()` | `sched.cpp:450-457`, called from `:573`, `:585`, `:602` |
-| Stand-alone probe found | set channel, `base_start_tsf_()` if not following | `sched.cpp:574-576`, `:603-605` |
+| Stand-alone probe found (#57) | set channel; if not following, `base_follow_ap_()`: measure in the background like a hosted base (`base_probe_(true)`), `probe_channel_` = the broadcast channel before the scan; no probes while `base_probing_` | `sched.cpp:630-635`, `:660-670` |
 | Stand-alone, following | no probes while `base_on_ap_ && ap_channel_known_` | `sched.cpp:581` |
 | Probe listen start | `audio_tx_` (also while following a lost AP): `probe_listen_ = true`, `win_radio_on_()`, 500 ms; no window opens meanwhile | `sched.cpp:588-596` |
 | Probe listen end | `win_radio_off_()`, `probe_listen_ = false`, heard = `ap_bssid_known_` | `sched.cpp:564-579` |
@@ -298,10 +298,10 @@ stateDiagram-v2
 | Auto scanning cadence | in `radio_on_()`: only when `!ap_channel_known_` and the SSID is known; while following a base only every 6th window (`scan_skip_`); otherwise listen on the last AP channel / `channel:` / 1 | `radio.cpp:82-87` |
 | Auto re-scan before first sync | every 3rd failed initial window, if not online: `radio_off_()` + `ap_channel_known_ = false` | `sched.cpp:89-92` |
 | Auto re-scan after a failure | `ap_channel_known_ = false` on every failed window after the first sync | `sched.cpp:116` |
-| Base → measure in the background | hosted and connected: `base_probe_(true)`: `base_probing_`, `ever_synced_ = false`, window now; posts `BASE_PROBE` (task: `*probe_clock_ = engine_.clock()`, `set_reference(false)`, `probing_`) | `sched.cpp:512-530`, `dev.cpp:307-315` |
+| Base → measure in the background | hosted and connected, or stand-alone and the AP found / heard (#57), via `base_follow_ap_()`: `base_probe_(true)`: `base_probing_`, `ever_synced_ = false`, window now; posts `BASE_PROBE` (task: `*probe_clock_ = engine_.clock()`, `set_reference(false)`, `probing_`) | `sched.cpp:512-530`, `dev.cpp:307-315` |
 | Background measurement → follow | first window ok: `base_start_tsf_(true)` (keeps `ever_synced_` / schedule); task `BASE_FOLLOW` copies `probe_clock_` into `engine_.clock()`, so the stream restarts at once on the AP timeline | `sched.cpp:54-57` |
-| Background measurement fails | 3 failed windows: `base_probe_(false)`, `last_probe_ms_` = now; output, session and timecode untouched; next attempt after `BASE_PROBE_MS` (60 s) | `sched.cpp:77-86` |
-| Base → follow, not measured | a stand-alone base finds / hears the AP (`sched.cpp:613`, `:643`), or a hosted base without `probe_clock_`. `base_start_tsf_()`: `base_on_ap_ = true`, `own_origin_` saved, group origin set, `ever_synced_ = false`, window now; posts `BASE_FOLLOW` with the timebase (task: stop stream, `set_reference(false)`, set timebase, new `session_`, `base_on_ap_shared_ = true`, `dev.cpp:316-337`) | `sched.cpp:532-555` |
+| Background measurement fails | 3 failed windows: `base_probe_(false)`, `last_probe_ms_` = now; output, session and timecode untouched; a stand-alone base returns to its broadcast channel (`probe_channel_`); next attempt after `BASE_PROBE_MS` (60 s) | `sched.cpp:77-86` |
+| Base → follow, not measured | only a base without memory for `probe_clock_` (`base_follow_ap_()`). `base_start_tsf_()`: `base_on_ap_ = true`, `own_origin_` saved, group origin set, `ever_synced_ = false`, window now; posts `BASE_FOLLOW` with the timebase (task: stop stream, `set_reference(false)`, set timebase, new `session_`, `base_on_ap_shared_ = true`, `dev.cpp:316-337`) | `sched.cpp:532-555` |
 | Base → own clock | 3 failed initial windows after an unmeasured switch | `base_own_clock_()` `sched.cpp:467-487`; task `BASE_OWN` `dev.cpp:338-348` |
 
 When the timecode jumps (all visible on every node that follows):
@@ -433,7 +433,7 @@ Boolean and enum state (`dev.h`). "loop" = main loop, including runtime API call
 | `follow_changed_` (lock) | log the follow switch | `follow_`, `loop` | `loop` |
 | `base_on_ap_` | base disciplines its clock to the AP | `base_start_tsf_`, `base_own_clock_` | `loop`, `base_timebase_`, `jam`, `base_manager_`, `apply_settings_`, `settings_enabled_`, `tod_check_`, `read_temperature_`, `state_text_` |
 | `base_on_ap_shared_` (volatile, lock) | copy for the beacon timer | task `BASE_FOLLOW` / `BASE_OWN` | `send_beacon_` |
-| `base_probing_` | hosted base on its own clock measures the AP in the background (#55) | `base_probe_`, `node_schedule_` (success) | `loop`, `node_schedule_`, `base_manager_` |
+| `base_probing_` | base on its own clock (hosted or stand-alone) measures the AP in the background (#55, #57) | `base_probe_`, `node_schedule_` (success) | `loop`, `node_schedule_`, `base_manager_` |
 | `probing_`, `probe_clock_` (task) | window samples go to the background clock; `probe_clock_` allocated in `start()` for a base | task `BASE_PROBE` / `BASE_FOLLOW` | task `TSF_SAMPLE` / `WINDOW_*`, `note_window_progress_` |
 | `base_own_radio_` | hosted base switched the host's Wi-Fi off and runs the radio | `base_manager_`, `base_reconnect_` | `base_manager_`, `win_radio_on_/off_`, `settings_loop_` |
 | `espnow_up_` (lock) | base: ESP-NOW initialised with the broadcast peer | `radio_on_` base path, `base_espnow_up_/down_` | `send_beacon_`, `espnow_send_` (under `lock_`, with `espnow_sending_`), `settings_loop_`, `is_online` |
@@ -480,7 +480,7 @@ Each says why it is suspicious; "unclear" means the code alone does not decide i
 
 **Unclear or likely wrong combinations**
 
-14. **Hosted base that cannot measure beacons oscillates.** Connected → `base_start_tsf_()` (output stopped, new session, beacons silent until measured) → 3 failed initial windows (≥ 27 s) → `base_own_clock_()` (another session, output restarts) → 60 s later `base_start_tsf_()` again (`sched.cpp:545`, `:73-78`, `:463`). Each cycle makes ESP-NOW receivers jump twice and leaves ~30 s without LTC on the base. **Fixed (#55):** A hosted base measures the AP in the background (`base_probe_()`, a second `SyncClock` `probe_clock_` in the task) while output, beacons, audio and session stay on its own clock; only a successful window switches it to the AP timeline (`base_start_tsf_(true)`, one jump, output restarts at once). Three failed windows end the measurement without side effects; it is retried every `BASE_PROBE_MS` (60 s). A base already following that loses the AP keeps free-running on its timeline (finding 15). The stand-alone base still uses the unmeasured switch (`sched.cpp:54-57`, `:77-86`, `:512-530`, `:576-584`).
+14. **Hosted base that cannot measure beacons oscillates.** Connected → `base_start_tsf_()` (output stopped, new session, beacons silent until measured) → 3 failed initial windows (≥ 27 s) → `base_own_clock_()` (another session, output restarts) → 60 s later `base_start_tsf_()` again (`sched.cpp:545`, `:73-78`, `:463`). Each cycle makes ESP-NOW receivers jump twice and leaves ~30 s without LTC on the base. **Fixed (#55):** A hosted base measures the AP in the background (`base_probe_()`, a second `SyncClock` `probe_clock_` in the task) while output, beacons, audio and session stay on its own clock; only a successful window switches it to the AP timeline (`base_start_tsf_(true)`, one jump, output restarts at once). Three failed windows end the measurement without side effects; it is retried every `BASE_PROBE_MS` (60 s). A base already following that loses the AP keeps free-running on its timeline (finding 15). **Stand-alone too (#57):** a stand-alone base that finds or hears the AP uses the same background measurement (`base_follow_ap_()`); while measuring after a channel scan its beacons and audio are on the AP's channel, and a failed measurement returns them to the broadcast channel. The listen probe with audio is unchanged (no channel change).
 15. **A base that has followed once never returns to its own clock.** `base_own_clock_()` is only reached while `!ever_synced_` (`sched.cpp:70`). After an AP loss the base free-runs on the AP timeline indefinitely (`state_text_` "AP lost, free-run").
 16. **A following base with audio scans channels every minute after losing the AP.** The listen probe is only used when `audio_tx_ && !base_on_ap_` (`sched.cpp:588`); with `base_on_ap_` and `ap_channel_known_ == false` (set by `sched.cpp:116`) a stand-alone or own-radio base runs the blocking scan (`sched.cpp:598-610`), leaving the broadcast channel for ~2 s every 60 s — the exact cut the listen probe was added to avoid. **Fixed (#53):** The listen probe is used whenever `audio_tx_` (also with `base_on_ap_` and the AP lost), and `node_schedule_()` opens no window while `probe_listen_` (`sched.cpp:14`, `:588`).
 17. **Order of failure branches for a base.** The `source == AP && !ap_channel_known_` branch (`sched.cpp:63`) is checked before the base branch (`sched.cpp:70`) and does not check the role. A base's `cfg_.source` defaults to `ap` (`__init__.py:194`). `ap_channel_known_` is set just before `base_start_tsf_()` (`sched.cpp:533`, `:570`, `:600`), except on a hosted base when `esp_wifi_sta_get_ap_info()` fails (`sched.cpp:531`); then a failing base would retry every 5 s without counting `base_fail_` and never return to its own clock. Nothing enforces the order. **Fixed (#53):** The AP-not-found branch checks `cfg_.role == Role::RECEIVER` (`sched.cpp:63`), so a base always reaches its own failure branch.

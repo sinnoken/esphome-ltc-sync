@@ -3,7 +3,7 @@
 namespace ltc_device {
 
 static const uint32_t OFFLINE_GRACE_MS = 120000;
-static const uint32_t BASE_NO_WIFI_MS = 30000;    // base: run the radio itself after this long without Wi-Fi
+static const uint32_t BASE_NO_WIFI_MS = 30000;    // hosted base: run the radio itself after this long without Wi-Fi
 static const uint32_t BASE_PROBE_MS = 60000;      // base on its own radio: look for the AP this often
 static const uint32_t PROBE_LISTEN_MS = 500;      // audio base: listen this long on its channel (~5 beacons)
 
@@ -505,10 +505,11 @@ void LtcDevice::base_radio_up_() {
   base_espnow_up_();
 }
 
-// Hosted base on its own clock: sync windows measure the AP into a
-// separate clock while output and broadcast carry on unchanged (same session,
-// same timecode). Success: base_start_tsf_(true). Failure: stop measuring, try
-// again BASE_PROBE_MS later; nothing else changes.
+// Base on its own clock (hosted, or stand-alone on its own radio): sync
+// windows measure the AP into a separate clock while output, beacons, audio
+// and session carry on unchanged. Success: base_start_tsf_(true). Failure:
+// stop measuring (own radio: back to the broadcast channel), try again
+// BASE_PROBE_MS later; nothing else changes.
 void LtcDevice::base_probe_(bool on) {
   base_probing_ = on;
   base_fail_ = 0;
@@ -517,6 +518,11 @@ void LtcDevice::base_probe_(bool on) {
     next_win_ms_ = 0;
   } else {
     last_probe_ms_ = now_ms_();
+    if (own_wifi_ && channel_ != probe_channel_) {
+      channel_ = probe_channel_;
+      ap_channel_known_ = false;
+      esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);
+    }
   }
   Event e = {};
   e.type = Event::BASE_PROBE;
@@ -527,6 +533,15 @@ void LtcDevice::base_probe_(bool on) {
   else
     ESP_LOGW(TAG, "Base: could not measure the AP, staying on the own clock (retry in %u s)",
              (unsigned) (BASE_PROBE_MS / 1000));
+}
+
+// Follow the AP once it is measured (in the background, the output stays on
+// the own clock); without memory for a second clock, measure on the output's
+void LtcDevice::base_follow_ap_() {
+  if (probe_clock_ != nullptr)
+    base_probe_(true);
+  else
+    base_start_tsf_();
 }
 
 void LtcDevice::base_start_tsf_(bool measured) {
@@ -575,26 +590,31 @@ void LtcDevice::base_manager_() {
     base_espnow_up_();  // after the host's Wi-Fi came back
     // follow the AP once it is measured (in the background, the output
     // stays on the own clock); after a failed attempt wait a minute
-    if (!base_on_ap_ && !base_probing_ && (last_probe_ms_ == 0 || now - last_probe_ms_ >= BASE_PROBE_MS)) {
-      if (probe_clock_ != nullptr)
-        base_probe_(true);
-      else
-        base_start_tsf_();  // no memory for a second clock: measure on the output's
-    }
+    if (!base_on_ap_ && !base_probing_ && (last_probe_ms_ == 0 || now - last_probe_ms_ >= BASE_PROBE_MS))
+      base_follow_ap_();
     return;
   }
   if (hosted) {
     // no network: a scanning Wi-Fi stack hops channels, so run the radio
-    // ourselves -- only with an AP name to look for later (without one,
-    // keep retrying the connection like a plain base always did)
-    if (!ap_ssid_.empty() && now - base_lost_ms_ >= BASE_NO_WIFI_MS && win_state_ == WinState::IDLE) {
+    // ourselves on the broadcast channel. With an AP name it is looked for
+    // now and then (back to the network once heard); without one the base
+    // stays on its own radio, like a base without Wi-Fi (#57)
+    if (now - base_lost_ms_ >= BASE_NO_WIFI_MS && win_state_ == WinState::IDLE) {
+      if (base_probing_) {
+        base_probing_ = false;  // the measurement needs the network: stop it quietly
+        Event e = {};
+        e.type = Event::BASE_PROBE;
+        e.value = 0;
+        post_(e);
+      }
       win_radio_off_();
       base_espnow_down_();
       host_->wifi_disable();
       base_own_radio_ = true;
       base_radio_up_();
       last_probe_ms_ = now;
-      ESP_LOGI(TAG, "Base: no Wi-Fi for %u s, broadcasting on channel %u", (unsigned) (BASE_NO_WIFI_MS / 1000), channel_);
+      ESP_LOGI(TAG, "Base: no Wi-Fi for %u s, broadcasting on channel %u%s", (unsigned) (BASE_NO_WIFI_MS / 1000), channel_,
+               ap_ssid_.empty() ? " (no AP name: staying on it)" : "");
     }
     return;
   }
@@ -610,12 +630,13 @@ void LtcDevice::base_manager_() {
       if (!own_wifi_) {
         base_reconnect_();  // back to the network (Home Assistant, OTA); follows once connected
       } else if (!base_on_ap_) {
-        base_start_tsf_();
+        probe_channel_ = channel_;  // same channel: nothing to restore on failure
+        base_follow_ap_();
       }
     }
     return;
   }
-  if (ap_ssid_.empty() || win_state_ != WinState::IDLE) return;
+  if (ap_ssid_.empty() || win_state_ != WinState::IDLE || base_probing_) return;
   if (own_wifi_ && base_on_ap_ && ap_channel_known_) return;  // following it: the windows keep track
   if (last_probe_ms_ != 0 && now - last_probe_ms_ < BASE_PROBE_MS) return;
   last_probe_ms_ = now;
@@ -639,8 +660,13 @@ void LtcDevice::base_manager_() {
     if (!own_wifi_) {
       base_reconnect_();  // back to the network (Home Assistant, OTA); follows once connected
     } else {
+      // measuring needs the AP's channel; beacons and audio go with it, and
+      // come back to the broadcast channel if the measurement fails
       esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);
-      if (!base_on_ap_) base_start_tsf_();
+      if (!base_on_ap_) {
+        probe_channel_ = ch;
+        base_follow_ap_();
+      }
     }
   } else {
     channel_ = ch;

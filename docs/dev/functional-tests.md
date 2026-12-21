@@ -116,7 +116,7 @@ Setup: A and B both run the test firmware (see above), connected to the Mac by U
 
 - **Order note**: low battery (17) belongs to the hardware track and is not here. 9b always goes last: after selecting low_power, B never comes online by itself and there is no web page / HA to use. To return to hybrid, reflash with `esptool erase-flash` (this also clears the learned AP name and the temperature model), or plug USB into a board with `usb_keeps_online: true` firmware.
 - Manual part of item 11: the first window after boot (needs erase flash and reflash) and `online_idle_timeout: 0s` need a YAML change and reflash, and are not in the script. The script cannot see the window length today; it can only confirm indirectly using Sync State and sync err from the `stats:` line.
-- Item 15 with a base that has no AP name (`examples/ltc-master.yaml`), and the midnight crossing and two-node recording alignment of item 20, are not in the script. Do them manually following each item's text.
+- Item 15 with a base that has no AP name (a fresh base, or `python3 tools/esphome_target.py esp32-base`), and the midnight crossing and two-node recording alignment of item 20, are not in the script. Do them manually following each item's text.
 
 #### Batch F2: one stereo recording (items 1, 3, 4, listen for 8)
 
@@ -387,7 +387,7 @@ Not tested separately (2026-12-21): observed in use.
   3. Until the first sync window succeeds (about 12 seconds), the base's LTC output is paused. After success, the log shows "Base: following the AP timeline (receivers jump once)", Sync State becomes "base, AP timeline", the whole group's timecode jumps once and is aligned afterwards, and the receivers re-pair automatically.
   4. On the AP timeline, change Frame Rate on the base: it is kept after restart and synced to the receivers; pressing Jam restarts the whole group together.
   5. With `time_id` (SNTP) and no origin yet for this group: the log "Timecode anchored to time of day (group origin)" appears only once.
-  6. A base with no AP name at all (for example `examples/ltc-master.yaml`): confirm it never scans, and Sync State stays "base, own clock".
+  6. A base with no AP name at all (a fresh base or the `esp32-base` build target, no AP): after 30 s the log shows "Base: no Wi-Fi for 30 s, broadcasting on channel N (no AP name: staying on it)"; confirm it never scans, and Sync State stays "base, own clock".
 - Expected: Sync State and the log appear in the order above; the whole group jumps only once; a base without an AP name behaves as before.
 - Pass: after switching, the timecode is the same on the base, the receivers, and the receivers that follow the AP.
 - Test result: (not tested)

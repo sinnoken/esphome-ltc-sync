@@ -16,6 +16,8 @@
 # up Wi-Fi with your PHONE HOTSPOT (2.4 GHz) and give every node the same one.
 # LTC output never stops while switching modes.
 # Hardware: Seeed XIAO ESP32C3, LTC on D3 -> attenuator -> camera input.
+# Other boards (e.g. a classic ESP32 as the base): change board and the pins
+# below from a board profile (boards/README.md); `none` = not connected.
 
 substitutions:
   # Identity
@@ -41,12 +43,13 @@ substitutions:
   output_level: mic             # mic (cameras) or line (recorders); saved per node
   # Audio reference track (docs/dev/audio-reference.md; first-boot default, "Audio" in HA, saved per node)
   audio: "off"                  # off | on (base: sends a test signal; receiver: plays it on audio_pin). LTC unchanged
-  # Hardware (Seeed XIAO ESP32C3 on the carrier PCB, hardware/README.md)
+  # Hardware (Seeed XIAO ESP32C3 on the carrier PCB, hardware/README.md; boards/*.json)
+  board: seeed_xiao_esp32c3     # ESPHome board: seeed_xiao_esp32c3, esp32dev (classic ESP32), ...
   ltc_pin: GPIO5                # D3: mic-level tap (220k)
-  line_pin: GPIO6               # D4: line-level tap (4.7k), see docs/manual/hardware.md
-  led_pin: GPIO20               # D7, "locked" LED (carrier PCB, hardware/pcb)
-  battery_pin: GPIO3            # D1, VBAT/2 (carrier PCB)
-  audio_pin: GPIO7              # D5, audio reference track (I2S PDM -> RC filter -> R track)
+  line_pin: GPIO6               # D4: line-level tap (4.7k), see docs/manual/hardware.md (none: no line tap)
+  led_pin: GPIO20               # D7, "locked" LED (carrier PCB, hardware/pcb) (none: no LED)
+  battery_pin: GPIO3            # D1, VBAT/2 (carrier PCB) (none: no battery, no battery entities)
+  audio_pin: GPIO7              # D5, audio reference track (I2S PDM -> RC filter -> R track) (none: no output)
   cpu_frequency: 80MHZ          # audio on: 160MHZ until SBC decoding at 80 MHz is measured
   # Network
   wifi_power_save: light
@@ -66,7 +69,7 @@ esphome:
     version: "${project_version}"
 
 esp32:
-  board: seeed_xiao_esp32c3
+  board: ${board}
   cpu_frequency: ${cpu_frequency}
   framework:
     type: esp-idf

@@ -28,6 +28,7 @@ avoid strapping pins (GPIO2, 8, 9 on the C3).
 |---|---|---|---|
 | `xiao-esp32c3-carrier-v0.4.json` | XIAO ESP32C3 plus the [carrier PCB](../hardware/README.md) `hw-carrier-v0.4` (not yet prototyped) | pin GPIO5 (D3), line_pin GPIO6 (D4), led_pin GPIO20 (D7), battery_pin GPIO3 (D1, divider 2.0), audio_pin GPIO7 (D5, no parts on v0.4), pps not used | [wiring-xiao-esp32c3-carrier-v0.4.png](../docs/img/wiring-xiao-esp32c3-carrier-v0.4.png) |
 | `xiao-esp32c3-bare.json` | XIAO only, perfboard wiring ([docs/manual/hardware.md](../docs/manual/hardware.md), [component-free wiring](../docs/dev/verify.md#component-free-wiring-for-development-functional-tests-only)) | pin GPIO5, line_pin GPIO6 (used when switching to line in functional tests), audio_pin GPIO7, everything else -1: no LED, no battery divider | [wiring-xiao-esp32c3-bare.png](../docs/img/wiring-xiao-esp32c3-bare.png) |
+| `esp32dev-bare.json` | classic ESP32 dev board (`esp32dev`) as the base, replaces `examples/ltc-master.yaml`: LTC on GPIO26 only, everything else -1 (no line tap, LED, battery or audio output); build target `esp32-base` | — |
 
 **One profile, one wiring diagram.** A new hardware version adds a new profile and a new `docs/img/wiring-<profile>.png` (drawn by `tools/draw_schematics.py`); the profiles and diagrams of older versions stay.
 
@@ -63,11 +64,27 @@ substitutions:
   battery_pin: GPIO3    # battery_pin
 ```
 
+A pin that is -1 in the profile is written as `none` (not connected; `battery_pin: none` also drops the battery entities).
+For another chip also change `board` (the ESPHome board, e.g. `esp32dev` for a classic ESP32).
 `battery_divider` and `pps_pin` are in the `ltc_gen:` block of `ltc-node.yaml` (`battery_divider: 2.0`).
 The defaults are already the carrier board; change them only when moving to another board.
+
+**Build targets** (`tools/esphome_target.py`, also used by CI): a target is `ltc-node.yaml` plus the substitutions
+for one board, taken from its profile, so there is no separate YAML per board:
+
+```bash
+python3 tools/esphome_target.py --list                 # esp32c3 esp32-base
+python3 tools/esphome_target.py esp32-base compile     # classic ESP32 base: board esp32dev, esp32dev-bare.json, role base
+python3 tools/esphome_target.py esp32-base --args      # print the esphome command (to use the substitutions elsewhere)
+```
+
+The `esp32-base` target has no AP name: 30 s after boot it switches off Wi-Fi and broadcasts on its own radio on
+`channel:` (default 1), like the former `examples/ltc-master.yaml`. Give it Wi-Fi credentials (or let it learn an AP)
+to keep Home Assistant and OTA.
 
 ## Adding a board
 
 1. Copy the closest JSON, then change the file name (`<module>-<board>-v<version>.json`) and the values.
 2. Run `python3 tools/check_boards.py`.
-3. Add a `draw_wiring_*` function and entry for `wiring-<profile>` in `tools/draw_schematics.py`, run it, and add a row (with the diagram link) to the table above; when releasing the hardware (`hw-*` tag, see [docs/dev/models.md](../docs/dev/models.md)), name the matching profile in the Release notes.
+3. To build it with ESPHome, add a target to `TARGETS` in `tools/esphome_target.py` and to the CI matrix `target:` in `.github/workflows/ci.yml` (only if its chip or role differs from an existing target).
+4. Add a `draw_wiring_*` function and entry for `wiring-<profile>` in `tools/draw_schematics.py`, run it, and add a row (with the diagram link) to the table above; when releasing the hardware (`hw-*` tag, see [docs/dev/models.md](../docs/dev/models.md)), name the matching profile in the Release notes.

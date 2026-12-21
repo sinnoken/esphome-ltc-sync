@@ -37,7 +37,7 @@ User-facing behavior of `source: auto` and the base, and the phone / base usage 
 | `ltc-node-online.yaml` (online version) | Removed (2026-12-07); use `power_mode: always_online` (the old file used `source: wifi`; the effect is the same when connected to a phone hotspot) |
 | `examples/ltc-node-espnow.yaml` | Removed (2026-12-07); use Time Source `espnow` in `ltc-node.yaml` |
 | `examples/ltc-master-wifi.yaml` | Removed (2026-12-07); use Role `base` in `ltc-node.yaml` (`time_id: sntp_time`; once SNTP has the time, the timecode is anchored to the local time of day) |
-| `examples/ltc-master.yaml` | Kept for now: a base with no AP and a fixed channel (original ESP32, no `wifi:`). Kept as an example until the hardware tests pass, then merged into `ltc-node.yaml` |
+| `examples/ltc-master.yaml` | Removed (2026-12-21, #57); a base without an AP name runs its own radio on `channel:` 30 s after boot, and the classic ESP32 is the build target `esp32-base` of `ltc-node.yaml` (`tools/esphome_target.py`: board `esp32dev`, pins from `boards/esp32dev-bare.json`, role base) |
 
 The old YAML files are deleted and are not kept.
 
@@ -45,7 +45,7 @@ The old YAML files are deleted and are not kept.
 
 The same repo has two firmware builds, separated by folder, not by branch:
 
-- ESPHome build: the root YAML and `examples/` (currently only `ltc-master.yaml` and `secrets.example.yaml`), with the component in `components/ltc_gen/`.
+- ESPHome build: the root YAML (board targets: `tools/esphome_target.py`, built by CI) and `examples/secrets.example.yaml`, with the component in `components/ltc_gen/`.
 - Native ESP-IDF build: `firmware/idf/`, no ESPHome, configuration through Kconfig (see the README in that folder; currently a skeleton).
 
 The shared core (`ltc_core.h`, `ltc_params.h`, and later the device layer) stays in `components/ltc_gen/`,
@@ -70,5 +70,5 @@ Both firmwares use the same sync group hash and ESP-NOW packets, so they interop
 - [x] Role and time source changed to per-unit run-time settings (`role`: receiver / base; `source`: AP / espnow / wifi; "Role" and "Time Source" in HA; a change is stored in flash and applied by a reboot after 1 second); an ESP-NOW receiver has the same `power_mode` as an AP receiver (while online it listens for the base on the AP channel, in low power it uses its own radio); a hybrid unit that is online but cannot connect to Wi-Fi for 2 minutes enters low power to sync; `time_id` is not limited by role; removed `examples/ltc-node-espnow.yaml` and `examples/ltc-master-wifi.yaml` (2026-12-07; not yet verified on hardware).
 - [x] Step 2 (2026-12-07; compiled, not yet verified on hardware): receiver `source: auto` (listens for AP and base in the same window, AP first, no channel change when there is no AP, scans for the AP every 6th window while following the base); the base follows the AP and broadcasts with the AP time (acts as its own clock when there is no AP, using the last AP channel / `channel:` / 1); the base takes part in settings sync on the AP timeline (fps is kept); an ESPHome base turns off the Wi-Fi component after 30 seconds without Wi-Fi and looks for the AP every 60 seconds.
 - [ ] Hardware test of step 2: turn off the AP → receivers switch to following the base (one jump) → AP returns and they switch back; a base with no AP acts as the clock, and when an AP appears the whole group jumps once; after the AP disappears the base keeps using the timeline.
-- [ ] Step 2: merge `examples/ltc-master.yaml` into `ltc-node.yaml` (after the hardware tests pass; kept as an example for now).
+- [x] Step 2: merged `examples/ltc-master.yaml` into `ltc-node.yaml` (2026-12-21, #57): a hosted base without an AP name falls back to its own radio, the classic ESP32 is a build target (CI only, no release file until there is hardware).
 - [ ] Open: when the AP restarts (TSF resets to zero), should the base keep the original timeline so the timecode does not jump (this might also solve "an AP restart makes the timecode jump").

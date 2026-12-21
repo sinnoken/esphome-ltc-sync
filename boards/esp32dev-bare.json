@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "pin": 26,
+  "line_pin": -1,
+  "pps_pin": -1,
+  "led_pin": -1,
+  "battery_pin": -1,
+  "audio_pin": -1
+}
