@@ -3,24 +3,29 @@
 JST-PH battery + power switch. Generates JLCPCB-ready fabrication files.
 
     pip install shapely matplotlib gerbonara
-    python3 hardware/pcb/ltc_node_pcb.py                  # current version (v0.5) -> out/
-    python3 hardware/pcb/ltc_node_pcb.py --rev v0.4 --out /tmp/v04   # rebuild an older version
+    python3 hardware/pcb/ltc_node_pcb.py                  # current revision (Rev A) -> out/revA/
 
-Versions (hw-carrier-<rev>):
-    v0.4  first carrier board (GPIO7 not connected)
-    v0.5  v0.4 plus the footprints of the audio reference track network
-          (docs/dev/audio-reference.md, R channel): R10 1.8k, C3 10nF, R11 18k,
-          C4 1nF, C5 1uF, R12 470k and the GPIO7 trace. These 6 parts are NOT
-          fitted (do-not-place in the JLCPCB files); unfitted, the board is
-          electrically v0.4. Fit them only when audio is used.
+Revisions are letters (Rev A, B, ...), distinct from the firmware version
+(vX.Y.Z); tag hw-carrier-rev<X>, board profile boards/xiao-esp32c3-carrier-rev<X>.json.
+    Rev A  first carrier board to be ordered: output stage, mic pass-through,
+           battery, LED, plus the footprints of the audio reference track network
+           (docs/dev/audio-reference.md, R channel): R10 1.8k, C3 10nF, R11 18k,
+           C4 1nF, C5 1uF, R12 470k and the GPIO7 trace. These 6 parts are NOT
+           fitted (do-not-place in the JLCPCB files); fit them only when audio
+           is used. (An earlier unordered draft without these footprints was
+           dropped; it is in the git history.)
+To add a revision: add it to REVISIONS with its date (a constant, so
+regenerating gives identical files), then make the board changes.
 
-Outputs (out/ by default; only the current version is committed):
+Outputs (out/rev<X>/ by default, one folder per revision, all committed):
     gerber/                     Gerber RS-274X + Excellon drill files
     ltc-node-pcb-gerber.zip     upload this to JLCPCB
     bom_jlcpcb.csv, cpl_jlcpcb.csv   SMT assembly (JLCPCB format)
     bom_handsolder.csv          parts you solder yourself
     preview_top.png, preview_bottom.png
     drc_report.txt              clearance + connectivity check results
+
+The revision and its date are printed in the top silkscreen ("LTC carrier Rev A").
 
 Coordinates: mm, origin at the bottom-left board corner, Y up, viewed from
 the top. Footprint data comes from the KiCad library (y-down) and Seeed's
@@ -40,16 +45,15 @@ from shapely.ops import unary_union
 from shapely import affinity
 
 HERE = Path(__file__).resolve().parent
-REVISIONS = ("v0.4", "v0.5")
+REVISIONS = {"A": "2026-12-21"}  # revision letter -> date printed in the silkscreen (constant per revision)
 _ap = argparse.ArgumentParser(description="Generate the LTC node carrier PCB files.")
-_ap.add_argument("--rev", choices=REVISIONS, default=REVISIONS[-1], help="hardware version (default: %(default)s)")
-_ap.add_argument("--out", type=Path, default=HERE / "out", help="output folder (default: hardware/pcb/out)")
+_ap.add_argument("--rev", choices=sorted(REVISIONS), default=sorted(REVISIONS)[-1], help="hardware revision (default: %(default)s)")
+_ap.add_argument("--out", type=Path, default=None, help="output folder (default: hardware/pcb/out/rev<X>)")
 ARGS = _ap.parse_args()
-OUT = ARGS.out.resolve()
-GERBER = OUT / "gerber"
 REVISION = ARGS.rev
-# v0.5+: footprints (unfitted) for the audio reference track's R-channel network
-AUDIO_FOOTPRINTS = REVISION != "v0.4"
+REV_DATE = REVISIONS[REVISION]
+OUT = (ARGS.out or HERE / "out" / f"rev{REVISION}").resolve()
+GERBER = OUT / "gerber"
 
 BOARD_W, BOARD_H, CORNER_R = 50.0, 34.0, 2.0
 CLEARANCE = 0.2  # min copper-copper between nets (JLC allows 0.127)
@@ -218,8 +222,7 @@ xiao_nets = {
     "21": "VBAT",
     "22": "GND",
 }
-if AUDIO_FOOTPRINTS:
-    xiao_nets["6"] = "AUDIO_PDM"  # D5  GPIO7  audio reference track (PDM)
+xiao_nets["6"] = "AUDIO_PDM"  # D5  GPIO7  audio reference track (PDM)
 place("U1", "XIAO ESP32C3", "XIAO-ESP32-C3-SMD", 29.0, 25.9, -90, XIAO_PADS, xiao_nets,
       mpn="Seeed Studio XIAO ESP32C3", smt=False)
 # jacks: plug enters from the left edge (rotation 90)
@@ -252,13 +255,12 @@ r0603("D1", "LED red", 37.6, 5.2, 180, "GND", "LED_A", "C2286", kind="D")
 # GPIO7 -> R10 1.8k -> C3 10nF to GND -> R11 18k -> C4 1nF to GND -> C5 1uF -> R12 470k -> RING.
 # R12 sits next to the RING trace, so unfitted the Ring line only gains one via and a
 # 1 mm trace to an open pad (no stub); the rest of the network hangs off R12's other pad.
-if AUDIO_FOOTPRINTS:
-    r0603("R10", "1.8k", 24.0, 18.0, 0, "AUD_RC1", "AUDIO_PDM", "C4177", fitted=False)
-    r0603("C3", "10nF", 22.0, 16.9, 90, "GND", "AUD_RC1", "C57112", kind="C", fitted=False)
-    r0603("R11", "18k", 20.0, 18.0, 0, "AUD_RC2", "AUD_RC1", "C25810", fitted=False)
-    r0603("C4", "1nF", 18.0, 16.9, 90, "GND", "AUD_RC2", "C1588", kind="C", fitted=False)
-    r0603("C5", "1uF", 13.8, 18.0, 0, "AUD_INJ", "AUD_RC2", "C15849", kind="C", fitted=False)
-    r0603("R12", "470k", 10.9, 18.0, 0, "RING", "AUD_INJ", "C23178", fitted=False)
+r0603("R10", "1.8k", 24.0, 18.0, 0, "AUD_RC1", "AUDIO_PDM", "C4177", fitted=False)
+r0603("C3", "10nF", 22.0, 16.9, 90, "GND", "AUD_RC1", "C57112", kind="C", fitted=False)
+r0603("R11", "18k", 20.0, 18.0, 0, "AUD_RC2", "AUD_RC1", "C25810", fitted=False)
+r0603("C4", "1nF", 18.0, 16.9, 90, "GND", "AUD_RC2", "C1588", kind="C", fitted=False)
+r0603("C5", "1uF", 13.8, 18.0, 0, "AUD_INJ", "AUD_RC2", "C15849", kind="C", fitted=False)
+r0603("R12", "470k", 10.9, 18.0, 0, "RING", "AUD_INJ", "C23178", fitted=False)
 
 # ---------------------------------------------------------------------------
 # routing
@@ -278,21 +280,20 @@ via("GND", 18.6, 24.2)
 track("TIP_OUT", [(19.775, 21.8), (3.6, 21.8), (3.6, 26.6)])
 # ring pass-through on the bottom layer
 track("RING", [(9.1, 11.0), (9.1, 28.0)], layer="bottom")
-# audio reference track (v0.5+): XIAO D5 -> via -> bottom, under the VBAT track -> via -> network
-if AUDIO_FOOTPRINTS:
-    track("AUDIO_PDM", [(34.42, 24.0), (34.42, 22.7)])
-    via("AUDIO_PDM", 34.42, 22.7)
-    track("AUDIO_PDM", [(34.42, 22.7), (34.42, 18.0), (26.2, 18.0)], layer="bottom")
-    via("AUDIO_PDM", 26.2, 18.0)
-    track("AUDIO_PDM", [(26.2, 18.0), (24.825, 18.0)])
-    track("AUD_RC1", [(23.175, 18.0), (20.825, 18.0)])
-    track("AUD_RC2", [(19.175, 18.0), (14.625, 18.0)])
-    track("AUD_INJ", [(12.975, 18.0), (11.725, 18.0)])
-    track("RING", [(10.075, 18.0), (9.1, 18.0)])
-    via("RING", 9.1, 18.0)  # onto the bottom-layer Ring trace
-    for x in (22.0, 18.0):  # C3 / C4 ground
-        track("GND", [(x, 16.075), (x, 15.1)])
-        via("GND", x, 15.1)
+# audio reference track : XIAO D5 -> via -> bottom, under the VBAT track -> via -> network
+track("AUDIO_PDM", [(34.42, 24.0), (34.42, 22.7)])
+via("AUDIO_PDM", 34.42, 22.7)
+track("AUDIO_PDM", [(34.42, 22.7), (34.42, 18.0), (26.2, 18.0)], layer="bottom")
+via("AUDIO_PDM", 26.2, 18.0)
+track("AUDIO_PDM", [(26.2, 18.0), (24.825, 18.0)])
+track("AUD_RC1", [(23.175, 18.0), (20.825, 18.0)])
+track("AUD_RC2", [(19.175, 18.0), (14.625, 18.0)])
+track("AUD_INJ", [(12.975, 18.0), (11.725, 18.0)])
+track("RING", [(10.075, 18.0), (9.1, 18.0)])
+via("RING", 9.1, 18.0)  # onto the bottom-layer Ring trace
+for x in (22.0, 18.0):  # C3 / C4 ground
+    track("GND", [(x, 16.075), (x, 15.1)])
+    via("GND", x, 15.1)
 
 # battery: J3.1 -> SW1.1 ; SW1.2 -> XIAO VBAT pad (under the module)
 track("BAT+", [(18.7, 3.5), (18.7, 0.7), (25.0, 0.7), (25.0, 3.0)], POWER_W)
@@ -537,7 +538,8 @@ def silkscreen():
         text_geom("PWR", 28.0, 7.4, 0.9),
         text_geom("U1 XIAO ESP32C3", 39.5, 17.0, 1.1),
         text_geom("USB-C >", 45.2, 13.0, 0.9),
-        text_geom(f"LTC NODE {REVISION}", 31.0, 32.6, 1.0, "left"),
+        text_geom(f"LTC carrier Rev {REVISION}", 31.0, 32.6, 1.0, "left"),
+        text_geom(REV_DATE, 31.0, 30.9, 0.8, "left"),
     ]
     label_at = {  # refdes positions chosen so that labels never touch each other
         "R1": (26.4, 29.4), "R2": (26.4, 27.8), "R3": (17.9, 25.0), "C2": (17.6, 23.4),
@@ -546,8 +548,7 @@ def silkscreen():
         "R10": (24.0, 19.1), "R11": (20.0, 19.1), "R12": (10.9, 19.1), "C5": (13.8, 19.1),
         "C3": (23.3, 16.6), "C4": (19.3, 16.6),
     }
-    if AUDIO_FOOTPRINTS:
-        items.append(text_geom("AUDIO (DNP)", 20.0, 13.9, 0.8))
+    items.append(text_geom("AUDIO (DNP)", 20.0, 13.9, 0.8))
     for p in parts:
         if p.smt:
             x, y = label_at.get(p.ref, (p.x, p.y + 1.1))
@@ -749,7 +750,7 @@ def render_previews():
         ax.set_aspect("equal")
         if side == "bottom":
             ax.invert_xaxis()  # as seen from below
-        ax.set_title(f"LTC node {REVISION} — {side} ({'viewed from below' if side == 'bottom' else 'viewed from above'}), mm")
+        ax.set_title(f"LTC carrier Rev {REVISION} — {side} ({'viewed from below' if side == 'bottom' else 'viewed from above'}), mm")
         ax.grid(alpha=0.2)
         fig.tight_layout()
         fig.savefig(OUT / f"preview_{side}.png")

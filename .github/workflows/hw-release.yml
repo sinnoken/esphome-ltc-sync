@@ -1,18 +1,22 @@
 # Hardware release (PCB + enclosure), separate from the firmware releases.
-# Run: Actions -> Hardware release -> Run workflow, tag like hw-carrier-v0.5.
-# Attaches <tag>-pcb.zip and <tag>-enclosure.zip from hardware/pcb/out and hardware/enclosure/out
+# Run: Actions -> Hardware release -> Run workflow, tag like hw-carrier-revA.
+# Attaches <tag>-pcb.zip and <tag>-enclosure.zip from hardware/pcb/out/rev<X> and hardware/enclosure/out
 # (the committed outputs of the generator scripts).
 name: Hardware release
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Hardware release tag to create (hw-<board>-vX.Y)"
-        default: "hw-carrier-v0.5"
+        description: "Hardware release tag to create (hw-<board>-rev<X>, e.g. hw-carrier-revA)"
+        default: "hw-carrier-revA"
+        required: true
+      pcb_rev:
+        description: "PCB revision letter (folder hardware/pcb/out/rev<X>)"
+        default: "A"
         required: true
       board_profile:
         description: "Board profile (boards/) that goes with this hardware"
-        default: "xiao-esp32c3-carrier-v0.5.json"
+        default: "xiao-esp32c3-carrier-revA.json"
         required: true
       min_firmware:
         description: "Minimum firmware version that supports this hardware (optional, e.g. v0.4.0)"
@@ -22,6 +26,7 @@ permissions:
   contents: write
 env:
   TAG: ${{ github.event.inputs.tag }}
+  PCB_REV: ${{ github.event.inputs.pcb_rev }}
   PROFILE: ${{ github.event.inputs.board_profile }}
   MIN_FIRMWARE: ${{ github.event.inputs.min_firmware }}
 jobs:
@@ -32,14 +37,15 @@ jobs:
       - name: tag and profile must look right
         run: |
           case "$TAG" in hw-*) ;; *) echo "::error::tag must start with hw-"; exit 1 ;; esac
+          [ -d "hardware/pcb/out/rev${PCB_REV}" ] || { echo "::error::hardware/pcb/out/rev${PCB_REV} does not exist"; exit 1; }
           [ -f "boards/$PROFILE" ] || { echo "::error::boards/$PROFILE does not exist"; exit 1; }
       - name: zip PCB and enclosure outputs
         run: |
           sudo apt-get install -y zip >/dev/null
           mkdir -p out
           # PCB: Gerber zip for the fab, BOM / CPL for assembly, DRC report, previews
-          (cd hardware/pcb/out && zip -r "../../../out/${TAG}-pcb.zip" . -x "*.zip")
-          cp hardware/pcb/out/ltc-node-pcb-gerber.zip "out/${TAG}-pcb-gerber.zip"
+          (cd "hardware/pcb/out/rev${PCB_REV}" && zip -r "../../../../out/${TAG}-pcb.zip" . -x "*.zip")
+          cp "hardware/pcb/out/rev${PCB_REV}/ltc-node-pcb-gerber.zip" "out/${TAG}-pcb-gerber.zip"
           # Enclosure: STEP, STL, 3MF
           (cd hardware/enclosure/out && zip -r "../../../out/${TAG}-enclosure.zip" . -x '*.png')
           unzip -l "out/${TAG}-pcb.zip" && unzip -l "out/${TAG}-enclosure.zip"

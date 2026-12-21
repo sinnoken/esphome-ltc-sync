@@ -1048,7 +1048,7 @@ def main():
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--out", help="output folder (default logs/hwtest-YYYYmmdd-HHMMSS)")
     ap.add_argument("--fw-version", default="", help="firmware version / commit under test (fw track)")
-    ap.add_argument("--hw-version", default="", help="hardware tag + board profile, e.g. hw-carrier-v0.5 (hw track)")
+    ap.add_argument("--hw-version", default="", help="hardware tag + board profile, e.g. hw-carrier-revA (hw track)")
     ap.add_argument("--phone", default="", help="phone model, recorded in results.md")
     ap.add_argument("--note", default="", help="free text for results.md")
     ap.add_argument("--wav", action="append", help="KEY=file.wav for compare steps (1-24, 1-25, 1-29.97, 1-30, 3, 4, 7)")

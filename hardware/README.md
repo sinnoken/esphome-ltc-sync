@@ -10,12 +10,11 @@
 
 | Version (`hw-*` tag) | Board profile | Change |
 |---|---|---|
-| `hw-carrier-v0.5` (current, files in `pcb/out/`) | [`xiao-esp32c3-carrier-v0.5.json`](../boards/xiao-esp32c3-carrier-v0.5.json) | v0.4 plus the footprints of the audio reference track network (R channel, [docs/dev/audio-reference.md](../docs/dev/audio-reference.md)) and the GPIO7 (D5) trace (#24). The 6 parts are **not fitted**; unfitted, the board is electrically v0.4 |
-| `hw-carrier-v0.4` | [`xiao-esp32c3-carrier-v0.4.json`](../boards/xiao-esp32c3-carrier-v0.4.json) | first carrier board; GPIO7 not connected. Never ordered; rebuild its files with `--rev v0.4` |
+| `hw-carrier-revA` (Rev A, files in `pcb/out/revA/revA/`) | [`xiao-esp32c3-carrier-revA.json`](../boards/xiao-esp32c3-carrier-revA.json) | the first carrier board to be ordered: output stage, mic passthrough, battery, LED, plus the footprints of the audio reference track network (R channel, [docs/dev/audio-reference.md](../docs/dev/audio-reference.md)) and the GPIO7 (D5) trace (#24). The 6 audio parts are **not fitted** |
 
-Only the current version's outputs are committed (`pcb/out/`, which *Actions → Hardware release* attaches). An older version is rebuilt from the same script: `python3 pcb/ltc_node_pcb.py --rev v0.4 --out /tmp/v04` (byte-identical to the files committed before v0.5).
+Hardware versions are **letters** (Rev A, B, …), so they cannot be mistaken for the firmware version (`vX.Y.Z`). The revision is printed in the top silkscreen ("LTC carrier Rev A" and its date), and the outputs of each revision are kept in their own folder `pcb/out/revA/rev<X>/` (*Actions → Hardware release* attaches the folder of the revision being released). The enclosure (`enclosure/out/`) is not tied to a carrier revision: it is rebuilt from `ltc_node_enclosure.py` and released with whichever carrier it fits (state that in the release notes when its dimensions change). A pre-Rev-A draft (called v0.4, without the audio footprints) was never ordered and was dropped; it is in the git history.
 
-![PCB top](pcb/out/preview_top.png)
+![PCB top](pcb/out/revA/preview_top.png)
 
 ![Enclosure](enclosure/out/preview.png)
 
@@ -24,17 +23,17 @@ Only the current version's outputs are committed (`pcb/out/`, which *Actions →
 | Path | Description |
 |---|---|
 | `pcb/ltc_node_pcb.py` | the program that generates the PCB (part positions, traces and design checks are all here) |
-| `pcb/out/ltc-node-pcb-gerber.zip` | **to upload to JLCPCB**: Gerber (copper, solder mask, stencil, silkscreen, outline) plus PTH / NPTH drill files |
-| `pcb/out/bom_jlcpcb.csv`, `cpl_jlcpcb.csv` | the parts list and placement file for JLCPCB assembly (only small 0603 parts); the 6 audio parts are listed as `DNP …` without an LCSC number and are not in the CPL, so they are not placed |
-| `pcb/out/bom_handsolder.csv` | the parts you solder yourself: XIAO, 3.5 mm jacks, battery connector, switch, battery, screws; plus the 6 optional audio parts with LCSC numbers |
-| `pcb/out/preview_top.png`, `preview_bottom.png` | front and back previews of the board |
-| `pcb/out/drc_report.txt` | design check result (clearance ≥ 0.2 mm, every net connected) |
+| `pcb/out/revA/ltc-node-pcb-gerber.zip` | **to upload to JLCPCB**: Gerber (copper, solder mask, stencil, silkscreen, outline) plus PTH / NPTH drill files |
+| `pcb/out/revA/bom_jlcpcb.csv`, `cpl_jlcpcb.csv` | the parts list and placement file for JLCPCB assembly (only small 0603 parts); the 6 audio parts are listed as `DNP …` without an LCSC number and are not in the CPL, so they are not placed |
+| `pcb/out/revA/bom_handsolder.csv` | the parts you solder yourself: XIAO, 3.5 mm jacks, battery connector, switch, battery, screws; plus the 6 optional audio parts with LCSC numbers |
+| `pcb/out/revA/revA/preview_top.png`, `preview_bottom.png` | front and back previews of the board |
+| `pcb/out/revA/drc_report.txt` | design check result (clearance ≥ 0.2 mm, every net connected) |
 | `enclosure/ltc_node_enclosure.py` | the program that generates the enclosure |
 | `enclosure/out/base.step`, `lid.step` | **STEP solid files**: editable in Fusion 360, FreeCAD, Onshape, and can be uploaded to JLC3DP directly |
 | `enclosure/out/base.stl`, `lid.stl` | STL meshes (the upload format JLC3DP recommends, opens in any slicer) |
 | `enclosure/out/enclosure.3mf` | both parts laid out in print orientation, for your own 3D printer |
 
-To regenerate: `pip install shapely matplotlib gerbonara build123d trimesh` (or `uv run --no-project --with shapely --with matplotlib --with gerbonara python -I pcb/ltc_node_pcb.py`), then run the two `.py` files; `ltc_node_pcb.py --rev v0.4|v0.5 --out DIR` picks the version (default: the current one into `pcb/out/`). The enclosure is built as a solid with build123d (OpenCascade kernel), so it can export STEP.
+To regenerate: `pip install shapely matplotlib gerbonara build123d trimesh` (or `uv run --no-project --with shapely --with matplotlib --with gerbonara python -I pcb/ltc_node_pcb.py`), then run the two `.py` files; `ltc_node_pcb.py --rev A [--out DIR]` picks the version (default: the current one into `pcb/out/revA/`). The enclosure is built as a solid with build123d (OpenCascade kernel), so it can export STEP.
 
 ## Circuit
 
@@ -43,7 +42,7 @@ To regenerate: `pip install shapely matplotlib gerbonara build123d trimesh` (or 
 - Output stage and microphone passthrough: same as [docs/manual/hardware.md](../docs/manual/hardware.md) (R1 220k mic, R2 4.7k line, R3 1k, C2 22 nF, C1 1 µF).
 - Battery: JST-PH 2.0 → slide switch → XIAO VBAT. **The switch must be ON for charging.**
 - Battery voltage: VBAT ÷ 2 (220k / 220k) → GPIO3 (ADC), read by the component (YAML `battery_pin: GPIO3`, `battery_voltage:`), shown on HA as "Battery Voltage". Do not add a separate `adc` sensor.
-- Audio reference track (v0.5, **not fitted**): GPIO7 (D5) → R10 1.8 kΩ → C3 10 nF to GND → R11 18 kΩ → C4 1 nF to GND → C5 1 µF → R12 470 kΩ → Ring, exactly the R-channel network of [docs/dev/audio-reference.md](../docs/dev/audio-reference.md) (two RC stages ≈ 8.8 kHz, current injection into the mic line). R12 sits next to the Ring trace, so unfitted the Ring line only gains one via and a 1 mm trace to an open pad; the rest hangs off R12's other pad. The parts are between the two jacks, marked "AUDIO (DNP)". **To use audio, fit all 6** (values and LCSC numbers in `bom_handsolder.csv`; C5 non-polarized ceramic, ≥ 10 V), and set `audio_pin: 7` (already in the profile). Without them GPIO7 drives only an open trace.
+- Audio reference track (Rev A, **not fitted**): GPIO7 (D5) → R10 1.8 kΩ → C3 10 nF to GND → R11 18 kΩ → C4 1 nF to GND → C5 1 µF → R12 470 kΩ → Ring, exactly the R-channel network of [docs/dev/audio-reference.md](../docs/dev/audio-reference.md) (two RC stages ≈ 8.8 kHz, current injection into the mic line). R12 sits next to the Ring trace, so unfitted the Ring line only gains one via and a 1 mm trace to an open pad; the rest hangs off R12's other pad. The parts are between the two jacks, marked "AUDIO (DNP)". **To use audio, fit all 6** (values and LCSC numbers in `bom_handsolder.csv`; C5 non-polarized ceramic, ≥ 10 V), and set `audio_pin: 7` (already in the profile). Without them GPIO7 drives only an open trace.
 - USB power detect: 5V ÷ 2 (100k / 100k) → GPIO10, used by the hybrid version for "stay online while USB is plugged in" (`ltc-node.yaml` has a commented-out example of this; just uncomment it).
 - Lock LED: GPIO20 → 330 Ω → red LED, driven directly by the component (YAML `led_pin: GPIO20`). It blinks by default (`led_mode: blink`, 60 ms every 2 seconds while locked, about 0.1 mA on average); `led_mode: steady` makes it steady (about 4 mA). The currents are calculated values and have not been measured.
 
@@ -52,7 +51,7 @@ To regenerate: `pip install shapely matplotlib gerbonara build123d trimesh` (or 
 | D1 | GPIO3 | battery voltage (ADC) |
 | D3 | GPIO5 | LTC mic tap |
 | D4 | GPIO6 | LTC line tap |
-| D5 | GPIO7 | audio reference track (PDM), parts not fitted (v0.5) |
+| D5 | GPIO7 | audio reference track (PDM), parts not fitted (Rev A) |
 | D7 | GPIO20 | lock LED |
 | D10 | GPIO10 | USB power detect |
 

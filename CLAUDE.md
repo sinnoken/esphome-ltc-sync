@@ -26,12 +26,12 @@ ESPHome external component (`components/ltc_gen`): an ESP32 generates SMPTE LTC,
 
 ## Before starting work
 
-1. See what is open: `gh issue list --milestone v0.5.0` (and `hw-carrier-v0.5`, `Later`); what is verified on hardware: `docs/dev/status.md`.
+1. See what is open: `gh issue list --milestone v0.5.0` (and `hw-carrier-revA`, `Later`); what is verified on hardware: `docs/dev/status.md`.
 2. Before changing related behavior, check `docs/dev/decisions.md` (design decisions). Do not overturn a decision there unless the user explicitly asks; to change one, add a new row to that table with the decision and the reason.
 
 ## Issues and milestones
 
-- Work is tracked as GitHub issues grouped by milestone: `v0.5.0`, `hw-carrier-v0.5` (hardware track), `Later` (not scheduled: needs hardware, data or a decision first; planned work always goes into a versioned milestone). Labels: `hw-test` (needs a run on real hardware by the user), `needs-decision` (waiting for the user), `audio`, `hardware`, plus the GitHub defaults. List with `gh issue list --milestone <name>`.
+- Work is tracked as GitHub issues grouped by milestone: `v0.5.0`, `hw-carrier-revA` (hardware track), `Later` (not scheduled: needs hardware, data or a decision first; planned work always goes into a versioned milestone). Labels: `hw-test` (needs a run on real hardware by the user), `needs-decision` (waiting for the user), `audio`, `hardware`, plus the GitHub defaults. List with `gh issue list --milestone <name>`.
 - Before starting a task, find or open its issue. Commits reference it (`Refs #n`, or `Fixes #n` when the commit completes it).
 - Results, measured data summaries, blockers and decisions go into an issue comment (English); raw data still goes into `local/test-results/<date>.md`, and the matching row of `docs/dev/status.md` is updated. The repo is public: never post credentials, hotspot names or anything from `local/`.
 - Hardware tests: all bare-XIAO tests are one issue (#4), all carrier-board tests another (#13), as checklists. A problem found by a test gets its own `bug` issue (a sub-issue of the release issue, linking the test issue); the test issue only records results.
@@ -94,4 +94,4 @@ After changing C++ or YAML, push to `main` so GitHub Build compiles every YAML (
 
 - Commit directly to `main` and push; commit messages in English.
 - This environment cannot push tags. For a release, ask the user to run *Actions → Release → Run workflow* on GitHub (enter the tag); the workflow creates the tag and the Release and attaches the firmware (one file set per chip: `ltc-node-esphome-<chip>-<tag>.*`, `ltc-node-idf-<chip>-<tag>.bin`, plus the manifest for web flashing). Adding a chip = one line in each of the two matrices in `release.yml`.
-- Hardware has its own release: *Actions → Hardware release*, tag `hw-…` (e.g. `hw-carrier-v0.5`), with PCB and enclosure files, noting the matching board profile and minimum firmware version.
+- Hardware has its own release: *Actions → Hardware release*, tag `hw-…` (e.g. `hw-carrier-revA`), with PCB and enclosure files, noting the matching board profile and minimum firmware version.

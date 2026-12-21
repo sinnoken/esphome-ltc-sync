@@ -1,6 +1,6 @@
 # Functional tests
 
-The single entry point for functional tests: setup, the steps and pass criteria for each item, and the hardware test records are all in this file. Tasks and their state are GitHub issues (milestones `v0.5.0`, `hw-carrier-v0.5`); the per-feature hardware status is in [status.md](status.md). Details go in `local/test-results/<date>.md` (one file per day; the "Hardware test records" section at the end of this file is only an index).
+The single entry point for functional tests: setup, the steps and pass criteria for each item, and the hardware test records are all in this file. Tasks and their state are GitHub issues (milestones `v0.5.0`, `hw-carrier-revA`); the per-feature hardware status is in [status.md](status.md). Details go in `local/test-results/<date>.md` (one file per day; the "Hardware test records" section at the end of this file is only an index).
 
 ## Unified hardware test phase (from 2026-12-07)
 
@@ -11,7 +11,7 @@ All tests not yet done on hardware are grouped into one hardware test phase with
 | Track | What it proves | Version | How it is recorded | Tool |
 |---|---|---|---|---|
 | **Firmware functional tests** | Software behavior (a bare XIAO ESP32C3 + phone hotspot + Mac is enough; the LTC recording tests need a recorder but no custom circuit) | Firmware version (e.g. v0.4.0, or a commit) | One run per firmware version, recorded against that version | `tools/hwtest.py --track fw` |
-| **Circuit and hardware tests** | Circuit, PCB, enclosure | Hardware version (`hw-*` tag + board config file, e.g. `hw-carrier-v0.5` = `boards/xiao-esp32c3-carrier-v0.5.json`) | **Redone for every hardware revision**, recorded against that hardware version | `tools/hwtest.py --track hw` (scriptable parts only) |
+| **Circuit and hardware tests** | Circuit, PCB, enclosure | Hardware version (`hw-*` tag + board config file, e.g. `hw-carrier-revA` = `boards/xiao-esp32c3-carrier-revA.json`) | **Redone for every hardware revision**, recorded against that hardware version | `tools/hwtest.py --track hw` (scriptable parts only) |
 
 The two tracks are not mixed: a new firmware version only reruns the firmware track, and a new hardware version only reruns the hardware track. The top of the `results.md` written by `hwtest.py` states which track and which version it is (`--fw-version` / `--hw-version`).
 
@@ -138,24 +138,24 @@ Setup: test firmware (same as F1, `log_stats: 10s`, `usb_keeps_online: false`); 
 
 ### Circuit and hardware tests (by hardware version)
 
-Redo these for every hardware revision. The record unit is the **hardware version** (`hw-*` tag) + board config file. `hwtest.py --track hw` only covers the scriptable parts; the rest are checklists with check boxes. Decision 2026-12-21: only H1 (`bat` + item 17) and H2 (item 7) get a dedicated test; item 8 is listened for in the F2 recording; H3 (and the `usb` and `18` checklists, now in H3) is later / optional, with its catalogue entries kept. Hardware under test: **hw-carrier-v0.5** (`boards/xiao-esp32c3-carrier-v0.5.json`, not yet prototyped).
+Redo these for every hardware revision. The record unit is the **hardware version** (`hw-*` tag) + board config file. `hwtest.py --track hw` only covers the scriptable parts; the rest are checklists with check boxes. Decision 2026-12-21: only H1 (`bat` + item 17) and H2 (item 7) get a dedicated test; item 8 is listened for in the F2 recording; H3 (and the `usb` and `18` checklists, now in H3) is later / optional, with its catalogue entries kept. Hardware under test: **hw-carrier-revA** (`boards/xiao-esp32c3-carrier-revA.json`, not yet prototyped).
 
 | ID | Item | Batch | Script | Hardware version | Status |
 |---|---|---|---|---|---|
-| 7 | Output level (mic about 15 mV p-p, line about 0.6 V p-p) | H2 | Record inputs + decode the recording | hw-carrier-v0.5 | ⬜ |
-| 8 | Mic pass-through noise (LT-11: difference <= 1 dB); listened for in the F2 recording | F2 | Record inputs and comparison | hw-carrier-v0.5 | ⬜ |
-| 17 | Low battery protection thresholds (3.5 V warning, 3.3 V cutoff) | H1 | Read the log + compare with a multimeter (needs the UART log) | hw-carrier-v0.5 | ⬜ |
-| bat | Battery voltage reading accuracy | H1 | Type in the multimeter and HA readings, compare <= 50 mV | hw-carrier-v0.5 | ⬜ |
-| usb | USB / charging detect pin (GPIO10) | H3 (later) | Visual checklist | hw-carrier-v0.5 | ⬜ |
-| 18 | LED blink pattern and brightness (moved from the firmware track) | H3 (later) | Visual checklist | hw-carrier-v0.5 | ⬜ |
-| cur | Power consumption (phase 2 measurement; LED current difference, LT-12) | H3 (later) | Record inputs | hw-carrier-v0.5 | ⬜ |
-| encl | Enclosure / connector positions (plug, USB-C, switch, LED light pipe, Z_SPLIT) | H3 (later) | Visual checklist | hw-carrier-v0.5 | ⬜ |
-| pcb | Carrier PCB prototype check ([hardware/README.md](../../hardware/README.md) (#16)) | H3 (later) | Visual checklist | hw-carrier-v0.5 | ⬜ |
+| 7 | Output level (mic about 15 mV p-p, line about 0.6 V p-p) | H2 | Record inputs + decode the recording | hw-carrier-revA | ⬜ |
+| 8 | Mic pass-through noise (LT-11: difference <= 1 dB); listened for in the F2 recording | F2 | Record inputs and comparison | hw-carrier-revA | ⬜ |
+| 17 | Low battery protection thresholds (3.5 V warning, 3.3 V cutoff) | H1 | Read the log + compare with a multimeter (needs the UART log) | hw-carrier-revA | ⬜ |
+| bat | Battery voltage reading accuracy | H1 | Type in the multimeter and HA readings, compare <= 50 mV | hw-carrier-revA | ⬜ |
+| usb | USB / charging detect pin (GPIO10) | H3 (later) | Visual checklist | hw-carrier-revA | ⬜ |
+| 18 | LED blink pattern and brightness (moved from the firmware track) | H3 (later) | Visual checklist | hw-carrier-revA | ⬜ |
+| cur | Power consumption (phase 2 measurement; LED current difference, LT-12) | H3 (later) | Record inputs | hw-carrier-revA | ⬜ |
+| encl | Enclosure / connector positions (plug, USB-C, switch, LED light pipe, Z_SPLIT) | H3 (later) | Visual checklist | hw-carrier-revA | ⬜ |
+| pcb | Carrier PCB prototype check ([hardware/README.md](../../hardware/README.md) (#16)) | H3 (later) | Visual checklist | hw-carrier-revA | ⬜ |
 
 - **Batch H1 (carrier board + adjustable power supply; `bat` + item 17 only)**: the USB detect pin and item 18 LED are no longer in the batch (moved to H3 Later; `--test usb`, `--test 18` still work). power is connected to BAT. For `bat`, set 4.0 / 3.7 / 3.4 V; at each voltage type in the multimeter value and HA's Battery Voltage; a difference <= 50 mV passes. For `17`: the script slowly lowers the voltage from 4.0 V and waits for `Low battery: X V` (600 s) and `Battery X V below Y V: LTC off, deep sleep (charge, then power cycle)` (180 s). X must be within 0.1 V of the multimeter; after shutdown there must be no output for 60 s, and a rise in voltage must not turn the board on by itself. ⚠️ Low battery protection is inactive while USB is connected, so **you cannot watch the log on the USB serial port**: you need a USB-UART adapter on the board's log pin (the test firmware moves the logger to UART, avoiding the LED / battery pins). Without an adapter, record by hand from the web page / HA, and the script only has the visual questions.
 - **Batch H2 (item 7 only)**: item 8 moved to the F2 recording listening check (`--test 8` still runs the measured version). `7`: select Output Level mic and line, measure peak-to-peak on an oscilloscope (type in mV), LTC still decodes (`--wav 7=…`), and the setting is kept after reboot. `8`: record 60 seconds each with the node off / free-running / syncing, type in the three noise floors (dBFS); free-running and syncing must be within 1 dB of the off state. For the method see [hardware.md verification methods](../manual/hardware.md).
 - **Batch H3 (later / optional)**: USB detect, LED, current meter, enclosure, PCB. No log; the script is only a checklist and produces `results.md`. The PCB dimension check before ordering stays in [hardware/README.md](../../hardware/README.md).
-- Usage: `python3 tools/hwtest.py --track hw --hw-version hw-carrier-v0.5 [--port A=…]` (also `--batch H1`, `--test 17`).
+- Usage: `python3 tools/hwtest.py --track hw --hw-version hw-carrier-revA [--port A=…]` (also `--batch H1`, `--test 17`).
 
 ### Not covered by the script
 
