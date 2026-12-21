@@ -235,7 +235,7 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 | 20 | Time of day as timecode (AP mode) | ⬜ (implemented and compiled, not yet tested on hardware) |
 | R1 | ESP-NOW sync | ✅ 2026-12-06 |
 | R2 | ESP-NOW bandwidth baseline | ✅ 2026-12-06 (baseline recorded) |
-| R2b | PHY rate, signal strength, and saturation sweep (audio packet shape) | ⬜ (tool ready, not yet tested on hardware) |
+| R2b | PHY rate, signal strength, and saturation sweep (audio packet shape) | ✅ close range 2026-12-21/22 (`phy` + `sat`, role swap): 11M chosen, OFDM not reliable on the XIAO ESP32C3 (#8, decisions 2026-12-22); real-distance round skipped |
 | R3 | Reference loss and recovery | ✅ 2026-12-06 (ESP-NOW and AP versions; a bug was found and fixed in the AP version) |
 | R4 | Temperature compensation (reading, save, load) | ✅ 2026-12-06 |
 | R5 | ESP-NOW timestamps (two-step and hardware receive time) | ✅ 2026-12-06 |
