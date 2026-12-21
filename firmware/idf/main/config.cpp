@@ -7,17 +7,17 @@ const char *settings_from_kconfig(ltc_params::Settings *out) {
   Settings s;
   Config &c = s.cfg;
 
-#if defined(CONFIG_LTC_ROLE_MASTER)
-  c.role = Role::MASTER;
+#if defined(CONFIG_LTC_ROLE_BASE)
+  c.role = Role::BASE;
 #else
-  c.role = Role::NODE;
+  c.role = Role::RECEIVER;
 #endif
 #if defined(CONFIG_LTC_SOURCE_ESPNOW)
   c.source = Source::ESPNOW;
 #else
-  c.source = Source::HOTSPOT;
+  c.source = Source::AP;
 #endif
-  c.hotspot_ssid = CONFIG_LTC_HOTSPOT_SSID;
+  c.ap_ssid = CONFIG_LTC_AP_SSID;
   c.channel = (uint8_t) CONFIG_LTC_CHANNEL;
   c.initial_window_ms = (uint32_t) CONFIG_LTC_INITIAL_WINDOW_MS;
   c.window_ms = (uint32_t) CONFIG_LTC_WINDOW_MS;

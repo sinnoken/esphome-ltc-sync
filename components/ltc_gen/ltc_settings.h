@@ -140,15 +140,15 @@ inline const ParamDef PARAMS[] = {
      "receiver: follows the time source; base: the group's clock over ESP-NOW (node / master accepted)",
      LTC_P_GET(role_name(s.cfg.role)),
      LTC_P_SET(Role r; if (!parse_role(v, &r)) return "role must be receiver or base"; s.cfg.role = r; return nullptr;)},
-    {"source", Scope::NODE, Kind::CHOICE, "auto|hotspot|espnow|wifi", 0, 0, false,
-     "receiver's time source: auto (hotspot, else a base), phone hotspot beacons, a base over ESP-NOW, or the connected Wi-Fi AP",
+    {"source", Scope::NODE, Kind::CHOICE, "auto|ap|espnow|wifi", 0, 0, false,
+     "receiver's time source: auto (AP, else a base), AP beacons, a base over ESP-NOW, or the connected Wi-Fi AP",
      LTC_P_GET(source_name(s.cfg.source)),
-     LTC_P_SET(Source x; if (!parse_source(v, &x)) return "source must be auto, hotspot, espnow or wifi"; s.cfg.source = x;
+     LTC_P_SET(Source x; if (!parse_source(v, &x)) return "source must be auto, ap, espnow or wifi"; s.cfg.source = x;
                return nullptr;)},
-    {"hotspot_ssid", Scope::BUILD, Kind::TEXT, nullptr, 0, 32, false, "phone hotspot name; empty = learned while online",
-     LTC_P_GET(s.cfg.hotspot_ssid),
-     LTC_P_SET(if (v.size() > 32) return "hotspot_ssid is longer than 32 bytes"; s.cfg.hotspot_ssid = v; return nullptr;)},
-    {"channel", Scope::BUILD, Kind::INT, nullptr, 0, 13, false, "Wi-Fi channel; 0 = scan for the hotspot",
+    {"ap_ssid", Scope::BUILD, Kind::TEXT, nullptr, 0, 32, false, "AP name (e.g. the phone hotspot's); empty = learned while online",
+     LTC_P_GET(s.cfg.ap_ssid),
+     LTC_P_SET(if (v.size() > 32) return "ap_ssid is longer than 32 bytes"; s.cfg.ap_ssid = v; return nullptr;)},
+    {"channel", Scope::BUILD, Kind::INT, nullptr, 0, 13, false, "Wi-Fi channel; 0 = scan for the AP",
      LTC_P_GET(num(s.cfg.channel)),
      LTC_P_SET(int64_t x; if (!parse_int(v, 0, 13, &x)) return "channel must be 0..13"; s.cfg.channel = (uint8_t) x;
                return nullptr;)},
@@ -177,7 +177,7 @@ inline const ParamDef PARAMS[] = {
      LTC_P_SET(ltc_core::Rate r; if (!parse_fps(v, &r)) return "fps must be 24, 25, 29.97df or 30"; s.cfg.rate = r;
                return nullptr;)},
     {"start_timecode", Scope::BUILD, Kind::TIMECODE, nullptr, 0, 0, false,
-     "timecode at network time 0 (node) or at boot (master)", LTC_P_GET(s.start_timecode),
+     "timecode at network time 0 (node) or at boot (base)", LTC_P_GET(s.start_timecode),
      LTC_P_SET(int64_t f; const char *e = parse_timecode(v.c_str(), ltc_core::Rate::FPS_30, &f);
                // checked against the final fps in finalize(); here only the format
                if (e != nullptr && strstr(e, "look like") != nullptr) return e; s.start_timecode = v; return nullptr;)},
@@ -294,7 +294,7 @@ constexpr size_t PARAM_COUNT = sizeof(PARAMS) / sizeof(PARAMS[0]);
 
 inline const ParamDef *find_param(const std::string &key) {
   for (const auto &p : PARAMS)
-    if (key == p.key) return &p;
+    if (key == p.key || (key == "hotspot_ssid" && std::string(p.key) == "ap_ssid")) return &p;  // compat-alias: old key
   return nullptr;
 }
 

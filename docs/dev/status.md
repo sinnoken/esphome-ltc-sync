@@ -17,22 +17,22 @@ Implementation, builds (CI / local Mac), and host tests are all ✅ unless noted
 | Feature | On hardware |
 |---|---|
 | LTC encoding 24 / 25 / 29.97DF / 30 (RMT output; bit-exact with libltc) | ⬜ |
-| Hotspot beacon TSF sync (passive, receive only; the 24 h simulation does not cover TSF capture and the scheduling glue) | ✅ item 2: locked in about 29 s; R3: recovers after hotspot outage |
+| AP beacon TSF sync (passive, receive only; the 24 h simulation does not cover TSF capture and the scheduling glue) | ✅ item 2: locked in about 29 s; R3: recovers after AP outage |
 | Low-power schedule (12 s at boot + 1/5/15 min calibration + periodic sync) | ✅ R1, R4, item 5 log shows the 1, 5, 15 min calibration windows |
 | Temperature compensation + curve saved to flash (simulation uses an assumed curve) | ✅ R4: learned, saved, same coefficients read back after reboot |
 | Hybrid: online 30 min / 2 min after a settings change → low power; USB / charging / OTA stay online (the switch itself is not covered by host tests) | Partial: entering low power seen (item 5, R3); return to online on USB / charging pending item 4 |
 | ESP-NOW settings sync (fps / jam / sync interval / online time) | ✅ item 5: fps reached a low-power node, read back after reboot |
-| ESP-NOW master mode (`time_id` as time of day) | ✅ R1 (`time_id` not tested) |
+| ESP-NOW base mode (`time_id` as time of day) | ✅ R1 (`time_id` not tested) |
 | Hybrid Always Online; option `power_mode` (hybrid / low_power / always_online, replaces the two old YAMLs) | ⬜ not tested separately, observed in use |
 | `log_stats` status line | ⬜ not tested separately, observed in use (already in use) |
 | Sync window ends early | Partial: boot to lock 29.3 → 26 s; regular windows not tested separately, observed in use |
-| Lock threshold 0.5 ms lock / 2 ms lose lock | ✅ after the fix, the hotspot build in R3 re-locked |
+| Lock threshold 0.5 ms lock / 2 ms lose lock | ✅ after the fix, the AP build in R3 re-locked |
 | Refactor: parameter interface (`ltc_params.h`) and device layer (`ltc_device`) decoupled from ESPHome; LED / battery moved into the component | ⬜ behavior should be unchanged and reuse existing saved data; pending flash check |
 | Native ESP-IDF firmware (../../`firmware/idf`, Kconfig, NVS, JSON config, USB serial commands) | ⬜ |
 | Per-chip release files, ESP Web Tools manifests, `boards/`, independent hardware releases (`hw-*`); v0.4.0 Release succeeded | Browser / web flashing needs GitHub Pages (Pages workflow not run); Hardware release never run |
 | Low-battery protection, LED blink, go offline early when nobody is connected, time of day as timecode (`time_of_day`) | ⬜ low-battery cutoff: H1 (#13); LED, offline when unused, time of day: not tested separately, observed in use |
-| Roles receiver / base, time sources hotspot / espnow / wifi as per-node runtime options; ESP-NOW receivers also have online / low power; online that cannot reach Wi-Fi for 2 minutes goes to low power | ⬜ not tested separately, observed in use (role / source switching itself is exercised by F1) |
-| Receiver `source: auto` (listens to hotspot and base in the same window, hotspot first; default is still hotspot); base auto-switch (follow and relay the hotspot if there is one, otherwise be the clock itself) | ⬜ F1 items 14–16 (#4) |
+| Roles receiver / base, time sources AP / espnow / wifi as per-node runtime options; ESP-NOW receivers also have online / low power; online that cannot reach Wi-Fi for 2 minutes goes to low power | ⬜ not tested separately, observed in use (role / source switching itself is exercised by F1) |
+| Receiver `source: auto` (listens to AP and base in the same window, AP first; default is still AP); base auto-switch (follow and relay the AP if there is one, otherwise be the clock itself) | ⬜ F1 items 14–16 (#4) |
 | Audio reference track step 1: host-side `audio_core.h` (`test_audio`: phase converges within 1 sample, redundancy recovers 97 % at 5 % packet loss) | — step 2 puts it on the device |
 | Audio reference track step 2: firmware (option `audio`; base sends an SBC test signal, receiver outputs PDM on GPIO7) | ⬜ AU1–AU4 |
 | mic / line software switch; `tools/ltc_compare.py` | ⬜ |

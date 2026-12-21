@@ -14,7 +14,7 @@ void LtcDevice::read_temperature_() {
   last_temp_ = t;
   // Skip while the radio heats the die during a sync window (base: capture;
   // its ESP-NOW broadcast is always on) and while a base sends audio.
-  if ((cfg_.role == Role::NODE || base_tsf_) && cfg_.temperature_compensation && !win_radio_active_() && !audio_tx_) {
+  if ((cfg_.role == Role::RECEIVER || base_on_ap_) && cfg_.temperature_compensation && !win_radio_active_() && !audio_tx_) {
     Event e = {};
     e.type = Event::TEMPERATURE;
     e.local_us = esp_timer_get_time();
@@ -46,12 +46,12 @@ Snapshot LtcDevice::snapshot() {
   r.stats = stats_;
   r.synced = synced_;
   int64_t anchor = last_anchor_local_;
-  char ssid[sizeof(hs_ssid_) + 1];
-  uint8_t sl = hs_ssid_len_;
-  memcpy(ssid, hs_ssid_, sl);
+  char ssid[sizeof(ap_ssid_raw_) + 1];
+  uint8_t sl = ap_ssid_raw_len_;
+  memcpy(ssid, ap_ssid_raw_, sl);
   uint8_t bssid[6];
-  memcpy(bssid, hs_bssid_, 6);
-  bool bssid_known = hs_bssid_known_;
+  memcpy(bssid, ap_bssid_, 6);
+  bool bssid_known = ap_bssid_known_;
   portEXIT_CRITICAL(&lock_);
   ssid[sl] = 0;
   // the AP ESPHome's wifi component is connected to wins while online
@@ -81,13 +81,13 @@ Snapshot LtcDevice::snapshot() {
 
 std::string LtcDevice::state_text_(const ltc_core::Stats &st, bool synced, int64_t anchor) {
   std::string s;
-  if (cfg_.role == Role::MASTER)
-    s = !base_tsf_ ? "base, own clock" : synced ? "base, hotspot timeline" : "base, hotspot lost, free-run";
+  if (cfg_.role == Role::BASE)
+    s = !base_on_ap_ ? "base, own clock" : synced ? "base, AP timeline" : "base, AP lost, free-run";
   else if (!st.clock_valid)
-    s = cfg_.source == Source::ESPNOW ? "waiting for master"
+    s = cfg_.source == Source::ESPNOW ? "waiting for base"
         : cfg_.source == Source::WIFI ? "waiting for wifi"
-        : cfg_.source == Source::AUTO ? "waiting for hotspot or base"
-                                      : "waiting for hotspot";
+        : cfg_.source == Source::AUTO ? "waiting for AP or base"
+                                      : "waiting for AP";
   else if (cfg_.source == Source::WIFI)
     s = synced ? "online (beacon sync)" : "wifi lost, free-run";
   else if (hybrid_ && online_ && always_online_())
@@ -116,7 +116,7 @@ void LtcDevice::log_stats_(const ltc_core::Stats &st, bool synced, int64_t ancho
   double spread = model_spread_;
   portEXIT_CRITICAL(&lock_);
   if (audio_ != nullptr) audio_->log(true);
-  if (cfg_.role == Role::MASTER) {
+  if (cfg_.role == Role::BASE) {
     ESP_LOGI(TAG, "stats: %s, tc %s", state_text_(st, synced, anchor).c_str(), tc);
     return;
   }
@@ -212,17 +212,17 @@ void LtcDevice::low_battery_shutdown_() {
 }
 
 // Timecode = time of day (the group's time_of_day switch). A receiver online
-// with a valid clock (SNTP / Home Assistant), or a base on the hotspot
+// with a valid clock (SNTP / Home Assistant), or a base on the AP
 // timeline, compares the group's origin with the time of day (UTC + the
 // group's offset) every minute and, if it is off by more than 2 frames (start,
-// hotspot TSF reset, crystal drift, offset change), sets it as a synced
+// AP TSF reset, crystal drift, offset change), sets it as a synced
 // setting: the whole group moves together, so the nodes stay aligned to each
 // other. The revision is the time in minutes, so it wins over the group's
 // counter even if it was missed.
 void LtcDevice::tod_check_() {
   if (!tod_.on) return;
-  bool base = cfg_.role == Role::MASTER && base_tsf_;
-  bool recv = cfg_.role == Role::NODE && settings_enabled_() &&
+  bool base = cfg_.role == Role::BASE && base_on_ap_;
+  bool recv = cfg_.role == Role::RECEIVER && settings_enabled_() &&
               !(cfg_.source == Source::AUTO && following_shared_ == Follow::BASE) && host_->wifi_connected();
   if (!base && !recv) return;
   uint32_t now_ms = now_ms_();

@@ -35,8 +35,8 @@ void LtcDevice::apply_settings_(const ltc_core::SettingsPacket &s, bool save) {
   rate_ = (Rate) s.rate;
   resync_ms_ = s.resync_ms;
   online_timeout_ms_ = s.online_ms;
-  // a base on its own clock keeps its own origin (the group's is on the hotspot timeline)
-  bool own_clock = cfg_.role == Role::MASTER && !base_tsf_;
+  // a base on its own clock keeps its own origin (the group's is on the AP timeline)
+  bool own_clock = cfg_.role == Role::BASE && !base_on_ap_;
   if (own_clock) tb_changed = s.rate != settings_.rate;
   portENTER_CRITICAL(&lock_);
   shared_rate_ = rate_;
@@ -101,7 +101,7 @@ void LtcDevice::settings_loop_() {
   }
   // outgoing: only while online (connected), so low-power nodes never transmit
   if (own_wifi_) return;  // never online without the host's Wi-Fi: receive only
-  if (cfg_.role == Role::MASTER) {  // ESP-NOW is up all the time on a base
+  if (cfg_.role == Role::BASE) {  // ESP-NOW is up all the time on a base
     if (base_own_radio_ || !espnow_up_ || !host_->wifi_connected()) return;
     uint32_t now = now_ms_();
     if (last_settings_tx_ms_ == 0 || now - last_settings_tx_ms_ >= SETTINGS_TX_MS) {
@@ -148,7 +148,7 @@ void LtcDevice::espnow_online_stop_() {
 }
 
 // Group settings: a member records them in settings_ (a base on its own clock
-// too, so it broadcasts them once it follows the hotspot); others keep them local.
+// too, so it broadcasts them once it follows the AP); others keep them local.
 void LtcDevice::set_resync_minutes(float m) {
   if (!settings_member_()) {
     resync_ms_ = ltc_params::minutes_to_ms(m);

@@ -14,7 +14,7 @@ LtcDevice *LtcDevice::instance_ = nullptr;
 void LtcDevice::apply_config_() {
   rate_ = cfg_.rate;
   level_ = cfg_.output_level;
-  hotspot_ssid_ = cfg_.hotspot_ssid;
+  ap_ssid_ = cfg_.ap_ssid;
   channel_ = cfg_.channel != 0 ? cfg_.channel : 1;
   resync_ms_ = cfg_.resync_ms;
   online_timeout_ms_ = cfg_.online_timeout_ms;
@@ -38,9 +38,9 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   if (store_->load(ltc_params::keys::ROLE, &rec) && rec <= 1) cfg_.role = (Role) rec;
   if (store_->load(ltc_params::keys::SOURCE, &rec) && rec <= 3) cfg_.source = (Source) rec;
   if (store_->load(ltc_params::keys::AUDIO, &rec) && rec <= 1) cfg_.audio = (ltc_params::Audio) rec;
-  if (cfg_.role == Role::NODE && cfg_.source == Source::WIFI && own_wifi_) {
-    ESP_LOGE(TAG, "source wifi needs a Wi-Fi connection (not available here): using the hotspot source");
-    cfg_.source = Source::HOTSPOT;
+  if (cfg_.role == Role::RECEIVER && cfg_.source == Source::WIFI && own_wifi_) {
+    ESP_LOGE(TAG, "source wifi needs a Wi-Fi connection (not available here): using the AP source");
+    cfg_.source = Source::AP;
   }
   const char *err = ltc_params::validate(cfg_);
   if (err == nullptr && hw_.pin < 0) err = "no LTC output pin";
@@ -52,8 +52,8 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   boot_ms_ = now_ms_();
   apply_config_();
   // audio reference track: a base sends, a receiver plays (ltc_audio.h)
-  audio_tx_ = cfg_.audio == ltc_params::Audio::ON && cfg_.role == Role::MASTER;
-  audio_rx_ = cfg_.audio == ltc_params::Audio::ON && cfg_.role == Role::NODE;
+  audio_tx_ = cfg_.audio == ltc_params::Audio::ON && cfg_.role == Role::BASE;
+  audio_rx_ = cfg_.audio == ltc_params::Audio::ON && cfg_.role == Role::RECEIVER;
 
   // timebase defaults from YAML, possibly replaced by synced settings
   shared_rate_ = rate_;
@@ -64,16 +64,16 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   if (settings_member_()) load_settings_();
 
   // Hybrid: a receiver whose host has Wi-Fi is online (HA, OTA) for a while
-  // and syncs on its own radio in low power (hotspot beacons or base beacons).
-  hybrid_ = !own_wifi_ && cfg_.role == Role::NODE && cfg_.source != Source::WIFI;
+  // and syncs on its own radio in low power (AP beacons or base beacons).
+  hybrid_ = !own_wifi_ && cfg_.role == Role::RECEIVER && cfg_.source != Source::WIFI;
   if (hybrid_) {
-    // hotspot name: YAML wins; otherwise the one learned while online (kept in flash)
-    ssid_configured_ = !hotspot_ssid_.empty();
-    if (!ssid_configured_ && hears_hotspot_()) {
+    // AP name: YAML wins; otherwise the one learned while online (kept in flash)
+    ssid_configured_ = !ap_ssid_.empty();
+    if (!ssid_configured_ && hears_ap_()) {
       ltc_params::SsidRecord sp{};
-      if (store_->load(ltc_params::keys::HOTSPOT_SSID, &sp)) {
+      if (store_->load(ltc_params::keys::AP_SSID, &sp)) {
         sp.ssid[32] = 0;
-        hotspot_ssid_ = sp.ssid;
+        ap_ssid_ = sp.ssid;
       }
     }
     uint8_t pm, ao;
@@ -82,7 +82,7 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
     } else if (store_->load(ltc_params::keys::ALWAYS_ONLINE, &ao) && ao == 1) {
       power_mode_ = ltc_params::PowerMode::ALWAYS_ONLINE;  // saved by an older version
     }
-    // without a known hotspot name we must go online once to learn it,
+    // without a known AP name we must go online once to learn it,
     // even with online_timeout 0 (otherwise the node could never sync)
     uint32_t first_online = low_power_mode_() ? 0 : online_timeout_ms_;
     online_ = always_online_() || ltc_core::hybrid_starts_online(first_online, source_ready_());
@@ -92,14 +92,14 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
     wifi_off_pending_ = !online_;
   }
 
-  if (cfg_.role == Role::MASTER) {
-    // hotspot name to look for: configured, else learned while connected
-    ssid_configured_ = !hotspot_ssid_.empty();
+  if (cfg_.role == Role::BASE) {
+    // AP name to look for: configured, else learned while connected
+    ssid_configured_ = !ap_ssid_.empty();
     if (!ssid_configured_) {
       ltc_params::SsidRecord sp{};
-      if (store_->load(ltc_params::keys::HOTSPOT_SSID, &sp)) {
+      if (store_->load(ltc_params::keys::AP_SSID, &sp)) {
         sp.ssid[32] = 0;
-        hotspot_ssid_ = sp.ssid;
+        ap_ssid_ = sp.ssid;
       }
     }
     base_lost_ms_ = boot_ms_;
@@ -138,8 +138,8 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   // --- engine ---
   engine_.set_depth(5);
   engine_.set_idle_level(false);
-  engine_.clock().set_reference(cfg_.role == Role::MASTER);
-  if (cfg_.role == Role::NODE && cfg_.persist_model) {
+  engine_.clock().set_reference(cfg_.role == Role::BASE);
+  if (cfg_.role == Role::RECEIVER && cfg_.persist_model) {
     ltc_params::TempModelRecord p;
     if (store_->load(ltc_params::keys::TEMP_MODEL, &p) && p.magic == ltc_params::TEMP_MODEL_MAGIC) {
       engine_.clock().model().set_coeffs(p.c0, p.c1, p.c2, p.lo, p.hi);
@@ -148,10 +148,10 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
     }
   }
 
-  // --- master timebase ---
+  // --- base timebase ---
   session_ = esp_random();
-  if (cfg_.role == Role::MASTER || cfg_.source != Source::ESPNOW) {
-    // master: its own clock; hotspot / wifi node: timecode = AP TSF + start_timecode
+  if (cfg_.role == Role::BASE || cfg_.source != Source::ESPNOW) {
+    // base: its own clock; AP / wifi node: timecode = AP TSF + start_timecode
     Event e = {};
     e.type = Event::TIMEBASE;
     e.local_us = shared_origin_ + cfg_.output_offset_us;
@@ -171,8 +171,8 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
 #endif
 
   // --- radio ---
-  if (!(cfg_.role == Role::NODE && cfg_.source == Source::WIFI)) radio_init_();
-  if (cfg_.role == Role::MASTER) {
+  if (!(cfg_.role == Role::RECEIVER && cfg_.source == Source::WIFI)) radio_init_();
+  if (cfg_.role == Role::BASE) {
     probe_clock_ = new (std::nothrow) ltc_core::SyncClock;  // ~13 kB, base only (#55)
     radio_on_();
     esp_timer_create_args_t targs = {};
@@ -211,13 +211,13 @@ bool LtcDevice::rmt_done_cb_(rmt_channel_handle_t ch, const rmt_tx_done_event_da
 }
 
 // AUTO receiver, real-time task: the window that just ended followed the
-// hotspot (TSF) or a base. Switch the timebase with it: the hotspot timeline
+// AP (TSF) or a base. Switch the timebase with it: the AP timeline
 // uses the group's settings (start / synced origin), a base sends its own.
 // A switch is a jump in timecode, once, like any change of reference.
 void LtcDevice::follow_(Follow f) {
   if (f == following_) return;
   following_ = f;
-  if (f == Follow::HOTSPOT) {
+  if (f == Follow::AP) {
     portENTER_CRITICAL(&lock_);
     Rate r = shared_rate_;
     int64_t o = shared_origin_;
@@ -257,7 +257,7 @@ void LtcDevice::task_() {
         }
         case Event::TSF_SAMPLE:
           if (cfg_.source == Source::AUTO && !win_tsf_) {
-            // the hotspot wins: drop the base samples of this window
+            // the AP wins: drop the base samples of this window
             engine_.clock().begin_window();
             win_tsf_ = true;
           }
@@ -283,7 +283,7 @@ void LtcDevice::task_() {
         }
         case Event::WINDOW_END: {
           bool ok = probing_ ? probe_clock_->end_window() : engine_.clock().end_window();
-          if (ok && cfg_.source == Source::AUTO) follow_(win_tsf_ ? Follow::HOTSPOT : Follow::BASE);
+          if (ok && cfg_.source == Source::AUTO) follow_(win_tsf_ ? Follow::AP : Follow::BASE);
           portENTER_CRITICAL(&lock_);
           window_result_ = ok ? 1 : -1;
           portEXIT_CRITICAL(&lock_);
@@ -305,7 +305,7 @@ void LtcDevice::task_() {
           if ((uint8_t) e.value != level_) pending_level_ = (int) e.value;
           break;
         case Event::BASE_PROBE:
-          // hosted base: measure the hotspot in the background, the output
+          // hosted base: measure the AP in the background, the output
           // stays on the own clock (engine_.clock() is not touched)
           probing_ = e.value != 0 && probe_clock_ != nullptr;
           if (probing_) {
@@ -314,10 +314,10 @@ void LtcDevice::task_() {
           }
           break;
         case Event::BASE_FOLLOW:
-          // the base leaves its own clock for the hotspot timeline: stop the
+          // the base leaves its own clock for the AP timeline: stop the
           // output and restart it on the new timebase (a jump, once). Measured
           // in the background: take that clock, the output restarts at once;
-          // otherwise measure the hotspot like a receiver first.
+          // otherwise measure the AP like a receiver first.
           if (streaming_) {
             streaming_ = false;
             engine_.stop();
@@ -331,7 +331,7 @@ void LtcDevice::task_() {
           engine_.set_timebase((Rate) (int) e.value, e.local_us);
           portENTER_CRITICAL(&lock_);
           session_ = esp_random();  // receivers re-pair: the timeline changes once
-          base_tsf_shared_ = true;
+          base_on_ap_shared_ = true;
           nm_valid_ = false;
           portEXIT_CRITICAL(&lock_);
           break;
@@ -343,7 +343,7 @@ void LtcDevice::task_() {
           engine_.clock().set_reference(true);
           portENTER_CRITICAL(&lock_);
           session_ = esp_random();
-          base_tsf_shared_ = false;
+          base_on_ap_shared_ = false;
           portEXIT_CRITICAL(&lock_);
           break;
         case Event::TIMEBASE:
@@ -369,7 +369,7 @@ void LtcDevice::task_() {
       streaming_ = false;
       engine_.stop();
     }
-    bool have_timebase = cfg_.role == Role::MASTER || cfg_.source != Source::ESPNOW || pairer_.have_info();
+    bool have_timebase = cfg_.role == Role::BASE || cfg_.source != Source::ESPNOW || pairer_.have_info();
     if (!streaming_ && have_timebase && engine_.clock().valid()) start_stream_();
     if (streaming_ && !engine_.restart_pending() && pending_level_ < 0) {
       while (engine_.in_flight() < engine_.depth()) queue_frame_();
@@ -490,7 +490,7 @@ void LtcDevice::queue_frame_() {
 }
 
 // ---------------------------------------------------------------------------
-// main loop: radio schedule, temperature, master timebase, publishing
+// main loop: radio schedule, temperature, base timebase, publishing
 // ---------------------------------------------------------------------------
 void LtcDevice::loop() {
   if (!started_) return;
@@ -500,7 +500,7 @@ void LtcDevice::loop() {
     Follow f = following_shared_;
     follow_changed_ = false;
     portEXIT_CRITICAL(&lock_);
-    ESP_LOGI(TAG, "Time source: following the %s", f == Follow::BASE ? "base (ESP-NOW)" : "hotspot");
+    ESP_LOGI(TAG, "Time source: following the %s", f == Follow::BASE ? "base (ESP-NOW)" : "AP");
   }
   if (wifi_off_pending_ && now - boot_ms_ >= 100) {
     wifi_off_pending_ = false;
@@ -512,12 +512,12 @@ void LtcDevice::loop() {
       if (next_win_ms_ < first) next_win_ms_ = first;
     }
   }
-  if ((cfg_.role == Role::NODE || base_tsf_ || base_probing_) && !wifi_off_pending_) node_schedule_();
-  if (cfg_.role == Role::MASTER) base_manager_();
+  if ((cfg_.role == Role::RECEIVER || base_on_ap_ || base_probing_) && !wifi_off_pending_) node_schedule_();
+  if (cfg_.role == Role::BASE) base_manager_();
   tod_check_();
   if (hybrid_) power_manager_();
   if (settings_enabled_()) settings_loop_();
-  if (cfg_.role == Role::MASTER) master_timebase_();
+  if (cfg_.role == Role::BASE) base_timebase_();
   if (now - last_led_ms_ >= LED_PERIOD_MS) {
     last_led_ms_ = now;
     update_led_();
@@ -544,7 +544,7 @@ void LtcDevice::loop() {
     portEXIT_CRITICAL(&lock_);
     log_stats_(st, synced, anchor);
   }
-  if (cfg_.role == Role::NODE && cfg_.persist_model && now - last_save_ms_ >= 1800000) {
+  if (cfg_.role == Role::RECEIVER && cfg_.persist_model && now - last_save_ms_ >= 1800000) {
     last_save_ms_ = now;
     save_model_();
   }

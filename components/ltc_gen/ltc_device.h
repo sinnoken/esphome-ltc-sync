@@ -43,12 +43,12 @@ class Host {
  public:
   virtual ~Host() = default;
   // true: a Wi-Fi stack (ESPHome's wifi component) owns the radio. Enables
-  // the hybrid mode (hotspot source) and the wifi source.
+  // the hybrid mode (AP source) and the wifi source.
   virtual bool owns_wifi() const { return false; }
   virtual void wifi_enable() {}
   virtual void wifi_disable() {}
   virtual bool wifi_connected() const { return false; }
-  // Master: the system clock holds the time of day (SNTP / home assistant);
+  // Base: the system clock holds the time of day (SNTP / home assistant);
   // the timecode is then anchored to it.
   virtual bool time_valid() const { return false; }
   // a client (Home Assistant API) is connected: keeps a hybrid node online
@@ -63,7 +63,7 @@ struct Event {
   enum Type : uint8_t { FRAME_DONE, BEACON, TSF_SAMPLE, WINDOW_BEGIN, WINDOW_END, TEMPERATURE, TIMEBASE, JAM, SET_LEVEL, BASE_FOLLOW, BASE_OWN, BASE_PROBE };
   Type type;
   int64_t local_us;
-  int64_t aux;  // TSF_SAMPLE: the hotspot's TSF
+  int64_t aux;  // TSF_SAMPLE: the AP's TSF
   double value;
   ltc_core::Beacon beacon;
 };
@@ -92,7 +92,7 @@ class LtcDevice : private ltc_audio::Link {
   // --- runtime API ---
   bool set_fps(const std::string &fps);  // "24", "25", "29.97df", "30"
   std::string get_fps() const { return ltc_params::fps_name(rate_); }
-  void jam();  // master: re-take the time of day (or restart at start_timecode); synced node: restart everywhere
+  void jam();  // base: re-take the time of day (or restart at start_timecode); synced node: restart everywhere
   void sync_now() { sync_now_ = true; }
   void enter_low_power();
   void go_online();
@@ -112,7 +112,7 @@ class LtcDevice : private ltc_audio::Link {
   // older API: always online on / off (off = hybrid)
   void set_always_online(bool v) { set_power_mode(v ? "always_online" : "hybrid"); }
   bool get_always_online() const { return always_online_(); }
-  // Role "receiver" / "base" and time source "hotspot" / "espnow" / "wifi":
+  // Role "receiver" / "base" and time source "ap" / "espnow" / "wifi":
   // saved per node, applied at the next boot (the caller restarts).
   bool set_role(const std::string &role);
   std::string get_role() const { return ltc_params::role_name(cfg_.role); }
@@ -136,7 +136,7 @@ class LtcDevice : private ltc_audio::Link {
 
   // --- for a config dump ---
   const ltc_params::Config &config() const { return cfg_; }
-  const std::string &hotspot_ssid() const { return hotspot_ssid_; }
+  const std::string &ap_ssid() const { return ap_ssid_; }
   uint8_t channel() const { return channel_; }
   uint32_t resync_ms() const { return resync_ms_; }
   uint32_t online_timeout_ms() const { return online_timeout_ms_; }
@@ -158,7 +158,7 @@ class LtcDevice : private ltc_audio::Link {
   static void send_cb_(const uint8_t *mac, esp_now_send_status_t status);
 #endif
   static void promisc_cb_(void *buf, wifi_promiscuous_pkt_type_t type);
-  bool hotspot_find_channel_();
+  bool ap_find_channel_();
   static void beacon_timer_cb_(void *arg);
   void send_beacon_();
 
@@ -173,7 +173,7 @@ class LtcDevice : private ltc_audio::Link {
 
   // loop helpers
   void node_schedule_();
-  void master_timebase_();
+  void base_timebase_();
   void read_temperature_();
   std::string state_text_(const ltc_core::Stats &st, bool synced, int64_t anchor);
   void log_stats_(const ltc_core::Stats &st, bool synced, int64_t anchor);
@@ -185,7 +185,7 @@ class LtcDevice : private ltc_audio::Link {
   void update_led_();
   void battery_check_(float v);
   void low_battery_shutdown_();
-  void tod_check_();  // timecode = time of day on the hotspot timeline (synced origin)
+  void tod_check_();  // timecode = time of day on the AP timeline (synced origin)
 
   // audio reference track (ltc_audio.h): the device is its Link
   bool net_time(int64_t local_us, double *net_us, double *rate) override;
@@ -214,10 +214,10 @@ class LtcDevice : private ltc_audio::Link {
   Host *host_{nullptr};
   uint8_t level_{0};
   volatile int pending_level_{-1};
-  std::string hotspot_ssid_;
-  // copy of hotspot_ssid_ for promisc_cb_ (Wi-Fi task), written by publish_ssid_ (lock_)
-  char hs_ssid_[32] = {0};
-  uint8_t hs_ssid_len_{0};
+  std::string ap_ssid_;
+  // copy of ap_ssid_ for promisc_cb_ (Wi-Fi task), written by publish_ssid_ (lock_)
+  char ap_ssid_raw_[32] = {0};
+  uint8_t ap_ssid_raw_len_{0};
   void publish_ssid_();
   ltc_core::Rate rate_{ltc_core::Rate::FPS_30};
   uint8_t channel_{1};
@@ -249,9 +249,9 @@ class LtcDevice : private ltc_audio::Link {
   bool radio_on_flag_{false};
   bool own_wifi_{true};  // false when the host's Wi-Fi stack owns the radio
   std::string last_ref_ap_;  // for the "Reference AP changed" warning (loop only)
-  uint8_t hs_bssid_[6] = {0};  // written by loop and promisc_cb_ under lock_
-  volatile bool hs_bssid_known_{false};
-  bool hs_channel_known_{false};
+  uint8_t ap_bssid_[6] = {0};  // written by loop and promisc_cb_ under lock_
+  volatile bool ap_bssid_known_{false};
+  bool ap_channel_known_{false};
 #if SOC_TEMP_SENSOR_SUPPORTED
   temperature_sensor_handle_t tsens_{nullptr};
 #endif
@@ -304,7 +304,7 @@ class LtcDevice : private ltc_audio::Link {
   bool started_{false};
   bool wifi_off_pending_{false};  // hybrid start in low power: switch the host's Wi-Fi off once
 
-  // hybrid mode (hotspot source + the host's Wi-Fi)
+  // hybrid mode (AP source + the host's Wi-Fi)
   void power_manager_();
   void go_low_power_();
   void go_online_(uint32_t until_ms);
@@ -312,44 +312,44 @@ class LtcDevice : private ltc_audio::Link {
   void settings_changed_();
   void start_beacon_capture_();
   bool wifi_phase_() const { return cfg_.source == Source::WIFI || (hybrid_ && online_); }
-  // the source can be used without going online first (hotspot: name known)
-  bool source_ready_() const { return cfg_.source != Source::HOTSPOT || !hotspot_ssid_.empty(); }
-  bool hears_hotspot_() const { return cfg_.source == Source::HOTSPOT || cfg_.source == Source::AUTO; }
+  // the source can be used without going online first (AP: name known)
+  bool source_ready_() const { return cfg_.source != Source::AP || !ap_ssid_.empty(); }
+  bool hears_ap_() const { return cfg_.source == Source::AP || cfg_.source == Source::AUTO; }
   bool hears_base_() const { return cfg_.source == Source::ESPNOW || cfg_.source == Source::AUTO; }
   // AUTO: what the last good window followed (task-owned; copy in following_shared_)
-  enum class Follow : uint8_t { NONE, HOTSPOT, BASE };
+  enum class Follow : uint8_t { NONE, AP, BASE };
   Follow following_{Follow::NONE};
   Follow following_shared_{Follow::NONE};
-  bool win_tsf_{false};  // this window has hotspot samples (task-owned)
+  bool win_tsf_{false};  // this window has AP samples (task-owned)
   bool follow_changed_{false};  // set by the task, logged by loop()
-  // --- base: follows the hotspot timeline when there is one, else is the clock ---
+  // --- base: follows the AP timeline when there is one, else is the clock ---
   void base_manager_();
   void base_start_tsf_(bool measured = false);
-  void base_own_clock_();  // back to the own clock (first hotspot window never succeeded)
-  void base_probe_(bool on);  // hosted base on its own clock: measure the hotspot in the background
+  void base_own_clock_();  // back to the own clock (first AP window never succeeded)
+  void base_probe_(bool on);  // hosted base on its own clock: measure the AP in the background
   void base_espnow_down_();
   void base_reconnect_();  // own radio -> host Wi-Fi (Home Assistant) again
-  bool net_now_(int64_t *net);  // hotspot-timeline time now, from the task's snapshot
+  bool net_now_(int64_t *net);  // AP-timeline time now, from the task's snapshot
   void base_radio_up_();   // own radio: STA started, channel, ESP-NOW
   void base_espnow_up_();  // ESP-NOW broadcast peer, send / receive callbacks
   void win_radio_on_();    // sync window radio: receivers switch the radio, a base only captures
   void win_radio_off_();
-  bool win_radio_active_() const { return cfg_.role == Role::MASTER ? capture_on_ : radio_on_flag_; }
-  bool base_tsf_{false};        // loop-owned: the base disciplines its clock to the hotspot
-  volatile bool base_tsf_shared_{false};  // for the beacon timer
+  bool win_radio_active_() const { return cfg_.role == Role::BASE ? capture_on_ : radio_on_flag_; }
+  bool base_on_ap_{false};        // loop-owned: the base disciplines its clock to the AP
+  volatile bool base_on_ap_shared_{false};  // for the beacon timer
   bool base_own_radio_{false};  // the base switched the host's Wi-Fi off and runs the radio itself
   bool espnow_up_{false};       // written under lock_; senders check it under lock_
   int espnow_sending_{0};       // esp_now_send() calls in progress (lock_); deinit waits for 0
   bool capture_on_{false};
   uint32_t base_lost_ms_{0};    // last time the host's Wi-Fi was connected (or boot)
   uint32_t last_probe_ms_{0};
-  // base broadcasting audio: probe for the hotspot by listening on the current
+  // base broadcasting audio: probe for the AP by listening on the current
   // channel (a channel scan would leave it for ~2 s and cut the stream)
-  volatile bool probe_listen_{false};  // capture only notes the hotspot, no samples
+  volatile bool probe_listen_{false};  // capture only notes the AP, no samples
   uint32_t probe_until_ms_{0};
   int64_t own_origin_{0};       // the base's origin on its own clock, kept for a fallback
   uint8_t base_fail_{0};        // failed first windows after starting to follow
-  // hosted base on its own clock: sync windows measure the hotspot into
+  // hosted base on its own clock: sync windows measure the AP into
   // probe_clock_ while the output and broadcast stay on the own clock (#55)
   bool base_probing_{false};    // loop-owned
   bool probing_{false};         // task-owned: window samples go to probe_clock_
@@ -361,7 +361,7 @@ class LtcDevice : private ltc_audio::Link {
   double nm_rate_{1.0};
   bool nm_valid_{false};
   void follow_(Follow f);
-  uint8_t scan_skip_{0};  // AUTO following a base: scan for the hotspot every few windows
+  uint8_t scan_skip_{0};  // AUTO following a base: scan for the AP every few windows
   bool hybrid_{false};
   bool online_{false};
   bool want_online_{false};
@@ -376,7 +376,7 @@ class LtcDevice : private ltc_audio::Link {
   bool always_online_() const { return power_mode_ == ltc_params::PowerMode::ALWAYS_ONLINE; }
   bool low_power_mode_() const { return power_mode_ == ltc_params::PowerMode::LOW_POWER; }
   std::string learned_ssid_;
-  bool ssid_configured_{false};  // hotspot_ssid configured (wins over the learned one)
+  bool ssid_configured_{false};  // ap_ssid configured (wins over the learned one)
   wifi_ps_type_t saved_ps_{WIFI_PS_NONE};
 
   // settings sync
@@ -384,12 +384,12 @@ class LtcDevice : private ltc_audio::Link {
   // source espnow -- an auto receiver stays a member while it follows a base
   // (it keeps adopting / sending the group's settings; its TIMEBASE is ignored
   // then) -- and a base. A base exchanges settings only while it follows the
-  // hotspot (settings_enabled_); on its own clock it still records local
+  // AP (settings_enabled_); on its own clock it still records local
   // changes in settings_ (rev + 1, saved) but keeps its own origin.
   bool settings_member_() const {
-    return cfg_.settings_sync && (cfg_.role == Role::MASTER || cfg_.source != Source::ESPNOW);
+    return cfg_.settings_sync && (cfg_.role == Role::BASE || cfg_.source != Source::ESPNOW);
   }
-  bool settings_enabled_() const { return settings_member_() && (cfg_.role == Role::NODE || base_tsf_); }
+  bool settings_enabled_() const { return settings_member_() && (cfg_.role == Role::RECEIVER || base_on_ap_); }
   void load_settings_();
   void apply_settings_(const ltc_core::SettingsPacket &s, bool save);
   void local_change_(ltc_core::SettingsPacket s, uint32_t min_rev = 0);

@@ -1,8 +1,8 @@
 # esphome-ltc-sync
 
-用 ESP32 + ESPHome 做的**無線同步 SMPTE LTC timecode 產生器**。每台相機（和錄音機）各掛一顆，用手機熱點或一顆 ESP32 master 當時間基準，校正後**關掉無線電自己跑**，靠電池就能撐一整天以上。
+用 ESP32 + ESPHome 做的**無線同步 SMPTE LTC timecode 產生器**。每台相機（和錄音機）各掛一顆，用 AP（手機熱點或路由器）或一顆 ESP32 base 當時間基準，校正後**關掉無線電自己跑**，靠電池就能撐一整天以上。
 
-> ⚠️ 狀態：所有 YAML 都在 GitHub CI 完整編譯；核心演算法有主機端測試與 24 小時閉迴路模擬。2026-12-06 起在兩塊 XIAO ESP32C3 上做功能測試，熱點與 ESP-NOW 對時等已通過，**LTC 錄音比對（多台實際同步誤差）還沒做**。XIAO ESP32C3 一定要接 U.FL 天線。正式拍攝前請先照 [docs/dev/functional-tests.md](docs/dev/functional-tests.md) 做功能測試；進度見 [docs/dev/status.md](docs/dev/status.md) 與 [GitHub issues](https://github.com/sinnoken/esphome-ltc-sync/milestones)。
+> ⚠️ 狀態：所有 YAML 都在 GitHub CI 完整編譯；核心演算法有主機端測試與 24 小時閉迴路模擬。2026-12-06 起在兩塊 XIAO ESP32C3 上做功能測試，AP 與 ESP-NOW 對時等已通過，**LTC 錄音比對（多台實際同步誤差）還沒做**。XIAO ESP32C3 一定要接 U.FL 天線。正式拍攝前請先照 [docs/dev/functional-tests.md](docs/dev/functional-tests.md) 做功能測試；進度見 [docs/dev/status.md](docs/dev/status.md) 與 [GitHub issues](https://github.com/sinnoken/esphome-ltc-sync/milestones)。
 
 ![LTC 同步架構：手機熱點 beacon → 各 node（RMT 產生 LTC）→ 相機 mic in / 錄音機空軌 → 後製用 LTC 自動對齊](docs/img/architecture.png)
 
@@ -10,13 +10,13 @@
 
 1. **準備**：XIAO ESP32C3（建議 3 塊：兩塊當 node 互相比對、一塊備用；**一定要接隨附的 U.FL 天線**，板上沒有天線）、LiPo 電池；開發期功能測試不用任何電阻電容，見 [docs/dev/verify.md 的免元件接線](docs/dev/verify.md#component-free-wiring-for-development-functional-tests-only)。正式接相機時再照 [docs/manual/hardware.md](docs/manual/hardware.md) 加電阻分壓與隔直電容（220 kΩ、4.7 kΩ、1 kΩ、22 nF、1 µF、3.5 mm 插座）。
 2. **燒錄**：到 [GitHub Releases](https://github.com/sinnoken/esphome-ltc-sync/releases) 下載 `ltc-node-esphome-esp32c3-<版本>.factory.bin`，用 [web.esphome.io](https://web.esphome.io) 燒進去；或自己編譯（見下方「燒錄」）。Release 只附 `ltc-node.yaml` 的韌體；要改預設的電源模式（`power_mode`）或其他 substitutions 就自己編，或燒錄後在 HA 改。
-3. **設定 Wi-Fi（混合版第一次）**：用 [web.esphome.io](https://web.esphome.io) 的 improv（USB），或連 node 自己開的備援熱點（ESPHome 預設名稱，含裝置名稱），把 Wi-Fi 設成你的手機熱點；node 上線時會學到熱點名稱，之後 `power_mode: low_power` 也不用再上線。
+3. **設定 Wi-Fi（混合版第一次）**：用 [web.esphome.io](https://web.esphome.io) 的 improv（USB），或連 node 自己開的備援熱點（ESPHome 預設名稱，含裝置名稱），把 Wi-Fi 設成你的手機熱點；node 上線時會學到 AP 名稱，之後 `power_mode: low_power` 也不用再上線。
 4. **開熱點**：手機熱點設成 2.4 GHz，node 開機後約 30 秒鎖定（LED 亮，實測 26–29 秒：初始視窗 12 秒加 Wi-Fi 連線）。
 5. **功能測試**：照 [docs/dev/functional-tests.md](docs/dev/functional-tests.md) 逐項確認（進度見 [GitHub issue](https://github.com/sinnoken/esphome-ltc-sync/milestones) 與 [docs/dev/status.md](docs/dev/status.md)）。
 
 ## 特色
 
-- **三種時間來源**：`source: hotspot`（預設，手機熱點 beacon 的 TSF，不需要基地台）、`source: espnow`（基地台 `role: base` 每 100 ms 廣播 ESP-NOW 信標）、`source: auto`（選用，尚未實機測試：聽得到熱點就用熱點，沒有才用基地台）。角色與時間來源都是每台各自的執行時設定，可在 HA 改。
+- **三種時間來源**：`source: ap`（預設，AP（例如手機熱點）beacon 的 TSF，不需要基地台）、`source: espnow`（基地台 `role: base` 每 100 ms 廣播 ESP-NOW 信標）、`source: auto`（選用，尚未實機測試：聽得到 AP 就用 AP，沒有才用基地台）。角色與時間來源都是每台各自的執行時設定，可在 HA 改。
 - **省電的對時排程**：開機聽 12 秒 → 第 1、5、15 分鐘各再對一次（學 ppm）→ 之後每 `resync_interval` 醒來對一次（視窗最長 3 秒；可設 `0s` 只校正一次）。
 - **軟體 TCXO**：C3/S3/C6 內建溫度感測器，每次對時記錄「溫度 ↔ ppm」，學出曲線後自己跑時依溫度修正；曲線存在 flash，隔天開機直接沿用。
 - **RMT 硬體輸出**：LTC 雙相波形由 RMT 產生，不吃 CPU 時序；相位控制器帶傳輸延遲補償，速度修正限制在 ±2 %。
@@ -28,7 +28,7 @@
 
 | 優先 | 模式 | 設定 | 一天誤差（模擬） |
 |---|---|---|---|
-| **1（首選）** | 手機熱點整天開著 + 定期對時 | `source: hotspot`、`resync_interval: 10min`（預設） | 約 0.14 ms |
+| **1（首選）** | 手機熱點整天開著 + 定期對時 | `source: ap`、`resync_interval: 10min`（預設） | 約 0.14 ms |
 | 2 | 只校正一次 + 溫度補償 | `resync_interval: 0s` | 約 4 ms |
 | 3 | ESP-NOW 基地台 | 接收器 `source: espnow`，另一顆 `role: base` | 約 0.14 ms |
 | 4 | 一直連著 AP | `source: wifi` | 未模擬 |
@@ -69,7 +69,7 @@ esp32:
 ltc_gen:
   id: ltc
   pin: GPIO5
-  hotspot_ssid: "My iPhone"
+  ap_ssid: "My iPhone"
   fps: "25"
 ```
 

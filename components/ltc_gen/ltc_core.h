@@ -7,8 +7,8 @@
 //
 // Time domains:
 //   local : esp_timer_get_time() of this chip (µs, free running crystal)
-//   net   : the shared reference: the phone hotspot's beacon TSF (default),
-//           an AP's TSF (source: wifi) or the master's esp_timer broadcast over
+//   net   : the shared reference: the AP's beacon TSF (default; a phone hotspot is one),
+//           an AP's TSF (source: wifi) or the base's esp_timer broadcast over
 //           ESP-NOW (source: espnow). Nodes learn offset + rate (+ temperature)
 //           during short sync windows and free-run on that model with the
 //           radio switched off in between (see docs/dev/accuracy.md).
@@ -351,7 +351,7 @@ class TempRateModel {
 };
 
 // ---------------------------------------------------------------------------
-// SyncClock: maps this chip's local clock onto the network (master) clock
+// SyncClock: maps this chip's local clock onto the network (base) clock
 // ---------------------------------------------------------------------------
 // The radio is only on during short sync windows. Each window yields one
 // robust anchor point (local, net). The frequency error comes from a
@@ -362,7 +362,7 @@ class SyncClock {
  public:
   static const int MAXS = 512;
 
-  // The master is the reference: net time == its local time.
+  // The base is the reference: net time == its local time.
   void set_reference(bool ref) {
     reference_ = ref;
     reset();
@@ -442,7 +442,7 @@ class SyncClock {
     if (have_anchor_) {
       resid = nc - to_net(lc);
       if (std::fabs(resid) > jump_us) {
-        // Master restarted or another master took over.
+        // Base restarted or another base took over.
         rate_uncertain_ = true;
         windows_ok_ = 0;
       } else {
@@ -603,7 +603,7 @@ class SyncClock {
 // ---------------------------------------------------------------------------
 // ESP-NOW beacon protocol (two-step, like PTP sync + follow-up)
 // ---------------------------------------------------------------------------
-// The master sends a beacon every 100 ms. It cannot know exactly when a
+// The base sends a beacon every 100 ms. It cannot know exactly when a
 // beacon leaves the radio until the send-done callback fires, so beacon N
 // carries the transmit time of beacon N-1. The node pairs it with the local
 // receive time it recorded for N-1.
@@ -616,7 +616,7 @@ struct Beacon {
   uint8_t version;
   uint8_t rate;  // Rate enum
   uint16_t flags;
-  uint32_t session;     // random per master boot
+  uint32_t session;     // random per base boot
   uint32_t seq;
   int64_t prev_tx_net;  // net time when beacon seq-1 was sent, 0 = unknown
   int64_t origin_net;   // net time of timecode 00:00:00:00
@@ -676,7 +676,7 @@ class BeaconPairer {
 // ---------------------------------------------------------------------------
 // Settings sync (ESP-NOW): "change one node, all follow"
 // ---------------------------------------------------------------------------
-// Online nodes broadcast their settings every second on the hotspot channel.
+// Online nodes broadcast their settings every second on the AP channel.
 // Nodes in low-power mode pick them up passively during their sync windows.
 // The newest revision wins; ties are broken by the author id, so all nodes
 // converge on the same settings whatever order they hear them in.
@@ -841,7 +841,7 @@ struct NodeSchedule {
   }
 };
 
-// Hybrid node at boot: without a known hotspot name it must go online once to
+// Hybrid node at boot: without a known AP name it must go online once to
 // learn it, even when online_timeout is 0 (otherwise it could never sync).
 // A sync window may close before its planned end once it has enough samples:
 // regular windows after 12 samples (about 1.2 s of 10 Hz beacons), but never

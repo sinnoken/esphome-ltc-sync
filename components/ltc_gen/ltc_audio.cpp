@@ -106,7 +106,7 @@ void AudioEngine::tx_task_() {
   for (;;) {
     int64_t now = esp_timer_get_time();
     double net, rate;
-    if (!link_->net_time(now, &net, &rate)) {  // base on the hotspot timeline, not measured yet
+    if (!link_->net_time(now, &net, &rate)) {  // base on the AP timeline, not measured yet
       running = false;
       vTaskDelay(pdMS_TO_TICKS(100));
       continue;

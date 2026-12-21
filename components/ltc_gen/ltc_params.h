@@ -22,16 +22,16 @@
 
 namespace ltc_params {
 
-// NODE = receiver (follows the hotspot / a base), MASTER = base (the
+// RECEIVER = receiver (follows the AP / a base), BASE = base (the
 // group's clock over ESP-NOW). "receiver" / "base" in settings and UIs;
 // "node" / "master" are accepted as older names.
-enum class Role : uint8_t { NODE = 0, MASTER = 1 };
-// AUTO (receiver): listens to the hotspot and to a base in the same window;
-// the hotspot wins, the base is used when no hotspot is heard.
-enum class Source : uint8_t { HOTSPOT = 0, ESPNOW = 1, WIFI = 2, AUTO = 3 };
-// Hybrid node (hotspot source with Wi-Fi): when it is online (HA, OTA, web).
+enum class Role : uint8_t { RECEIVER = 0, BASE = 1 };
+// AUTO (receiver): listens to the AP and to a base in the same window;
+// the AP wins, the base is used when no AP is heard.
+enum class Source : uint8_t { AP = 0, ESPNOW = 1, WIFI = 2, AUTO = 3 };
+// Hybrid node (AP source with Wi-Fi): when it is online (HA, OTA, web).
 //   HYBRID        online after boot for online_timeout, then low power
-//   LOW_POWER     no online phase (only to learn an unknown hotspot name, or
+//   LOW_POWER     no online phase (only to learn an unknown AP name, or
 //                 while USB / charging / OTA hold it online)
 //   ALWAYS_ONLINE never low power (keeps a phone hotspot awake; ~2x power)
 enum class PowerMode : uint8_t { HYBRID = 0, LOW_POWER = 1, ALWAYS_ONLINE = 2 };
@@ -46,11 +46,11 @@ enum class Scope : uint8_t { BUILD, SYNCED, NODE, BOARD };
 
 struct Config {
   // what this device is
-  Role role = Role::NODE;
-  Source source = Source::HOTSPOT;
+  Role role = Role::RECEIVER;
+  Source source = Source::AP;
   // radio / sync
-  std::string hotspot_ssid;           // "" = learn the one connected to while online
-  uint8_t channel = 0;                // 0 = scan for the hotspot; ESP-NOW: 1..13
+  std::string ap_ssid;           // "" = learn the one connected to while online
+  uint8_t channel = 0;                // 0 = scan for the AP; ESP-NOW: 1..13
   uint32_t initial_window_ms = 12000;
   uint32_t window_ms = 3000;
   uint32_t resync_ms = 600000;        // SYNCED; 0 = calibrate after the first sync, then free-run
@@ -58,13 +58,13 @@ struct Config {
   bool persist_model = true;
   // timecode
   ltc_core::Rate rate = ltc_core::Rate::FPS_30;  // SYNCED
-  int64_t start_frames = 0;           // timecode at network time 0 (node) / at boot (master)
+  int64_t start_frames = 0;           // timecode at network time 0 (node) / at boot (base)
   int32_t output_offset_us = 0;
   // output
   uint8_t output_level = 0;           // NODE: 0 mic, 1 line
   bool has_line_pin = false;
   bool invert = false;
-  // power (hybrid: hotspot source with Wi-Fi)
+  // power (hybrid: AP source with Wi-Fi)
   uint32_t online_timeout_ms = 1800000;  // SYNCED
   uint32_t after_change_ms = 120000;
   bool usb_keeps_online = true;
@@ -139,14 +139,14 @@ inline const char *fps_name(ltc_core::Rate r) {
 inline int parse_level(const std::string &s) { return s == "mic" ? 0 : s == "line" ? 1 : -1; }
 inline const char *level_name(uint8_t l) { return l == 1 ? "line" : "mic"; }
 inline bool parse_role(const std::string &s, Role *r) {
-  if (s == "receiver" || s == "node") *r = Role::NODE;
-  else if (s == "base" || s == "master") *r = Role::MASTER;
+  if (s == "receiver" || s == "node") *r = Role::RECEIVER;
+  else if (s == "base" || s == "master") *r = Role::BASE;
   else return false;
   return true;
 }
-inline const char *role_name(Role r) { return r == Role::MASTER ? "base" : "receiver"; }
+inline const char *role_name(Role r) { return r == Role::BASE ? "base" : "receiver"; }
 inline bool parse_source(const std::string &s, Source *src) {
-  if (s == "hotspot") *src = Source::HOTSPOT;
+  if (s == "ap" || s == "hotspot") *src = Source::AP;  // compat-alias: "hotspot" is the old name
   else if (s == "espnow") *src = Source::ESPNOW;
   else if (s == "wifi") *src = Source::WIFI;
   else if (s == "auto") *src = Source::AUTO;
@@ -154,7 +154,7 @@ inline bool parse_source(const std::string &s, Source *src) {
   return true;
 }
 inline const char *source_name(Source s) {
-  return s == Source::ESPNOW ? "espnow" : s == Source::WIFI ? "wifi" : s == Source::AUTO ? "auto" : "hotspot";
+  return s == Source::ESPNOW ? "espnow" : s == Source::WIFI ? "wifi" : s == Source::AUTO ? "auto" : "ap";
 }
 inline bool parse_power_mode(const std::string &s, PowerMode *m) {
   if (s == "hybrid") *m = PowerMode::HYBRID;
@@ -216,12 +216,12 @@ inline uint32_t minutes_to_ms(float m) {
 // nullptr = valid, otherwise the reason. (Rules about other components, such as
 // "source: wifi needs wifi:", stay in each build's own configuration layer.)
 inline const char *validate(const Config &c) {
-  if ((uint8_t) c.role > 1) return "role must be node or master";
-  if ((uint8_t) c.source > 3) return "source must be auto, hotspot, espnow or wifi";
+  if ((uint8_t) c.role > 1) return "role must be receiver or base";
+  if ((uint8_t) c.source > 3) return "source must be auto, ap, espnow or wifi";
   if (c.initial_window_ms < 9000) return "initial_window must be at least 9 s";
   if (c.window_ms < 1000) return "window must be at least 1 s";
   if (c.channel > 13) return "channel must be 1..13 (0 = not set)";
-  if (c.hotspot_ssid.size() > 32) return "hotspot_ssid is longer than 32 bytes";
+  if (c.ap_ssid.size() > 32) return "ap_ssid is longer than 32 bytes";
   if (c.output_level > 1) return "output_level must be mic or line";
   if ((uint8_t) c.power_mode > 2) return "power_mode must be hybrid, low_power or always_online";
   if ((uint8_t) c.led_mode > 1) return "led_mode must be steady or blink";
@@ -250,7 +250,7 @@ constexpr const char *POWER_MODE = "ltc_gen_power_mode";        // uint8_t Power
 constexpr const char *ROLE = "ltc_gen_role";                    // uint8_t Role (NODE, applied at boot)
 constexpr const char *SOURCE = "ltc_gen_source";                // uint8_t Source (NODE, applied at boot)
 constexpr const char *ALWAYS_ONLINE = "ltc_gen_always_online";  // uint8_t, before power_mode: read once to migrate
-constexpr const char *HOTSPOT_SSID = "ltc_gen_ssid";            // char[33] (learned)
+constexpr const char *AP_SSID = "ltc_gen_ssid";            // char[33] (learned)
 constexpr const char *TEMP_MODEL = "ltc_gen_temp_model";        // temperature model (learned)
 constexpr const char *AUDIO = "ltc_gen_audio";                  // uint8_t Audio (NODE, applied at boot)
 }  // namespace keys

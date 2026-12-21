@@ -14,7 +14,7 @@ It lives in the same repo as the ESPHome build, in a different folder (not a bra
 
 The device layer is connected: at boot it initializes NVS, builds the settings from the Kconfig defaults plus the NVS profile and validates them (including a check of the start timecode and the drop-frame numbering), provides a USB serial console,
 prints a settings summary to the log, then starts `ltc_device::LtcDevice` (the same `components/ltc_gen/ltc_device*.cpp` as the ESPHome build:
-RMT output, hotspot beacon / ESP-NOW sync, temperature model, settings sync). It compiles with ESP-IDF 5.5.6 (local Mac),
+RMT output, AP beacon / ESP-NOW sync, temperature model, settings sync). It compiles with ESP-IDF 5.5.6 (local Mac),
 and is **not yet verified on hardware**.
 
 ## Where settings come from and their layers
@@ -31,9 +31,9 @@ Boot flow: Kconfig defaults → read the profile and apply it → `finalize()` a
 If the profile fails to parse, has an invalid value (the log prints the reason and the key), or fails the checks, **the whole profile is ignored** and it boots with the Kconfig defaults;
 it halts only if even the defaults are invalid. An unknown key only logs one warning line.
 
-Native-only checks (`main/native_check.h`) apply only **without** a Wi-Fi network (`wifi_ssid` empty): a hotspot source must have `hotspot_ssid`;
-a master or espnow source must specify a channel 1..13; the `wifi` source is refused. With a Wi-Fi network the same settings as in `ltc-node.yaml` are valid
-(the hotspot name is learned while online, a base follows the AP's channel).
+Native-only checks (`main/native_check.h`) apply only **without** a Wi-Fi network (`wifi_ssid` empty): an AP source must have `ap_ssid`;
+a base or espnow source must specify a channel 1..13; the `wifi` source is refused. With a Wi-Fi network the same settings as in `ltc-node.yaml` are valid
+(the AP name is learned while online, a base follows the AP's channel).
 
 ## Wi-Fi station, SNTP and timezone (the native `Host`)
 
@@ -98,7 +98,7 @@ The console task has priority 1, far below the device's real-time task; every ca
 | `reset` | delete the profile and the network settings in NVS (after a reboot it returns to the Kconfig defaults) |
 | `restart` | reboot |
 | `status` | state, timecode, reference AP (SSID and BSSID), whether locked, ppm, sync error, temperature, battery voltage, settings rev, Wi-Fi state, whether the time of day is valid |
-| `jam` / `sync` | fetch the time again (master) or restart the timecode for the whole group / open a sync window immediately |
+| `jam` / `sync` | fetch the time again (base) or restart the timecode for the whole group / open a sync window immediately |
 
 Live parameters (`ParamDef.live`): `fps`, `output_level`, `resync_interval`, `online_timeout`, `power_mode`, `time_of_day`, `utc_offset`.
 `time_of_day` (Kconfig `LTC_TIME_OF_DAY`, default off) and `utc_offset` (Kconfig `LTC_UTC_OFFSET`, default `+08:00`; e.g. `set utc_offset -03:30`)
@@ -114,8 +114,8 @@ settings file: none (Kconfig defaults)
   role                       = node  (build) node or master
   ...
   fps                        = 30  (synced, live) 24, 25, 29.97df or 30
-ltc> set hotspot_ssid My Phone
-hotspot_ssid = My Phone
+ltc> set ap_ssid My Phone
+ap_ssid = My Phone
 needs a restart to take effect.
 type save to keep it across reboots.
 ltc> set fps 25
@@ -124,7 +124,7 @@ applied to the running device now.
 type save to keep it across reboots.
 ltc> save
 saved.
-restart to apply: hotspot_ssid
+restart to apply: ap_ssid
 ltc> restart
 ```
 

@@ -308,8 +308,8 @@ static void test_schedule() {
   CHECK(p.on_low_power(20000, 0, 70000, true) == NodeSchedule::NEVER, "calibrated, resync 0: never");
   CHECK(p.on_low_power(20000, 600000, 70000, true) == 620000, "calibrated: resync interval");
   // hybrid boot
-  CHECK(hybrid_starts_online(0, false), "unknown hotspot: online even with timeout 0");
-  CHECK(!hybrid_starts_online(0, true), "known hotspot, timeout 0: straight to low power");
+  CHECK(hybrid_starts_online(0, false), "unknown AP: online even with timeout 0");
+  CHECK(!hybrid_starts_online(0, true), "known AP, timeout 0: straight to low power");
   CHECK(hybrid_starts_online(1800000, true), "timeout > 0: online");
 }
 

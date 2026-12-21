@@ -164,23 +164,23 @@ void LtcGen::dump_config() {
     ESP_LOGCONFIG(TAG, "  Battery divider: %.2f", battery_divider_);
   }
   ESP_LOGCONFIG(TAG, "  Role: %s", dev_.get_role().c_str());
-  if (c.role == Role::NODE) {
-    if (c.source == Source::HOTSPOT) {
-      ESP_LOGCONFIG(TAG, "  Source: phone hotspot '%s'", dev_.hotspot_ssid().c_str());
+  if (c.role == Role::RECEIVER) {
+    if (c.source == Source::AP) {
+      ESP_LOGCONFIG(TAG, "  Source: AP '%s'", dev_.ap_ssid().c_str());
     } else if (c.source == Source::WIFI) {
       ESP_LOGCONFIG(TAG, "  Source: beacons of the connected access point");
     } else {
-      ESP_LOGCONFIG(TAG, "  Source: ESP-NOW master");
+      ESP_LOGCONFIG(TAG, "  Source: ESP-NOW base");
     }
   }
   ESP_LOGCONFIG(TAG, "  Frame rate: %s", dev_.get_fps().c_str());
   ESP_LOGCONFIG(TAG, "  Time of day: %s (UTC offset %s)", ONOFF(dev_.get_time_of_day()), dev_.get_utc_offset().c_str());
   ESP_LOGCONFIG(TAG, "  Audio reference track: %s%s", dev_.get_audio().c_str(),
-                c.audio == ltc_params::Audio::OFF ? "" : c.role == Role::MASTER ? " (sending test signal)" : " (receiving)");
+                c.audio == ltc_params::Audio::OFF ? "" : c.role == Role::BASE ? " (sending test signal)" : " (receiving)");
   if (audio_pin_ != nullptr) LOG_PIN("  Audio pin (PDM): ", audio_pin_);
   if (audio_click_pin_ != nullptr) LOG_PIN("  Audio click pin: ", audio_click_pin_);
   ESP_LOGCONFIG(TAG, "  ESP-NOW channel: %u%s", dev_.channel(), dev_.own_wifi() ? "" : " (follows the wifi component)");
-  if (c.role == Role::NODE) {
+  if (c.role == Role::RECEIVER) {
     ESP_LOGCONFIG(TAG, "  Initial window: %" PRIu32 " ms, window: %" PRIu32 " ms, resync: %" PRIu32 " ms",
                   c.initial_window_ms, c.window_ms, dev_.resync_ms());
     if (c.log_stats_ms > 0) ESP_LOGCONFIG(TAG, "  Stats log: every %u s", (unsigned) (c.log_stats_ms / 1000));

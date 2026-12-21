@@ -98,7 +98,7 @@ class LtcGen : public Component {
   void set_invert(bool v) { cfg_.invert = v; }
   void set_role(Role r) { cfg_.role = r; }
   void set_source(Source s) { cfg_.source = s; }
-  void set_hotspot_ssid(const std::string &s) { cfg_.hotspot_ssid = s; }
+  void set_ap_ssid(const std::string &s) { cfg_.ap_ssid = s; }
   void set_rate(uint8_t r) { cfg_.rate = (ltc_core::Rate) r; }
   void set_channel(uint8_t c) { cfg_.channel = c; }
   void set_initial_window(uint32_t ms) { cfg_.initial_window_ms = ms; }
@@ -148,17 +148,17 @@ class LtcGen : public Component {
   // "24", "25", "29.97df", "30"
   bool set_fps(const std::string &fps) { return dev_.set_fps(fps); }
   std::string get_fps() const { return dev_.get_fps(); }
-  // Master: re-take the time of day (or restart at start_timecode).
+  // Base: re-take the time of day (or restart at start_timecode).
   void jam() { dev_.jam(); }
   // Node: start a sync window now.
   void sync_now() { dev_.sync_now(); }
-  // Hybrid node (hotspot source + wifi component):
+  // Hybrid node (AP source + wifi component):
   void enter_low_power() { dev_.enter_low_power(); }   // leave Wi-Fi now
   void go_online() { dev_.go_online(); }               // come back online (HA / OTA)
   void set_charging(bool c) { dev_.set_charging(c); }  // e.g. from a VBUS sense pin: stay online while true
   void set_ota_active(bool a) { dev_.set_ota_active(a); }
   bool is_online() const { return dev_.is_online(); }
-  // Synced settings (hotspot / wifi nodes): change on one node, all follow.
+  // Synced settings (AP / wifi nodes): change on one node, all follow.
   float get_resync_minutes() const { return dev_.get_resync_minutes(); }
   void set_resync_minutes(float m) { dev_.set_resync_minutes(m); }
   float get_online_minutes() const { return dev_.get_online_minutes(); }
@@ -175,7 +175,7 @@ class LtcGen : public Component {
   // "low_power" (no online phase) or "always_online" (keeps an iPhone hotspot
   // from hiding, as the phone sees a connected device; ~2x power).
   bool set_power_mode(const std::string &m) { return dev_.set_power_mode(m); }
-  // Role "receiver" / "base" and time source "hotspot" / "espnow" / "wifi"
+  // Role "receiver" / "base" and time source "ap" / "espnow" / "wifi"
   // (per node, saved): the node restarts 1 s later to apply them.
   bool set_role(const std::string &role);
   std::string get_role() const { return dev_.get_role(); }

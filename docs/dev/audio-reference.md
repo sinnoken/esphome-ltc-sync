@@ -14,16 +14,16 @@ A node gets one more use: the sender broadcasts program audio / director talkbac
 
 | | LTC mode (current) | Audio reference track mode |
 |---|---|---|
-| Time source | Hotspot beacon, ESP-NOW master, or a connected AP (`source: hotspot` / `espnow` / `wifi`), synced periodically | The audio packets themselves, synced continuously |
+| Time source | AP beacon, ESP-NOW base, or a connected AP (`source: ap` / `espnow` / `wifi`), synced periodically | The audio packets themselves, synced continuously |
 | L channel | LTC | LTC (unchanged) |
 | L / R | L = LTC, R = microphone pass-through | See "Output Mode per Node" below: in mode 1 the R channel can carry the two-track mix on top; in mode 2 L / R = the two broadcast tracks |
 | Radio | On only in the sync window (hybrid: while online, and always on with `power_mode: always_online`) | Always on |
-| Sender | Not needed (phone hotspot) | ESP-NOW master with an audio input |
+| Sender | Not needed (phone hotspot) | ESP-NOW base with an audio input |
 
 ## How Time Is Aligned
 
-- **The sender is the ESP-NOW master**: it already broadcasts the time, and now the same packet also carries audio. The common time follows the master's clock; each packet is stamped with the common time of its first sample.
-- **The receiver keeps using `SyncClock`**: it pairs the Wi-Fi hardware receive timestamp (`rx_ctrl.timestamp`) with the time in the packet as a sample; the master sends the real transmit time in a second stage, which avoids queueing jitter. Audio arrives every 10–20 ms, which is continuous sync with many more samples than hotspot mode.
+- **The sender is the ESP-NOW base**: it already broadcasts the time, and now the same packet also carries audio. The common time follows the base's clock; each packet is stamped with the common time of its first sample.
+- **The receiver keeps using `SyncClock`**: it pairs the Wi-Fi hardware receive timestamp (`rx_ctrl.timestamp`) with the time in the packet as a sample; the base sends the real transmit time in a second stage, which avoids queueing jitter. Audio arrives every 10–20 ms, which is continuous sync with many more samples than AP mode.
 - **LTC stays on the real common time** and is not delayed with the audio.
 - **Audio is played out a fixed D later** (for example 40–60 ms, covering the chosen codec's frame length, jitter, and redundancy). All receivers use the same D, so the reference track is identical on every camera. It is late by D relative to LTC, which is a known constant; in post, shift the whole track earlier by D if needed (the reference track is only for comparison and does not affect aligning the main recording by LTC). A4 measurements suggest D of about 60–80 ms if redundancy is offset by 2–3 packets.
 
@@ -42,7 +42,7 @@ Chosen from the functional test A1–A4 measurements (`local/test-results/2026-1
 | Item | Default | Basis |
 |---|---|---|
 | Codec | SBC, 48 kHz, dual channel (the two tracks independent), bitpool 20, 8 subbands, 16 blocks | C3 encode and decode about 10% each (A1); timing detail error about ±1 µs (A2) |
-| Tracks | Two tracks (276 kbps); the master may choose one track (about 144 kbps, estimated) | When the node's L channel outputs LTC, only the R channel carries audio; each node picks track 1 or 2 |
+| Tracks | Two tracks (276 kbps); the base may choose one track (about 144 kbps, estimated) | When the node's L channel outputs LTC, only the R channel carries audio; each node picks track 1 or 2 |
 | Packing | 7 frames per packet (18.7 ms), 644 B | ESP-NOW v2 limit 1470 B |
 | Protection | Redundancy: each packet carries the previous 1 packet (1,320 B) | Random 5% loss goes to about 0.2%, a continuous 20 ms loss to about 1% (A3, A4); including packets further back gives little benefit and only adds delay |
 | PHY rate | 11M | Airtime about 13% (1M with protection needs 70–80%, A3) |
@@ -85,7 +85,7 @@ The sender sends **two tracks** at once (for example director talkback + program
 - The numbers come from the `esp_audio_codec` table on the ESP32-S3 (all tested with sine waves except MP3 / FLAC); the C3 must be measured ourselves, see "C3 Measurements" below.
 - The two tracks are **two independent programs**, not a stereo sound field: SBC uses dual channel mode (not joint stereo), and Opus uses multistream or turns joint stereo off.
 - Higher-bitrate options (high-quality SBC, aptX, PCM) need ESP-NOW v2 (ESP-IDF 5.4 and later, up to 1470 bytes) with the rate set to 6 Mbps; the redundancy of the previous frame also counts toward the packet size.
-- **Compare with "interference to others" as one of the main criteria**: ESP-NOW occupies one channel about 20 MHz wide (the 2.4 GHz band has only about 83 MHz and three non-overlapping channels 1 / 6 / 11), and the width cannot be reduced. What can be adjusted is the **airtime share** (bitrate, PHY rate, per-packet overhead) and the **transmit power** (lower it when the master is near the cameras). Venues often have 2.4 GHz wireless microphones, and crowding out the main recording is worse than the reference track breaking up.
+- **Compare with "interference to others" as one of the main criteria**: ESP-NOW occupies one channel about 20 MHz wide (the 2.4 GHz band has only about 83 MHz and three non-overlapping channels 1 / 6 / 11), and the width cannot be reduced. What can be adjusted is the **airtime share** (bitrate, PHY rate, per-packet overhead) and the **transmit power** (lower it when the base is near the cameras). Venues often have 2.4 GHz wireless microphones, and crowding out the main recording is worse than the reference track breaking up.
 - AAC has long delay (about 21 ms per frame) and large memory; aptX Adaptive / LL, LDAC, and LHDC are proprietary; none of them are considered.
 
 ### C3 Measurements (2026-12-06)
@@ -192,7 +192,7 @@ The principle in [`docs/manual/hardware.md`](../manual/hardware.md) is that the 
 | Power from the camera + a 1:1 isolation transformer in the audio path | No need to watch the battery | One more module (transformer size and cost), against "the fewer modules the better" |
 | Power from the camera, no isolation | Simplest | High hum risk; use only if testing confirms there is no ground loop |
 
-- In audio mode the node still **only receives and does not transmit** (only the master transmits), so there is no transmit interference, only the continuous receive current.
+- In audio mode the node still **only receives and does not transmit** (only the base transmits), so there is no transmit interference, only the continuous receive current.
 - The actual current and hum are confirmed in the unified round of measurements after the firmware and circuit are stable.
 
 ## Relation to `docs/manual/hardware.md`
@@ -203,15 +203,15 @@ The principle in [`docs/manual/hardware.md`](../manual/hardware.md) is that the 
 - Only mic level exists today; into a recorder line input (about 10 kΩ or more) the reference audio is about 70 mV, which is small but audible; add a line tap if there is a need.
 - At implementation time, merge this branch into the wiring diagrams in `docs/manual/hardware.md` and `tools/draw_schematics.py`.
 
-## Master Audio Input
+## Base Audio Input
 
-Besides the output side, the quality of the master's audio capture also limits the whole chain. The user's source is **line-in** (the analog output of a mixer / recorder).
+Besides the output side, the quality of the base's audio capture also limits the whole chain. The user's source is **line-in** (the analog output of a mixer / recorder).
 
-| Approach | What to add | Quality | Master chip | Clock |
+| Approach | What to add | Quality | Base chip | Clock |
 |---|---|---|---|---|
-| Built-in ADC | RC for bias and attenuation | Fine for voice, noisy for music (the 12-bit built-in ADC gives about 10 effective bits; the master transmits all the time, so 3.3 V noise is higher) | Any | The master's own |
-| **S3 as USB host, connected to an off-the-shelf USB sound card / audio interface / a recorder's USB audio mode** | Off-the-shelf gear, no soldering | Good, analog conversion is outside and away from the radio | S2 / S3 / P4 | The device's own crystal; the master learns the speed difference and converts to common time |
-| I2S ADC module (PCM1808, ES8388, etc.) | 1 module | Good | C3 is enough | Provided by the master, naturally aligned |
+| Built-in ADC | RC for bias and attenuation | Fine for voice, noisy for music (the 12-bit built-in ADC gives about 10 effective bits; the base transmits all the time, so 3.3 V noise is higher) | Any | The base's own |
+| **S3 as USB host, connected to an off-the-shelf USB sound card / audio interface / a recorder's USB audio mode** | Off-the-shelf gear, no soldering | Good, analog conversion is outside and away from the radio | S2 / S3 / P4 | The device's own crystal; the base learns the speed difference and converts to common time |
+| I2S ADC module (PCM1808, ES8388, etc.) | 1 module | Good | C3 is enough | Provided by the base, naturally aligned |
 
 > Note (2026-12-21): "naturally aligned" holds only when the base drives the ADC clock (ADC in slave mode). Ready-made modules with their own crystal in I2S master mode (e.g. the PCM1808 module at hand, 48 kHz / 256 Fs) run on an independent clock: the base must measure the capture rate and resample or time-stamp (#43). Planned wiring: [wiring-xiao-esp32c3-base-pcm1808.png](../img/wiring-xiao-esp32c3-base-pcm1808.png).
 
@@ -241,10 +241,10 @@ These are reference thresholds for testing, not formal acceptance; the values ar
 | AR-4 | Audio alignment with LTC | On one node, audio relative to LTC is fixed at D ± 1 ms (4 h) | 2 |
 | AR-5 | Long run | No accumulated drift in 4 h; no audible pitch change or clicks from resampling | 2 |
 | AR-6 | Start time | Sound is present and aligned within ≤ 30 s after the stream starts | 2 |
-| AR-7 | Recovery after an interruption | Sound within ≤ 5 s after the master returns; no pop on recovery; no LTC timecode jump | 2 |
+| AR-7 | Recovery after an interruption | Sound within ≤ 5 s after the base returns; no pop on recovery; no LTC timecode jump | 2 |
 | **Performance** | | | |
 | AR-8 | Node decode | CPU ≤ 40%, remaining heap ≥ 30 KB (Wi-Fi, ESPHome, LTC all running) | 1 |
-| AR-9 | Master encode | Two-track encode CPU ≤ 50% | 1 |
+| AR-9 | Base encode | Two-track encode CPU ≤ 50% | 1 |
 | AR-10 | LTC unaffected | In audio mode LTC still passes the main line's LT-1, LT-3, LT-5 (see [accuracy.md](accuracy.md#test-baselines-main-line-ltc-provisional)), with phase jitter within budget | 1, 2 |
 | **Audio quality** | | | |
 | AR-11 | SNR | SNR of a full-scale signal ≥ 40 dB (PDM + RC, through the real output stage) | 3 |
@@ -264,12 +264,12 @@ The focus is: **latency and sync, encode / decode performance, SNR, resending, r
 ### Experiment 1: Encode / Decode Performance (Functional Test Phase)
 
 - **Node decode**: on the XIAO C3 with Wi-Fi receive on, run the `esp_audio_codec` SBC, then compare Opus, LC3, and ADPCM (port aptX if needed), decoding 48 / 32 / 16 kHz two channels, and record CPU and remaining memory. Condition: CPU within about 30–40%, leaving margin for RMT, Wi-Fi, and ESPHome; also confirm that LTC phase jitter is unaffected.
-- **Master encode**: encode two tracks with the same codecs and sample rates on the master candidate chips (C3, S3) and record CPU; decide whether the master can use a C3.
+- **Base encode**: encode two tracks with the same codecs and sample rates on the base candidate chips (C3, S3) and record CPU; decide whether the base can use a C3.
 - Also record the maximum per-frame processing time (not only the average); it sets the lower bound for buffering and delay D.
 
 ### Experiment 2: Latency and Sync (Functional Test Phase)
 
-The key to the measurement method: **the L channel LTC of the same node is the scale of the common time**. The master's test signal places a click at a known common time; recording the node's L (LTC) and R (audio) shows directly how much later the audio is than the common time, with no separate output signal needed from the master. If an absolute reference is needed, the master's `pps_pin`, which outputs one pulse per second, can be recorded too.
+The key to the measurement method: **the L channel LTC of the same node is the scale of the common time**. The base's test signal places a click at a known common time; recording the node's L (LTC) and R (audio) shows directly how much later the audio is than the common time, with no separate output signal needed from the base. If an absolute reference is needed, the base's `pps_pin`, which outputs one pulse per second, can be recorded too.
 
 | Item | How to measure | Target (provisional) |
 |---|---|---|
@@ -279,7 +279,7 @@ The key to the measurement method: **the L channel LTC of the same node is the s
 | **Audio alignment with LTC** | On one node, the R channel click against the L channel LTC | Fixed at D, no drift over hours |
 | **Long-term drift** | Record continuously for ≥ 4 hours and look at the trend of the three items above | No accumulation; resampling has no audible flaws (pitch, clicks) |
 | **Start time** | Node boot / stream start to sound, and to lock | Record only (seconds level) |
-| **Recovery after an interruption** | Turn the master off for a few seconds and back on, reboot the master (session changes) | Record the recovery time; no pop on recovery, no LTC timecode jump |
+| **Recovery after an interruption** | Turn the base off for a few seconds and back on, reboot the base (session changes) | Record the recovery time; no pop on recovery, no LTC timecode jump |
 | **Effect of the protection method on delay** | The D added by each of resending / redundancy / interleaving from experiment 3 | Record, and weigh it when choosing the setting |
 
 ### Experiment 3: Closed-Loop Parameter Sweep (Unified Hardware Test Phase)
@@ -291,11 +291,11 @@ The key to the measurement method: **the L channel LTC of the same node is the s
 > - Direction: 11M with redundancy; next step is to test time spreading and delay D.
 
 ```
-Computer ──USB commands──► master ──ESP-NOW──► node ──analog out──► audio interface line-in ──► computer analysis
+Computer ──USB commands──► base ──ESP-NOW──► node ──analog out──► audio interface line-in ──► computer analysis
   └──────────────USB read node stats (loss, CPU, memory)◄──────────────┘
 ```
 
-- **The signal source is inside the master** (sine, sweep, a short piece of music stored in flash), so the measurement covers only "transport, decode, output"; the master audio input is measured separately.
+- **The signal source is inside the base** (sine, sweep, a short piece of music stored in flash), so the measurement covers only "transport, decode, output"; the base audio input is measured separately.
 - **The computer sweeps parameters automatically**: codec, bitrate, frame length, PHY rate, and the loss protection method (see below); each combination is recorded for a few seconds, analyzed, and logged. When connected to the computer through the Claude desktop app, the sweep and analysis can be handed to Claude.
 - **Per-combination measurements**: SNR, THD+N, spectrum (50 Hz hum, LTC crosstalk on the R channel, PDM high-frequency residue), noise floor at silence; loss rate and burst length, decode CPU, remaining memory (node stats); airtime share (computed from packet size and rate); actual delay D (compare the sent and recorded signals).
 - **Loss protection methods** (broadcast has no retransmission at the MAC layer, so "resending" has to be done ourselves):
@@ -308,7 +308,7 @@ Computer ──USB commands──► master ──ESP-NOW──► node ──an
 - **How to choose**: among the settings that pass the thresholds for SNR, residual loss rate, and CPU, pick the one with the **smallest airtime**. SNR is expected to rise with bitrate up to a point and then stop (after that the bottleneck is the analog output); the lowest bitrate at that knee is the default.
 - **Calibrate the measurement tool first**: connect the audio interface's own output back to its own input, and measure its noise floor and distortion as the measurement ceiling. Use only line-in, not the microphone input.
 - **Control group**: send the same signal through an I2S DAC (for example a PCM5102A module) and compare with PDM + RC; a difference of less than about 10 dB shows that no DAC is needed.
-- **Limit**: the node only receives and does not transmit, so at a venue it cannot report losses in real time to let the master lower the bitrate automatically; this result is therefore the default chosen in advance (reporting over Wi-Fi while the hybrid is online can be considered later).
+- **Limit**: the node only receives and does not transmit, so at a venue it cannot report losses in real time to let the base lower the bitrate automatically; this result is therefore the default chosen in advance (reporting over Wi-Fi while the hybrid is online can be considered later).
 
 ### Experiment 4: Real End-to-End Chain (Unified Hardware Test Phase)
 
@@ -389,12 +389,12 @@ The base sends a **test signal** (there is no line-in yet); the receiver takes E
 | Item | How it works |
 |---|---|
 | Test signal | Stereo 48 kHz: L = 1 kHz, R = 440 Hz, both at -12 dBFS; at every sample index that is a multiple of 48000, both channels get a 4-sample full-scale pulse (click, once per second). The signal is a function of the sample index (table lookup, no sin computed), so it is reproducible |
-| Timeline | Sample 0 of the `Timeline` = base net time 0 (when it is its own clock = the base's esp_timer; when following the hotspot = the hotspot TSF timeline). So the click falls on whole seconds of net time, and its play time = the whole second + D. If the LTC start point (`start_timecode`, jam, time) is not on a whole second, the click differs from the LTC second boundary by a constant "start point mod 1 second" (default `start_timecode` 00:00:00:00 with no jam gives 0) |
+| Timeline | Sample 0 of the `Timeline` = base net time 0 (when it is its own clock = the base's esp_timer; when following the AP = the AP TSF timeline). So the click falls on whole seconds of net time, and its play time = the whole second + D. If the LTC start point (`start_timecode`, jam, time) is not on a whole second, the click differs from the LTC second boundary by a constant "start point mod 1 second" (default `start_timecode` 00:00:00:00 with no jam gives 0) |
 | Encoding | The SBC encoder of `esp_audio_codec` 2.6.2 called directly (only SBC is linked, no other codec registered): 48 kHz, dual channel, bitpool 20, loudness, 8 subbands, 16 blocks; 7 frames per packet (896 samples, 18.7 ms, main payload 644 B), redundancy carries the previous 1 packet, packet 1322 B |
 | Send timing | The base's own `ltc_audio_tx` task: it encodes and sends only after the net time of a packet's last sample has passed (simulating line-in filling a packet), so on average one packet every 18.7 ms, following net time; if it falls behind or the timeline jumps by more than 4 packets, it restarts at a new block boundary (new session, the receiver starts over) |
 | Radio | The broadcast peer is set to 11M (`esp_now_set_peer_rate_config`, same as A3 / A4). With audio on, **only one ESP-NOW packet is in flight at a time**: beacon, audio, and settings share one "sending" flag, and the send callback records the transmit time as a beacon's only when the callback matches a beacon (so the two-stage timestamp is not confused by an audio packet's callback); a beacon waits at most 3 ms, and if it cannot send it skips that one (the sequence number does not advance). So with audio on, beacon and settings are also at 11M |
 | Receive dispatch | `recv_cb_` first checks length ≥ 32 and magic `LTA1` and hands it to audio (copied into a 4-slot queue; the Wi-Fi task does not decode), and everything else goes as before (beacon / settings differ in length and magic, so `BeaconPairer` is unaffected) |
-| Receiver sync | The radio is always on; the sync window still uses the beacon (or hotspot TSF), but **one window every 10 seconds** (it ends early once 12 samples are collected, in about 1.5 s), and the radio is not turned off after success. This was chosen because it changes the schedule least: it reuses the same window state machine and only changes "whether to turn the radio off after success" and the time of the next window; on failure (following the base) it retries after 10 seconds without turning the radio off. Power: the radio is always on, estimated at about 80 mA or more (a design-time estimate, not measured); temperature compensation does not sample while the radio is on anyway, so the temperature model is not updated in audio mode |
+| Receiver sync | The radio is always on; the sync window still uses the beacon (or AP TSF), but **one window every 10 seconds** (it ends early once 12 samples are collected, in about 1.5 s), and the radio is not turned off after success. This was chosen because it changes the schedule least: it reuses the same window state machine and only changes "whether to turn the radio off after success" and the time of the next window; on failure (following the base) it retries after 10 seconds without turning the radio off. Power: the radio is always on, estimated at about 80 mA or more (a design-time estimate, not measured); temperature compensation does not sample while the radio is on anyway, so the temperature model is not updated in audio mode |
 | Decoding | The `ltc_audio_rx` task: first handles the packets in the queue (older ones decoded first, decoding only the blocks the jitter buffer still wants), and records per-frame decode time (average, maximum) per packet; it finds the click in the decoded L channel and records its offset against a multiple of 48000 (= codec delay, the same on every node) |
 | Output | I2S PDM TX, DAC single-wire mode, mono (`I2S_PDM_TX_SLOT_DAC_DEFAULT_CONFIG(16, MONO)`; the C3 has `SOC_I2S_SUPPORTS_PDM_TX` and PCM→PDM), 48 kHz, no PDM clock output; it currently outputs track 1 (L, 1 kHz). DMA 6 × 240 frames (30 ms), each write 240 frames (5 ms), `auto_clear`: sends 0 when there is no data |
 | Output clock | At each completed DMA buffer (`on_sent` callback) it records the esp_timer time and the cumulative frame count; `DacClock` computes the actual sample rate over the longest span (the C3 I2S divider is fractional and not exactly 48000), and the time anchor is low-pass filtered to remove interrupt latency jitter; for each 240-frame block to write, the play time of its first frame = the local time estimated by `DacClock` → converted to net time with a clock snapshot and given to `Playout::render()`; feedforward ratio = `SyncClock` speed × 48000 / actual sample rate, and the PI corrects only the remaining phase. The DMA callback means "moved into the FIFO"; from there to the pin there is a small fixed delay (`OUTPUT_LATENCY_US`, currently 0, calibrated in step 3) |
@@ -417,18 +417,18 @@ audio tx: sent 532, failed 0, restarts 0, encode errors 0 | packet 1322 B | enco
 
 **How to test (bare XIAO, 2–3 boards)**: the automated steps are in `tools/hwtest.py --batch F3` (AU1–AU4, [functional-tests.md](functional-tests.md)).
 
-1. Firmware: the test build of `ltc-node.yaml` (`local/hwtest.yaml`, hotspot credentials, `log_stats: 10s`, `usb_keeps_online: false`). For audio, start with `cpu_frequency: 160MHZ` (the decode load at 80 MHz is a thing to test; the `decode` in the stats line will tell us).
-2. A: Role `base`, Audio `on` (after connecting to the phone hotspot it follows the hotspot timeline and broadcasts on the hotspot channel). B (and C): Time Source `espnow` (or `hotspot` / `auto`, as long as it is on the same timeline as the base), Audio `on`.
+1. Firmware: the test build of `ltc-node.yaml` (`local/hwtest.yaml`, AP credentials, `log_stats: 10s`, `usb_keeps_online: false`). For audio, start with `cpu_frequency: 160MHZ` (the decode load at 80 MHz is a thing to test; the `decode` in the stats line will tell us).
+2. A: Role `base`, Audio `on` (after connecting to the phone hotspot it follows the AP timeline and broadcasts on the AP channel). B (and C): Time Source `espnow` (or `ap` / `auto`, as long as it is on the same timeline as the base), Audio `on`.
 3. Check the log: A shows "Audio: sending the test signal" and `audio tx: sent N`; B shows "Audio: receiving", "Audio: the radio stays on, sync window every 10 s", "Audio: stream XXXXXXXX", then `audio rx: playing`; `concealed`, `late`, `lost`, `underrun`, and `queue drop` should be near 0, `resync` should not increase, `phase` should be within ±1 sample, and `click` is a fixed small offset (codec delay). B's `stats:` line should still show `locked yes`, with phase rms about the same as with audio off (AR-10).
 4. Click timing: add `audio_click_pin: GPIO4` (D2, or another free pin) on both B and C, connect both pins to a logic analyzer, and measure the difference of the rising edges (AR-3, expected far below 1 ms). To measure D itself (AR-1): connect `pps_pin` (the LTC second boundary) on the same board too; the click pin should be 60 ms later (plus "LTC start point mod 1 second", 0 by default); the click in the real audio is later still by the number of samples in the `click` field (codec delay) and the RC filter delay, to be measured when recording in step 3.
 5. Optional: connect GPIO7 to a simple RC low-pass (for example 1 kΩ + 100 nF) to headphones or an oscilloscope, and listen to / watch the 1 kHz tone and the click once per second.
 
-Without a hotspot: use the native firmware for the base (role base, `channel`, `audio on`) or `examples/ltc-master.yaml` (no Wi-Fi component, controls the channel itself); an ESPHome receiver needs `source: espnow`, `power_mode: low_power`, `usb_keeps_online: false`, and `channel:` equal to the base's, otherwise Wi-Fi while online scans channels and cannot hear the base.
+Without an AP: use the native firmware for the base (role base, `channel`, `audio on`) or `examples/ltc-master.yaml` (no Wi-Fi component, controls the channel itself); an ESPHome receiver needs `source: espnow`, `power_mode: low_power`, `usb_keeps_online: false`, and `channel:` equal to the base's, otherwise Wi-Fi while online scans channels and cannot hear the base.
 
 **Known limits**:
 
-- The receiver must be on the same timeline as the base: when the base is its own clock, the receiver must follow the base (`espnow`, or `auto` following the base); when the base follows the hotspot, `hotspot` / `espnow` / `auto` all work. A `hotspot` receiver + a base that is its own clock receives packets but never aligns (a phase error above 10 ms keeps realigning).
-- When the hybrid switches online ↔ low power, goes online on USB, the base changes timeline (following the hotspot ↔ its own clock), or the base reboots, audio drops briefly and restarts (new session); LTC is not affected.
+- The receiver must be on the same timeline as the base: when the base is its own clock, the receiver must follow the base (`espnow`, or `auto` following the base); when the base follows the AP, `ap` / `espnow` / `auto` all work. A `ap` receiver + a base that is its own clock receives packets but never aligns (a phase error above 10 ms keeps realigning).
+- When the hybrid switches online ↔ low power, goes online on USB, the base changes timeline (following the AP ↔ its own clock), or the base reboots, audio drops briefly and restarts (new session); LTC is not affected.
 - With audio on, beacon and settings packets also go at 11M (the same broadcast peer), so the range is shorter than at 1M; a beacon is occasionally skipped because audio is being sent (one of the 10 Hz).
 - Only track 1 (L) is output, mono; track selection, mode 2 (L / R two tracks), R channel mixing, and other analog matters are left to step 3.
 - `OUTPUT_LATENCY_US` (DMA callback to pin) and the PDM / RC delay are not yet calibrated: this only affects the absolute value of D, is the same on every node, and does not affect sync between nodes.
@@ -465,13 +465,13 @@ Both aim only at low latency and do no multi-node alignment; the difference here
 - [x] Redo the Opus loss test (no data sent on loss): Opus 64 kbps with 5% loss using PLC misses 589 / adds 618 edges; PLC only sounds plausible and carries no timing, see local/test-results/2026-12-06.md A2 (local record 2026-12-06, not in the repo)
 - [x] Time-spreading protection against burst loss (later resends, carrying earlier packets, interleaving) and the trade-off with delay D: measured in A4; final choice is to carry the previous 1 packet, D about 50 ms (see "Suggested Defaults"), and frames that cannot be recovered use loss concealment
 - [x] Precision and time base of the ESP-NOW receive hardware timestamp (`rx_ctrl.timestamp`): about 4–8 µs of jitter against the send callback time, but it is not on the esp_timer time base, see local/test-results/2026-12-06.md R5 (local record 2026-12-06, not in the repo)
-- [x] Whether the master's transmit completion time can be obtained at µs level (the precondition for two-stage correction): yes; in the same test the callback time and the hardware receive stamp differ by jitter ≤ 42 µs, see local/test-results/2026-12-06.md R5 (local record 2026-12-06, not in the repo)
-  - Implementation limit: the send callback does not say which send it belongs to, so the master can have only one send in flight at a time (wait for the previous callback before sending the next, which is also Espressif's recommendation) for the two-stage transmit time to match the packet; copies from blind resending must also follow this order, with a defined rule for which copy's transmit time is used. Verification: see local/test-results/2026-12-06.md R5 (local record 2026-12-06, not in the repo).
+- [x] Whether the base's transmit completion time can be obtained at µs level (the precondition for two-stage correction): yes; in the same test the callback time and the hardware receive stamp differ by jitter ≤ 42 µs, see local/test-results/2026-12-06.md R5 (local record 2026-12-06, not in the repo)
+  - Implementation limit: the send callback does not say which send it belongs to, so the base can have only one send in flight at a time (wait for the previous callback before sending the next, which is also Espressif's recommendation) for the two-stage transmit time to match the packet; copies from blind resending must also follow this order, with a defined rule for which copy's transmit time is used. Verification: see local/test-results/2026-12-06.md R5 (local record 2026-12-06, not in the repo).
 - [ ] The conversion between `rx_ctrl.timestamp` and esp_timer must be updated continuously and offset jumps detected (R5 saw jumps of about 1.5 ms between phases, cause to be found)
 - [ ] Circuit: power hum (packet rate 50 Hz and harmonics), LTC crosstalk onto the R channel, noise floor and level after the two-stage RC filter; whether the C3 PDM can output two channels
 - [ ] How to make the chosen codec "two independent tracks": SBC dual channel mode, whether Opus multistream is usable
 - [ ] Whether LTC phase jitter in audio mode is still within budget (RMT and I2S interrupts coexisting)
-- [ ] How the master takes audio input (see "Master Audio Input"; decided by the user's source equipment, and for USB audio, check whether it is UAC 1.0 or 2.0)
+- [ ] How the base takes audio input (see "Base Audio Input"; decided by the user's source equipment, and for USB audio, check whether it is UAC 1.0 or 2.0)
 - [ ] Whether the ESP32-C5 can run ESP-NOW on 5 GHz (if so, it avoids 2.4 GHz wireless microphones directly)
 - [ ] SBC decode load on the node with Wi-Fi always receiving (including ESPHome and RMT), and whether it keeps up at 80 MHz
 - [ ] SBC loss concealment (required, no muting): compare two approaches and pick one at implementation time

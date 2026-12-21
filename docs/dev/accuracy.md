@@ -4,8 +4,8 @@
 
 - **local**: each chip's own `esp_timer` (µs), driven by the 40 MHz crystal on the module. The RMT uses the same crystal, so correcting the local ppm is the same as correcting the LTC output speed.
 - **net**: the shared reference clock.
-  - hotspot mode: the phone hotspot's TSF (8-byte timestamp in the beacon, filled in by the phone's Wi-Fi hardware at the moment of transmission).
-  - espnow mode: the master's `esp_timer`.
+  - AP mode: the phone hotspot's TSF (8-byte timestamp in the beacon, filled in by the phone's Wi-Fi hardware at the moment of transmission).
+  - espnow mode: the base's `esp_timer`.
 
 All nodes align only to net, so how accurate the reference clock itself is does not affect how well the nodes agree with each other.
 
@@ -18,7 +18,7 @@ All nodes align only to net, so how accurate the reference clock itself is does 
 5. **Between anchors**: `ppm = (Δnet / Δlocal − 1)`. With a 10 minute interval and a 20 µs anchor error, the ppm error is about 0.03 ppm.
 6. **Temperature model**: the average temperature of each anchor interval is stored in `TempRateModel` together with the ppm. With at least 3 points and a temperature range ≥ 2 °C it fits a line; with at least 6 points and a range ≥ 8 °C it fits a parabola; otherwise it only updates the offset and keeps the existing slope.
 7. **Free-run**: every 5 seconds it reads the temperature, re-anchors at that moment and switches to the ppm for that temperature, keeping the phase continuous.
-8. A deviation > 50 ms (hotspot restart, master change) is treated as a jump: the anchor is rebuilt and the next window measures the ppm again.
+8. A deviation > 50 ms (AP restart, base change) is treated as a jump: the anchor is rebuilt and the next window measures the ppm again.
 
 ### v0.3.0 temperature model changes
 
@@ -56,7 +56,7 @@ All nodes align only to net, so how accurate the reference clock itself is does 
 - beacon: every 100 ms; transmitter CSMA delay 0–500 µs; transmit / receive callback delay is exponentially distributed (mean 40 / 50 µs), with a 3 % chance of an extra 1–5 ms; 5 % packet loss
 - RMT: gap between transactions 8–12 µs, ISR timestamp jitter 0–6 µs
 
-(This is the worse case of espnow mode; in hotspot mode the timestamp is filled in by hardware, so the transmitter jitter does not exist.)
+(This is the worse case of espnow mode; in AP mode the timestamp is filled in by hardware, so the transmitter jitter does not exist.)
 
 **Results:**
 
@@ -91,14 +91,14 @@ These are reference thresholds for testing, not formal acceptance; the values ar
 | ID | Item | Pass condition (provisional) | Functional test |
 |---|---|---|---|
 | LT-1 | LTC correctness | decodes correctly at every fps; decodable frames during the recording ≥ 99.9 %, no timecode jump | 1, 3 |
-| LT-2 | Lock time | boot to lock ≤ 30 s (hotspot already on) | 2 |
+| LT-2 | Lock time | boot to lock ≤ 30 s (AP already on) | 2 |
 | LT-3 | Multi-unit sync (periodic sync) | 4 h recording peak-to-peak ≤ 15 ms with no trend | 3 |
 | LT-4 | Multi-unit sync (calibrate once) | 4 h recording ≤ 2.5 ms and linear; extrapolated to 24 h ≤ 15 ms | 3 (separate recording) |
 | LT-5 | Flash write does not interrupt | offset jump around the "Saved temperature model" time ≤ 1 ms, no dropped frames | 3 |
 | LT-6 | Hybrid switching | online ↔ low power ↔ plug in USB to go online: LTC is not interrupted, no timecode jump | 4 |
 | LT-7 | Settings sync | a node in low power applies the new settings within one sync interval; they are kept after power off and on | 5 |
 | LT-8 | OTA | update succeeds, locks normally after reboot | 6 |
-| LT-9 | Hotspot restart | locks again within one sync interval; afterwards the units still meet LT-3 with each other (a timecode jump is a known limitation) | 3 (extra) |
+| LT-9 | AP restart | locks again within one sync interval; afterwards the units still meet LT-3 with each other (a timecode jump is a known limitation) | 3 (extra) |
 | LT-10 | Output level (unified measurement) | mic about 15 mV p-p, line about 0.6 V p-p (±3 dB) | 7 |
 | LT-11 | Microphone passthrough (unified measurement) | R track noise floor differs by ≤ 1 dB between node off / free-run / syncing | 8 |
 | LT-12 | Power consumption (unified measurement) | low-power mode with the steady LED ≤ 20 mA (record the measured value) | phase 2 |

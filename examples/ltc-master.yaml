@@ -1,4 +1,4 @@
-# LTC master, stand-alone (no router needed). Keep it powered: it sends the
+# LTC base, stand-alone (no router needed). Keep it powered: it sends the
 # ESP-NOW beacons every 100 ms and can also output LTC itself.
 substitutions:
   name: ltc-master
@@ -20,11 +20,11 @@ external_components:
 
 ltc_gen:
   id: ltc
-  role: master
+  role: base
   pin: GPIO26
   fps: "25"
   channel: 1
-  start_timecode: "01:00:00:00"   # timecode at master boot (no clock available)
+  start_timecode: "01:00:00:00"   # timecode at base boot (no clock available)
   timecode:
     name: "Master timecode"
 

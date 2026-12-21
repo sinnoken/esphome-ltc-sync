@@ -184,7 +184,7 @@ static int cmd_show(int, char **) {
     if (dirty) printf("  -> %s (unsaved)", pv.c_str());
     printf("  (node) %s%s", p.help, ENDL);
   }
-  if (!dv.hybrid) printf("power_mode and online_timeout only apply to a hybrid receiver (wifi_ssid set, source hotspot / espnow / auto).%s", ENDL);
+  if (!dv.hybrid) printf("power_mode and online_timeout only apply to a hybrid receiver (wifi_ssid set, source ap / espnow / auto).%s", ENDL);
   printf("start_frames are derived from start_timecode and fps when saved.%s", ENDL);
   return 0;
 }
@@ -463,7 +463,7 @@ bool console_start(ltc_device::LtcDevice *dev, const NativeHost *host, const Set
       {"reset", "Erase the settings file and network settings (Kconfig defaults after restart)", nullptr, cmd_reset},
       {"restart", "Restart the device", nullptr, cmd_restart},
       {"status", "State, timecode, lock, ppm, sync error, temperature, battery, Wi-Fi, time of day", nullptr, cmd_status},
-      {"jam", "Re-take the time (master) / restart the timecode everywhere (synced node)", nullptr, cmd_jam},
+      {"jam", "Re-take the time (base) / restart the timecode everywhere (synced node)", nullptr, cmd_jam},
       {"sync", "Open a sync window now", nullptr, cmd_sync},
   };
   for (const Cmd &c : cmds) {

@@ -4,7 +4,7 @@ namespace ltc_device {
 
 static const uint32_t OFFLINE_GRACE_MS = 120000;
 static const uint32_t BASE_NO_WIFI_MS = 30000;    // base: run the radio itself after this long without Wi-Fi
-static const uint32_t BASE_PROBE_MS = 60000;      // base on its own radio: look for the hotspot this often
+static const uint32_t BASE_PROBE_MS = 60000;      // base on its own radio: look for the AP this often
 static const uint32_t PROBE_LISTEN_MS = 500;      // audio base: listen this long on its channel (~5 beacons)
 
 void LtcDevice::node_schedule_() {
@@ -60,19 +60,19 @@ void LtcDevice::node_schedule_() {
           sched_.restart();
           ESP_LOGI(TAG, "Initial sync done, free-running");
         }
-        next_win_ms_ = sched_.after_success(t, resync_ms_, wifi_phase_() || cfg_.role == Role::MASTER);
+        next_win_ms_ = sched_.after_success(t, resync_ms_, wifi_phase_() || cfg_.role == Role::BASE);
         // audio: keep the clock fresh from the beacons (the radio is on anyway)
         if (audio_rx_ && (next_win_ms_ == ltc_core::NodeSchedule::NEVER || next_win_ms_ - t > AUDIO_RESYNC_MS))
           next_win_ms_ = t + AUDIO_RESYNC_MS;
-      } else if (cfg_.role == Role::NODE && cfg_.source == Source::HOTSPOT && !hs_channel_known_) {
-        // hotspot not found: rescan on the next window
+      } else if (cfg_.role == Role::RECEIVER && cfg_.source == Source::AP && !ap_channel_known_) {
+        // AP not found: rescan on the next window
         win_radio_off_();
         forget_bssid_();
         next_win_ms_ = t + (ever_synced_ ? 60000 : 5000);
         win_state_ = WinState::IDLE;
         break;
-      } else if (!ever_synced_ && cfg_.role == Role::MASTER) {
-        // base: the hotspot timeline could not be measured; after 3 tries go
+      } else if (!ever_synced_ && cfg_.role == Role::BASE) {
+        // base: the AP timeline could not be measured; after 3 tries go
         // back to the own clock so output and broadcast continue (measured in
         // the background: still on it, just stop measuring)
         if (++base_fail_ >= 3) {
@@ -90,13 +90,13 @@ void LtcDevice::node_schedule_() {
         win_end_ms_ = t + cfg_.initial_window_ms;
         win_start_ms_ = t;
         win_state_ = WinState::OPEN;
-        ESP_LOGW(TAG, "Base: no hotspot beacons yet (try %u of 3)", (unsigned) base_fail_);
+        ESP_LOGW(TAG, "Base: no AP beacons yet (try %u of 3)", (unsigned) base_fail_);
         break;
       } else if (!ever_synced_) {
         // nothing heard yet: keep listening (re-arm, e.g. wifi just connected)
-        if (cfg_.source == Source::AUTO && !hotspot_ssid_.empty() && !wifi_phase_() && ++rearm_ % 3 == 0) {
-          radio_off_();  // AUTO: the hotspot may have come up since: scan again
-          hs_channel_known_ = false;
+        if (cfg_.source == Source::AUTO && !ap_ssid_.empty() && !wifi_phase_() && ++rearm_ % 3 == 0) {
+          radio_off_();  // AUTO: the AP may have come up since: scan again
+          ap_channel_known_ = false;
         }
         if (!win_radio_active_()) win_radio_on_();
         Event e = {};
@@ -105,23 +105,23 @@ void LtcDevice::node_schedule_() {
         win_end_ms_ = t + cfg_.initial_window_ms;
         win_start_ms_ = t;
         win_state_ = WinState::OPEN;
-        if (cfg_.source == Source::HOTSPOT) {
-          hs_channel_known_ = false;
-          ESP_LOGW(TAG, "No beacons from hotspot '%s' yet", hotspot_ssid_.c_str());
+        if (cfg_.source == Source::AP) {
+          ap_channel_known_ = false;
+          ESP_LOGW(TAG, "No beacons from AP '%s' yet", ap_ssid_.c_str());
         } else if (cfg_.source == Source::AUTO) {
-          hs_channel_known_ = false;
-          ESP_LOGW(TAG, "No beacons from hotspot '%s' or a base yet (channel %u)", hotspot_ssid_.c_str(), channel_);
+          ap_channel_known_ = false;
+          ESP_LOGW(TAG, "No beacons from AP '%s' or a base yet (channel %u)", ap_ssid_.c_str(), channel_);
         } else {
-          ESP_LOGW(TAG, "No master beacons received yet (channel %u)", channel_);
+          ESP_LOGW(TAG, "No base beacons received yet (channel %u)", channel_);
         }
         break;
-      } else if (audio_rx_ && !hears_hotspot_()) {
+      } else if (audio_rx_ && !hears_ap_()) {
         // audio from a base: stay on its channel, it may come back any moment
         next_win_ms_ = t + AUDIO_RESYNC_MS;
         ESP_LOGW(TAG, "Sync window failed, retrying in %u s (audio: radio stays on)", (unsigned) (AUDIO_RESYNC_MS / 1000));
       } else {
         win_radio_off_();
-        hs_channel_known_ = false;  // the hotspot may have moved channel
+        ap_channel_known_ = false;  // the AP may have moved channel
         forget_bssid_();            // ... and a restarted phone hotspot has a new BSSID
         uint32_t retry = audio_rx_ ? AUDIO_RESYNC_MS : 60000;  // retry in a minute (audio: sooner)
         next_win_ms_ = t + retry;
@@ -162,7 +162,7 @@ void LtcDevice::power_manager_() {
       go_low_power_();
       return;
     }
-    // Online without a network (hotspot off / out of range) only costs power:
+    // Online without a network (AP off / out of range) only costs power:
     // after OFFLINE_GRACE_MS without a connection, sync in low power instead.
     uint32_t since = (int32_t) (last_connected_ms_ - online_since_ms_) > 0 ? last_connected_ms_ : online_since_ms_;
     bool no_network = now - since >= OFFLINE_GRACE_MS;
@@ -182,15 +182,15 @@ void LtcDevice::power_manager_() {
 
 void LtcDevice::go_low_power_() {
   if (!hybrid_) return;
-  if (hears_hotspot_() && !ssid_configured_ && !learned_ssid_.empty() && learned_ssid_ != hotspot_ssid_) {
-    hotspot_ssid_ = learned_ssid_;
+  if (hears_ap_() && !ssid_configured_ && !learned_ssid_.empty() && learned_ssid_ != ap_ssid_) {
+    ap_ssid_ = learned_ssid_;
     publish_ssid_();
     ltc_params::SsidRecord sp{};
-    strncpy(sp.ssid, hotspot_ssid_.c_str(), sizeof(sp.ssid) - 1);
-    if (store_->save(ltc_params::keys::HOTSPOT_SSID, sp)) store_->flush();
+    strncpy(sp.ssid, ap_ssid_.c_str(), sizeof(sp.ssid) - 1);
+    if (store_->save(ltc_params::keys::AP_SSID, sp)) store_->flush();
   }
-  keep_bssid_ = hs_bssid_known_;  // same hotspot session as while online
-  ESP_LOGI(TAG, "Entering low-power mode (hotspot '%s', channel %u)", hotspot_ssid_.c_str(), channel_);
+  keep_bssid_ = ap_bssid_known_;  // same AP session as while online
+  ESP_LOGI(TAG, "Entering low-power mode (AP '%s', channel %u)", ap_ssid_.c_str(), channel_);
   if (audio_rx_) radio_off_();  // the online radio (kept on for audio) is handed back first
   espnow_online_stop_();
   online_ = false;
@@ -205,7 +205,7 @@ void LtcDevice::go_low_power_() {
 // trusted until the first failed window; then match by SSID again.
 void LtcDevice::forget_bssid_() {
   keep_bssid_ = false;
-  hs_bssid_known_ = false;
+  ap_bssid_known_ = false;
 }
 
 void LtcDevice::go_online_(uint32_t until_ms) {
@@ -261,7 +261,7 @@ bool LtcDevice::set_audio(const std::string &audio) {
 bool LtcDevice::set_power_mode(const std::string &mode) {
   ltc_params::PowerMode m;
   if (!ltc_params::parse_power_mode(mode, &m)) return false;
-  if (!hybrid_) return false;  // only nodes that can go online (hotspot source with the host's Wi-Fi)
+  if (!hybrid_) return false;  // only nodes that can go online (AP source with the host's Wi-Fi)
   if (m == power_mode_) return true;
   power_mode_ = m;
   uint8_t b = (uint8_t) m;
@@ -287,9 +287,9 @@ void LtcDevice::go_online() {
     want_online_ = true;
 }
 
-void LtcDevice::master_timebase_() {
+void LtcDevice::base_timebase_() {
   if (!tod_.on || time_anchored_ || !host_->time_valid()) return;
-  if (base_tsf_) return;  // on the hotspot timeline: tod_check_()
+  if (base_on_ap_) return;  // on the AP timeline: tod_check_()
   struct timeval tv;
   gettimeofday(&tv, nullptr);
   int64_t net = esp_timer_get_time();
@@ -310,7 +310,7 @@ void LtcDevice::master_timebase_() {
 
 void LtcDevice::jam() {
   // AUTO receiver following a base: the base's timeline is not the group's
-  if (cfg_.source == Source::AUTO && cfg_.role == Role::NODE && following_shared_ == Follow::BASE) {
+  if (cfg_.source == Source::AUTO && cfg_.role == Role::RECEIVER && following_shared_ == Follow::BASE) {
     sync_now();
     return;
   }
@@ -322,14 +322,14 @@ void LtcDevice::jam() {
     settings_changed_();
     return;
   }
-  if (cfg_.role != Role::MASTER) {
+  if (cfg_.role != Role::BASE) {
     sync_now();
     return;
   }
   time_anchored_ = false;
   if (tod_.on && host_->time_valid()) return;  // loop() re-anchors to time of day
   int64_t net = esp_timer_get_time();
-  if (base_tsf_ && !net_now_(&net)) return;  // hotspot timeline not measured yet
+  if (base_on_ap_ && !net_now_(&net)) return;  // AP timeline not measured yet
   portENTER_CRITICAL(&lock_);
   shared_origin_ = net + base_origin_;
   session_ = esp_random();
@@ -347,7 +347,7 @@ bool LtcDevice::set_fps(const std::string &fps) {
   Rate r;
   if (!ltc_params::parse_fps(fps, &r)) return false;
   // members record it in the group settings; a base on its own clock too, so
-  // it broadcasts the same fps once it follows the hotspot (apply_settings_
+  // it broadcasts the same fps once it follows the AP (apply_settings_
   // keeps its own origin)
   if (settings_member_()) {
     if ((uint8_t) r != settings_.rate) {
@@ -360,7 +360,7 @@ bool LtcDevice::set_fps(const std::string &fps) {
   }
   rate_ = r;
   // source espnow: the rate comes with the base's beacons
-  if (cfg_.role == Role::MASTER || cfg_.source != Source::ESPNOW) {
+  if (cfg_.role == Role::BASE || cfg_.source != Source::ESPNOW) {
     portENTER_CRITICAL(&lock_);
     // the origin is a point in time, independent of the rate, so every node
     // that switches to the same fps ends up with the same labels
@@ -378,10 +378,10 @@ bool LtcDevice::set_fps(const std::string &fps) {
 }
 
 // ---------------------------------------------------------------------------
-// base: follow the hotspot timeline when there is one, otherwise be the clock
+// base: follow the AP timeline when there is one, otherwise be the clock
 // ---------------------------------------------------------------------------
 void LtcDevice::win_radio_on_() {
-  if (cfg_.role != Role::MASTER) {
+  if (cfg_.role != Role::BASE) {
     radio_on_();
     return;
   }
@@ -390,21 +390,21 @@ void LtcDevice::win_radio_on_() {
     wifi_ap_record_t ap;
     if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
       portENTER_CRITICAL(&lock_);
-      memcpy(hs_bssid_, ap.bssid, 6);
-      hs_bssid_known_ = true;
+      memcpy(ap_bssid_, ap.bssid, 6);
+      ap_bssid_known_ = true;
       portEXIT_CRITICAL(&lock_);
     }
     esp_wifi_get_ps(&saved_ps_);
     esp_wifi_set_ps(WIFI_PS_NONE);
   } else {
-    hs_bssid_known_ = false;  // own radio: match the hotspot by name
+    ap_bssid_known_ = false;  // own radio: match the AP by name
   }
   start_beacon_capture_();
   capture_on_ = true;
 }
 
 void LtcDevice::win_radio_off_() {
-  if (cfg_.role != Role::MASTER) {
+  if (cfg_.role != Role::BASE) {
     radio_off_();
     return;
   }
@@ -461,13 +461,13 @@ void LtcDevice::base_reconnect_() {
   base_own_radio_ = false;
   base_lost_ms_ = now_ms_();
   host_->wifi_enable();
-  ESP_LOGI(TAG, "Base: hotspot found, reconnecting");
+  ESP_LOGI(TAG, "Base: AP found, reconnecting");
 }
 
 void LtcDevice::base_own_clock_() {
-  base_tsf_ = false;
+  base_on_ap_ = false;
   base_fail_ = 0;
-  hs_channel_known_ = false;
+  ap_channel_known_ = false;
   last_probe_ms_ = now_ms_();
   portENTER_CRITICAL(&lock_);
   shared_origin_ = own_origin_;
@@ -483,7 +483,7 @@ void LtcDevice::base_own_clock_() {
   e.local_us = o + cfg_.output_offset_us;
   e.value = (double) (int) r;
   post_(e);
-  ESP_LOGW(TAG, "Base: could not follow the hotspot, back to the own clock");
+  ESP_LOGW(TAG, "Base: could not follow the AP, back to the own clock");
 }
 
 bool LtcDevice::net_now_(int64_t *net) {
@@ -500,12 +500,12 @@ void LtcDevice::base_radio_up_() {
   esp_wifi_set_mode(WIFI_MODE_STA);
   esp_wifi_start();
   esp_wifi_set_ps(WIFI_PS_NONE);
-  if (cfg_.channel != 0 && !hs_channel_known_) channel_ = cfg_.channel;
+  if (cfg_.channel != 0 && !ap_channel_known_) channel_ = cfg_.channel;
   esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);
   base_espnow_up_();
 }
 
-// Hosted base on its own clock: sync windows measure the hotspot into a
+// Hosted base on its own clock: sync windows measure the AP into a
 // separate clock while output and broadcast carry on unchanged (same session,
 // same timecode). Success: base_start_tsf_(true). Failure: stop measuring, try
 // again BASE_PROBE_MS later; nothing else changes.
@@ -523,18 +523,18 @@ void LtcDevice::base_probe_(bool on) {
   e.value = on ? 1 : 0;
   post_(e);
   if (on)
-    ESP_LOGI(TAG, "Base: measuring the hotspot (output stays on the own clock)");
+    ESP_LOGI(TAG, "Base: measuring the AP (output stays on the own clock)");
   else
-    ESP_LOGW(TAG, "Base: could not measure the hotspot, staying on the own clock (retry in %u s)",
+    ESP_LOGW(TAG, "Base: could not measure the AP, staying on the own clock (retry in %u s)",
              (unsigned) (BASE_PROBE_MS / 1000));
 }
 
 void LtcDevice::base_start_tsf_(bool measured) {
-  base_tsf_ = true;
+  base_on_ap_ = true;
   base_fail_ = 0;
   portENTER_CRITICAL(&lock_);
   own_origin_ = shared_origin_;
-  // the group's origin on the hotspot timeline (synced settings, else start_timecode)
+  // the group's origin on the AP timeline (synced settings, else start_timecode)
   shared_origin_ = settings_.rev > 0 ? settings_.origin : base_origin_;
   shared_rate_ = rate_;
   Rate r = shared_rate_;
@@ -551,7 +551,7 @@ void LtcDevice::base_start_tsf_(bool measured) {
   e.local_us = o + cfg_.output_offset_us;
   e.value = (double) (int) r;
   post_(e);
-  ESP_LOGI(TAG, "Base: following the hotspot timeline (receivers jump once)");
+  ESP_LOGI(TAG, "Base: following the AP timeline (receivers jump once)");
 }
 
 void LtcDevice::base_manager_() {
@@ -562,20 +562,20 @@ void LtcDevice::base_manager_() {
     wifi_ap_record_t ap;
     if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
       channel_ = ap.primary;
-      hs_channel_known_ = true;
+      ap_channel_known_ = true;
       std::string ssid((const char *) ap.ssid);
-      if (!ssid_configured_ && !ssid.empty() && ssid != hotspot_ssid_) {
-        hotspot_ssid_ = ssid;
+      if (!ssid_configured_ && !ssid.empty() && ssid != ap_ssid_) {
+        ap_ssid_ = ssid;
         publish_ssid_();
         ltc_params::SsidRecord sp{};
         strncpy(sp.ssid, ssid.c_str(), sizeof(sp.ssid) - 1);
-        if (store_->save(ltc_params::keys::HOTSPOT_SSID, sp)) store_->flush();
+        if (store_->save(ltc_params::keys::AP_SSID, sp)) store_->flush();
       }
     }
     base_espnow_up_();  // after the host's Wi-Fi came back
-    // follow the hotspot once it is measured (in the background, the output
+    // follow the AP once it is measured (in the background, the output
     // stays on the own clock); after a failed attempt wait a minute
-    if (!base_tsf_ && !base_probing_ && (last_probe_ms_ == 0 || now - last_probe_ms_ >= BASE_PROBE_MS)) {
+    if (!base_on_ap_ && !base_probing_ && (last_probe_ms_ == 0 || now - last_probe_ms_ >= BASE_PROBE_MS)) {
       if (probe_clock_ != nullptr)
         base_probe_(true);
       else
@@ -585,9 +585,9 @@ void LtcDevice::base_manager_() {
   }
   if (hosted) {
     // no network: a scanning Wi-Fi stack hops channels, so run the radio
-    // ourselves -- only with a hotspot name to look for later (without one,
+    // ourselves -- only with an AP name to look for later (without one,
     // keep retrying the connection like a plain base always did)
-    if (!hotspot_ssid_.empty() && now - base_lost_ms_ >= BASE_NO_WIFI_MS && win_state_ == WinState::IDLE) {
+    if (!ap_ssid_.empty() && now - base_lost_ms_ >= BASE_NO_WIFI_MS && win_state_ == WinState::IDLE) {
       win_radio_off_();
       base_espnow_down_();
       host_->wifi_disable();
@@ -598,35 +598,35 @@ void LtcDevice::base_manager_() {
     }
     return;
   }
-  // own radio: look for the hotspot now and then (by name)
+  // own radio: look for the AP now and then (by name)
   if (probe_listen_) {
     if ((int32_t) (now - probe_until_ms_) < 0) return;
-    bool heard = hs_bssid_known_;
+    bool heard = ap_bssid_known_;
     win_radio_off_();
     probe_listen_ = false;
     if (heard) {
-      hs_channel_known_ = true;
-      ESP_LOGI(TAG, "Base: hotspot '%s' heard on channel %u", hotspot_ssid_.c_str(), channel_);
+      ap_channel_known_ = true;
+      ESP_LOGI(TAG, "Base: AP '%s' heard on channel %u", ap_ssid_.c_str(), channel_);
       if (!own_wifi_) {
         base_reconnect_();  // back to the network (Home Assistant, OTA); follows once connected
-      } else if (!base_tsf_) {
+      } else if (!base_on_ap_) {
         base_start_tsf_();
       }
     }
     return;
   }
-  if (hotspot_ssid_.empty() || win_state_ != WinState::IDLE) return;
-  if (own_wifi_ && base_tsf_ && hs_channel_known_) return;  // following it: the windows keep track
+  if (ap_ssid_.empty() || win_state_ != WinState::IDLE) return;
+  if (own_wifi_ && base_on_ap_ && ap_channel_known_) return;  // following it: the windows keep track
   if (last_probe_ms_ != 0 && now - last_probe_ms_ < BASE_PROBE_MS) return;
   last_probe_ms_ = now;
-  if (!own_wifi_ && base_tsf_ && hs_channel_known_) {
-    base_reconnect_();  // the hotspot is there (windows hear it): back to Home Assistant
+  if (!own_wifi_ && base_on_ap_ && ap_channel_known_) {
+    base_reconnect_();  // the AP is there (windows hear it): back to Home Assistant
     return;
   }
   if (audio_tx_) {
     // Broadcasting audio: a channel scan leaves this channel for ~2 s and cuts
-    // the stream every probe. Listen for the hotspot here instead (also while
-    // following it and it was lost); a hotspot that came back on another
+    // the stream every probe. Listen for the AP here instead (also while
+    // following it and it was lost); an AP that came back on another
     // channel is found once audio is off.
     probe_listen_ = true;  // before the capture starts: no samples from the probe
     win_radio_on_();
@@ -634,13 +634,13 @@ void LtcDevice::base_manager_() {
     return;
   }
   uint8_t ch = channel_;
-  if (hotspot_find_channel_()) {
-    hs_channel_known_ = true;
+  if (ap_find_channel_()) {
+    ap_channel_known_ = true;
     if (!own_wifi_) {
       base_reconnect_();  // back to the network (Home Assistant, OTA); follows once connected
     } else {
       esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);
-      if (!base_tsf_) base_start_tsf_();
+      if (!base_on_ap_) base_start_tsf_();
     }
   } else {
     channel_ = ch;

@@ -28,7 +28,7 @@ During development and functional tests you can connect no resistors or capacito
 2. Turn on the phone hotspot, boot both nodes, and confirm both LEDs are on (locked).
 3. Start recording and keep recording for the length of time you want to verify:
    - To verify **periodic sync**: record 1–2 hours and look at the maximum error over the whole run.
-   - To verify **calibrate once**: set `resync_interval: 0s`, **turn off the hotspot** after the 15th minute, and record a whole working day. Ideally take it to the real shooting environment (the temperature will change).
+   - To verify **calibrate once**: set `resync_interval: 0s`, **turn off the AP** after the 15th minute, and record a whole working day. Ideally take it to the real shooting environment (the temperature will change).
 4. Analysis:
 
    ```bash
@@ -70,17 +70,17 @@ If you do not want to edit the YAML to add `logger.log`, set `log_stats: 30s` in
 
 | String | Meaning |
 |---|---|
-| `waiting for hotspot` / `waiting for wifi` / `waiting for master` (when the time source is `espnow`, waiting for the base) / `waiting for hotspot or base` (time source `auto`) | not synced yet |
+| `waiting for AP` / `waiting for wifi` / `waiting for base` (when the time source is `espnow`, waiting for the base) / `waiting for AP or base` (time source `auto`) | not synced yet |
 | `syncing` | a sync window is in progress |
 | `free-run (N min since sync)` | in low power, free-running, N minutes since the last sync. When the time source is `auto` and it is currently following the base, ", base" is appended |
 | `online, low power in N min` | hybrid unit online, enters low power in N minutes |
 | `online (always)` | `power_mode: always_online`, online and already synced (does not enter low power) |
-| `online, waiting for sync` | hybrid unit online, not synced yet. It stays out of low power only when "the hotspot name is unknown and it has never synced successfully"; if the name is known or it has synced once, it enters low power as usual |
+| `online, waiting for sync` | hybrid unit online, not synced yet. It stays out of low power only when "the AP name is unknown and it has never synced successfully"; if the name is known or it has synced once, it enters low power as usual |
 | `online (beacon sync)` | a node that stays connected to an AP (`source: wifi`) is working normally |
 | `wifi lost, free-run` | a node that stays connected to an AP lost the AP and is free-running |
-| `base, own clock` | base (`role: base`) acting as its own clock (never saw a hotspot, or has no hotspot name) |
-| `base, hotspot timeline` | base whose clock is disciplined to the hotspot timeline, broadcasting with the hotspot time |
-| `base, hotspot lost, free-run` | base, hotspot gone, free-running along the hotspot timeline (no timecode jump) |
+| `base, own clock` | base (`role: base`) acting as its own clock (never saw an AP, or has no AP name) |
+| `base, AP timeline` | base whose clock is disciplined to the AP timeline, broadcasting with the AP time |
+| `base, AP lost, free-run` | base, AP gone, free-running along the AP timeline (no timecode jump) |
 
 The HA entity "Low Battery" (`low_battery:`, binary sensor): on when the battery is below `low_battery_warning` (default 3.5 V); requires `battery_pin`. Related logs (not yet tested on hardware):
 

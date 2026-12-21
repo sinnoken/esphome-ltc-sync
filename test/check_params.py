@@ -12,7 +12,8 @@ schema = {consts[c] for c in re.findall(r"cv\.(?:Optional|Required)\((CONF_\w+)"
 # entities and the time component are ESPHome wiring, not parameters
 wiring = {"time_id", "timecode", "sync_state", "reference_ap", "locked", "ppm", "sync_error", "phase_error", "temperature",
           "battery_voltage", "low_battery",
-          "always_online"}  # older form of power_mode, still accepted by the YAML schema
+          "always_online",  # older form of power_mode, still accepted by the YAML schema
+          "hotspot_ssid"}  # compat-alias: old name of ap_ssid
 yaml_params = schema - wiring
 missing, extra = yaml_params - params, params - yaml_params
 if missing or extra:

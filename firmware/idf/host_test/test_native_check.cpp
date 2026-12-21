@@ -23,7 +23,7 @@ static Settings defaults() {
   s.board.line_pin = 6;
   s.board.led_pin = 20;
   s.board.battery_pin = 3;
-  s.cfg.hotspot_ssid = "Phone";
+  s.cfg.ap_ssid = "Phone";
   return s;
 }
 
@@ -32,9 +32,9 @@ int main() {
   CHECK(finalize(s) == nullptr);
   CHECK(native_check(s, false) == nullptr);
 
-  s.cfg.hotspot_ssid.clear();  // hotspot node needs an SSID
+  s.cfg.ap_ssid.clear();  // AP node needs an SSID
   CHECK(native_check(s, false) != nullptr);
-  s.cfg.role = Role::MASTER;   // master does not
+  s.cfg.role = Role::BASE;   // base does not
   s.cfg.channel = 6;
   CHECK(native_check(s, false) == nullptr);
   s.cfg.channel = 0;           // but needs a channel
@@ -51,11 +51,11 @@ int main() {
   CHECK(native_check(s, false) != nullptr);
   CHECK(native_check(s, true) == nullptr);  // with a Wi-Fi network: like the ESPHome build
 
-  // with Wi-Fi: hotspot name learned while online, base / espnow follow the AP's channel
+  // with Wi-Fi: AP name learned while online, base / espnow follow the AP's channel
   s = defaults();
-  s.cfg.hotspot_ssid.clear();
+  s.cfg.ap_ssid.clear();
   CHECK(native_check(s, true) == nullptr);
-  s.cfg.role = Role::MASTER;
+  s.cfg.role = Role::BASE;
   CHECK(native_check(s, true) == nullptr);
 
   // network settings
@@ -76,7 +76,7 @@ int main() {
 
   // file round trip: export -> import onto the defaults gives the same settings
   s = defaults();
-  CHECK(set_param(s, "hotspot_ssid", "My \"Phone\" \\ 5G") == nullptr);
+  CHECK(set_param(s, "ap_ssid", "My \"Phone\" \\ 5G") == nullptr);
   CHECK(set_param(s, "fps", "29.97df") == nullptr);
   CHECK(set_param(s, "start_timecode", "10:00:00:02") == nullptr);
   CHECK(finalize(s) == nullptr);

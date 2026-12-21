@@ -64,7 +64,7 @@ struct PacketHeader {
   uint8_t version;
   uint8_t codec;         // Codec
   uint16_t flags;
-  uint32_t session;      // random per master boot / stream start
+  uint32_t session;      // random per base boot / stream start
   uint32_t seq;
   uint64_t first_sample; // sample index of the first sample of this packet's main payload
   uint16_t samples;      // samples per channel in one packet (main and each copy)

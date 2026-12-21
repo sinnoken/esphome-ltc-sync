@@ -35,7 +35,7 @@ void LtcDevice::start_beacon_capture_() {
 
 void LtcDevice::radio_on_() {
   if (radio_on_flag_) return;
-  if (cfg_.role == Role::NODE && wifi_phase_() && cfg_.source == Source::ESPNOW) {
+  if (cfg_.role == Role::RECEIVER && wifi_phase_() && cfg_.source == Source::ESPNOW) {
     // Online, associated: the base relays on the AP's channel; listen there
     // without leaving the network.
     wifi_ap_record_t ap;
@@ -47,17 +47,17 @@ void LtcDevice::radio_on_() {
     radio_on_flag_ = true;
     return;
   }
-  if (cfg_.role == Role::NODE && wifi_phase_()) {
+  if (cfg_.role == Role::RECEIVER && wifi_phase_()) {
     // Associated through ESPHome's wifi component: sniff our own AP's beacons
     // on the current channel. No channel change, connection stays up.
     wifi_ap_record_t ap;
     if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) return;  // not connected: window will fail
     portENTER_CRITICAL(&lock_);
-    memcpy(hs_bssid_, ap.bssid, 6);
-    hs_bssid_known_ = true;
+    memcpy(ap_bssid_, ap.bssid, 6);
+    ap_bssid_known_ = true;
     portEXIT_CRITICAL(&lock_);
     channel_ = ap.primary;
-    hs_channel_known_ = true;
+    ap_channel_known_ = true;
     learned_ssid_ = std::string((const char *) ap.ssid);
     esp_wifi_get_ps(&saved_ps_);
     esp_wifi_set_ps(WIFI_PS_NONE);  // receive every beacon during the window
@@ -74,22 +74,22 @@ void LtcDevice::radio_on_() {
     esp_wifi_start();
     esp_wifi_set_ps(WIFI_PS_NONE);
   }
-  if (cfg_.role == Role::NODE && hears_hotspot_()) {
+  if (cfg_.role == Role::RECEIVER && hears_ap_()) {
     bool auto_src = cfg_.source == Source::AUTO;
     if (cfg_.channel != 0) {
       channel_ = cfg_.channel;
-      hs_channel_known_ = true;
-    } else if (!hs_channel_known_ && !hotspot_ssid_.empty()) {
+      ap_channel_known_ = true;
+    } else if (!ap_channel_known_ && !ap_ssid_.empty()) {
       // AUTO following a base: a 2 s scan only every 6th window
       bool scan = !auto_src || following_shared_ != Follow::BASE || scan_skip_ == 0;
       if (auto_src) scan_skip_ = (uint8_t) ((scan_skip_ + 1) % 6);
-      if (scan) hs_channel_known_ = hotspot_find_channel_();
+      if (scan) ap_channel_known_ = ap_find_channel_();
     }
-    // AUTO without the hotspot: stay on the last hotspot channel (or channel:,
+    // AUTO without the AP: stay on the last AP channel (or channel:,
     // or 1), where the base relays / broadcasts too
-    // Phones may randomise the BSSID per hotspot session: match by SSID again,
+    // Phones may randomise the BSSID per AP session: match by SSID again,
     // unless we just learned it while online.
-    if (!keep_bssid_) hs_bssid_known_ = false;
+    if (!keep_bssid_) ap_bssid_known_ = false;
     start_beacon_capture_();
     esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);
     if (auto_src || audio_rx_) {  // base beacons (auto) / audio packets on the same channel
@@ -100,13 +100,13 @@ void LtcDevice::radio_on_() {
     return;
   }
   // a configured channel wins over the one learned while online (base on its own channel)
-  if (cfg_.role == Role::NODE && cfg_.channel != 0) channel_ = cfg_.channel;
+  if (cfg_.role == Role::RECEIVER && cfg_.channel != 0) channel_ = cfg_.channel;
   if (own_wifi_ || hybrid_) esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);
   if (esp_now_init() != ESP_OK) {
     ESP_LOGE(TAG, "esp_now_init failed");
     return;
   }
-  if (cfg_.role == Role::MASTER) {
+  if (cfg_.role == Role::BASE) {
     esp_now_register_send_cb(send_cb_);
     esp_now_register_recv_cb(recv_cb_);  // settings from online receivers
     portENTER_CRITICAL(&lock_);
@@ -130,12 +130,12 @@ void LtcDevice::radio_on_() {
 void LtcDevice::radio_off_() {
   if (!radio_on_flag_) return;
   radio_on_flag_ = false;
-  if (cfg_.role == Role::NODE && wifi_phase_()) {
+  if (cfg_.role == Role::RECEIVER && wifi_phase_()) {
     esp_wifi_set_promiscuous(false);
     esp_wifi_set_ps(saved_ps_);
     return;
   }
-  if (cfg_.role == Role::NODE && hears_hotspot_()) {
+  if (cfg_.role == Role::RECEIVER && hears_ap_()) {
     esp_wifi_set_promiscuous(false);
     if (cfg_.source == Source::AUTO || audio_rx_) esp_now_deinit();
     if (own_wifi_ || hybrid_) esp_wifi_stop();
@@ -145,18 +145,18 @@ void LtcDevice::radio_off_() {
   if (own_wifi_ || hybrid_) esp_wifi_stop();
 }
 
-// hotspot_ssid_ changed (loop): the copy promisc_cb_ matches against
+// ap_ssid_ changed (loop): the copy promisc_cb_ matches against
 void LtcDevice::publish_ssid_() {
-  size_t n = std::min(hotspot_ssid_.size(), sizeof(hs_ssid_));
+  size_t n = std::min(ap_ssid_.size(), sizeof(ap_ssid_raw_));
   portENTER_CRITICAL(&lock_);
-  memcpy(hs_ssid_, hotspot_ssid_.data(), n);
-  hs_ssid_len_ = (uint8_t) n;
+  memcpy(ap_ssid_raw_, ap_ssid_.data(), n);
+  ap_ssid_raw_len_ = (uint8_t) n;
   portEXIT_CRITICAL(&lock_);
 }
 
-bool LtcDevice::hotspot_find_channel_() {
+bool LtcDevice::ap_find_channel_() {
   wifi_scan_config_t sc = {};
-  sc.ssid = (uint8_t *) hotspot_ssid_.c_str();
+  sc.ssid = (uint8_t *) ap_ssid_.c_str();
   sc.show_hidden = false;
   // Passive: the node never transmits (no RF bursts next to the audio path).
   sc.scan_type = WIFI_SCAN_TYPE_PASSIVE;
@@ -167,15 +167,15 @@ bool LtcDevice::hotspot_find_channel_() {
   bool found = esp_wifi_scan_get_ap_records(&n, &rec) == ESP_OK && n > 0;
   esp_wifi_clear_ap_list();
   if (!found) {
-    ESP_LOGW(TAG, "Hotspot '%s' not found (2.4 GHz? hotspot screen open?)", hotspot_ssid_.c_str());
+    ESP_LOGW(TAG, "AP '%s' not found (2.4 GHz? phone hotspot screen open?)", ap_ssid_.c_str());
     return false;
   }
   channel_ = rec.primary;
-  ESP_LOGI(TAG, "Hotspot '%s' on channel %u, RSSI %d", hotspot_ssid_.c_str(), channel_, rec.rssi);
+  ESP_LOGI(TAG, "AP '%s' on channel %u, RSSI %d", ap_ssid_.c_str(), channel_, rec.rssi);
   return true;
 }
 
-// Beacon frames of the phone hotspot: the 8-byte timestamp right after the
+// Beacon frames of the AP: the 8-byte timestamp right after the
 // 24-byte MAC header is the AP's TSF, inserted by the radio hardware.
 void LtcDevice::promisc_cb_(void *buf, wifi_promiscuous_pkt_type_t type) {
   int64_t now = esp_timer_get_time();
@@ -192,14 +192,14 @@ void LtcDevice::promisc_cb_(void *buf, wifi_promiscuous_pkt_type_t type) {
   }
   if (len < 40 || p[0] != 0x80) return;  // beacon
   const uint8_t *bssid = p + 16;
-  // loop() changes the hotspot and BSSID: work on copies taken under the lock
+  // loop() changes the AP and BSSID: work on copies taken under the lock
   uint8_t want[6];
-  char ssid[sizeof(self->hs_ssid_)];
+  char ssid[sizeof(self->ap_ssid_raw_)];
   portENTER_CRITICAL(&self->lock_);
-  bool known = self->hs_bssid_known_;
-  memcpy(want, self->hs_bssid_, 6);
-  uint8_t sl = self->hs_ssid_len_;
-  memcpy(ssid, self->hs_ssid_, sl);
+  bool known = self->ap_bssid_known_;
+  memcpy(want, self->ap_bssid_, 6);
+  uint8_t sl = self->ap_ssid_raw_len_;
+  memcpy(ssid, self->ap_ssid_raw_, sl);
   portEXIT_CRITICAL(&self->lock_);
   if (known) {
     if (memcmp(bssid, want, 6) != 0) return;
@@ -209,11 +209,11 @@ void LtcDevice::promisc_cb_(void *buf, wifi_promiscuous_pkt_type_t type) {
     const uint8_t *ie = p + 36;
     if (ie[0] != 0 || ie[1] != sl || 38 + (int) sl > len || memcmp(ie + 2, ssid, sl) != 0) return;
     portENTER_CRITICAL(&self->lock_);
-    memcpy(self->hs_bssid_, bssid, 6);
-    self->hs_bssid_known_ = true;
+    memcpy(self->ap_bssid_, bssid, 6);
+    self->ap_bssid_known_ = true;
     portEXIT_CRITICAL(&self->lock_);
   }
-  if (self->probe_listen_) return;  // base probe: only "is the hotspot here", no samples
+  if (self->probe_listen_) return;  // base probe: only "is the AP here", no samples
   uint64_t tsf = 0;
   for (int i = 7; i >= 0; i--) tsf = (tsf << 8) | p[24 + i];
   Event e = {};
@@ -240,7 +240,7 @@ void LtcDevice::recv_cb_(const esp_now_recv_info_t *info, const uint8_t *data, i
     return;
   }
   if (len != (int) sizeof(ltc_core::Beacon)) return;
-  if (self->cfg_.role == Role::MASTER) return;  // a base does not follow another base
+  if (self->cfg_.role == Role::BASE) return;  // a base does not follow another base
   Event e = {};
   e.type = Event::BEACON;
   e.local_us = now;
@@ -280,12 +280,12 @@ void LtcDevice::send_beacon_() {
   b.origin_net = shared_origin_;
   b.seq = seq_++;
   int64_t prev = (b.seq > 0 && tx_stamp_seq_ == b.seq - 1) ? tx_stamp_ : 0;
-  bool tsf = base_tsf_shared_;
+  bool tsf = base_on_ap_shared_;
   bool valid = nm_valid_;
   if (tsf && prev != 0) prev = (int64_t) llround(nm_net_ + nm_rate_ * (double) (prev - nm_local_));
   b.prev_tx_net = prev;
   last_sent_seq_ = b.seq;
-  // hotspot timeline not measured yet: stay silent; ESP-NOW down: nothing to send on
+  // AP timeline not measured yet: stay silent; ESP-NOW down: nothing to send on
   bool send = !(tsf && !valid) && espnow_up_;
   if (send) espnow_sending_++;  // base_espnow_down_() waits for it
   portEXIT_CRITICAL(&lock_);

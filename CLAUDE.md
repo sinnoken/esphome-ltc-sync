@@ -11,7 +11,7 @@ ESPHome external component (`components/ltc_gen`): an ESP32 generates SMPTE LTC,
 ## Terminology
 
 - **AP**: any Wi-Fi access point whose beacons carry the TSF used as the time reference. A phone hotspot is one kind of AP, a router another; write "phone hotspot" only where the phone itself matters. Each AP has its own independent TSF, so a group must use one AP.
-- **base** / **receiver**: the two roles (code still says `MASTER` / `NODE` until #51).
+- **base** / **receiver**: the two roles (code: `Role::BASE` / `Role::RECEIVER`).
 - **online**: connected to the AP (the online phase of hybrid power mode).
 
 ## Goal and principles

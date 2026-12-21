@@ -217,7 +217,7 @@ TESTS.append(T("5", "設定同步（regression）", "fw", "F1", 20, [
 TESTS.append(T("R1", "ESP-NOW 對時（A 基地台、B espnow 接收器；regression）", "fw", "F1", 6, [
     P("在 A 的網頁 / HA 把 Role 選成 base（會自動重開機），按 Enter。"),
     X("A", r"Role: base \(applied after restart\)", 15), X("A", BOOT, 30, rel="prev"),
-    X("A", r"stats: base, (?:hotspot timeline|own clock), tc", 120, label="A 基地台狀態"),
+    X("A", r"stats: base, (?:(?:AP|ap|hotspot) timeline|own clock), tc", 120, label="A 基地台狀態"),
     P("在 B 的網頁 / HA 把 Time Source 選成 espnow（會自動重開機），按 Enter。"),
     X("B", r"Time source: espnow \(applied after restart\)", 15), X("B", BOOT, 30, rel="prev"),
     X("B", SYNCED, 120, label="B 聽到基地台並鎖定"),
@@ -233,15 +233,15 @@ TESTS.append(T("12", "Role / Time Source 切換", "fw", "F1", 15, [
     P("B 重開機後（上線），把 Time Source 選成 wifi，按 Enter。"),
     X("B", r"Time source: wifi \(applied after restart\)", 15), X("B", BOOT, 30, rel="prev"),
     X("B", r"stats: online \(beacon sync\)", 120, label="wifi 來源線上對時"),
-    P("把 Time Source 選成 hotspot，按 Enter。"),
-    X("B", r"Time source: hotspot \(applied after restart\)", 15), X("B", BOOT, 30, rel="prev"),
-    X("B", SYNCED, 90, label="hotspot 來源鎖定"),
+    P("把 Time Source 選成 ap，按 Enter。"),
+    X("B", r"Time source: (?:AP|ap|hotspot) \(applied after restart\)", 15), X("B", BOOT, 30, rel="prev"),
+    X("B", SYNCED, 90, label="AP 來源鎖定"),
     P("在 A 的網頁 / HA 把 Frame Rate 改成 24（基地台改設定，第 4 點只記錄）。完成按 Enter。"),
     X("A", r"Settings changed locally -> rev \d+, broadcasting", 30, soft=True, label="基地台改設定廣播（新行為）"),
     X("B", r"Adopting settings rev \d+", 90, soft=True, label="接收器套用（新行為）"),
     R("A"), X("A", r"Restored synced settings rev \d+ \(fps 24\)", 40, soft=True, label="基地台重開機後保留"),
     P("在 A 的網頁 / HA 把 Frame Rate 改回 25，按 Enter。"),
-], requires="R1 之後（A base、B espnow，手機熱點開）；結束時 A base、B hotspot", long=True,
+], requires="R1 之後（A base、B espnow，手機熱點開）；結束時 A base、B AP", long=True,
     doc="#12-role--time-source-switching"))
 
 TESTS.append(T("11", "對時視窗提早結束", "fw", "F1", 10, [
@@ -270,14 +270,14 @@ TESTS.append(T("9", "Power Mode：always_online 與 hybrid", "fw", "F1", 15, [
 ], requires="A、B 上線；USB 不保持上線的韌體", long=True, doc="#9-power-mode"))
 
 TESTS.append(T("13", "連不到 Wi-Fi 滿 2 分鐘進省電", "fw", "F1", 12, [
-    P("B（hotspot 或 espnow 來源皆可）重設並上線已鎖定（程式重設）。確認手機熱點開著，按 Enter。"),
+    P("B（AP 或 espnow 來源皆可）重設並上線已鎖定（程式重設）。確認手機熱點開著，按 Enter。"),
     R("B"), X("B", BOOT, 20), X("B", SYNCED, 60),
     P("關掉手機熱點，按 Enter。"),
     X("B", r"No Wi-Fi connection for 120 s", 200, label="離線滿 120 s"),
     X("B", LOWPOWER, 20, rel="prev", label="進省電"),
     N("B", r"Going online", 30),
     P("打開手機熱點，按 Enter。"),
-    X("B", r"stats: free-run \([01] min since sync\)", 1000, soft=True, label="熱點回來後在校正視窗重新對時"),
+    X("B", r"stats: free-run \([01] min since sync\)", 1000, soft=True, label="AP 回來後在校正視窗重新對時"),
     R("B"), X("B", BOOT, 20),
     P("B 上線後在網頁 / HA 把 Power Mode 選成 always_online；關掉手機熱點，按 Enter（觀察 4 分鐘）。"),
     N("B", r"No Wi-Fi connection for 120 s|" + LOWPOWER, 240, label="always_online 離線也不進省電"),
@@ -286,54 +286,54 @@ TESTS.append(T("13", "連不到 Wi-Fi 滿 2 分鐘進省電", "fw", "F1", 12, [
 ], requires="B 上線、已鎖定；USB 不保持上線的韌體（插 USB 那一條用 always_online 取代）", long=True,
     doc="#13-low-power-after-2-minutes-without-wi-fi"))
 
-TESTS.append(T("14", "接收器 auto：熱點與基地台切換", "fw", "F1", 20, [
+TESTS.append(T("14", "接收器 auto：AP 與基地台切換", "fw", "F1", 20, [
     P("準備（精簡版 F1 從 smoke 直接接到這裡，沒有 R1 / 12 的設定）：手機熱點開著；在 A 的網頁 / HA 把 Role 選成 base（會自動重開機），"
-      "按 Enter。若 A 已經是 base、跟著熱點，直接按 Enter。"),
-    X("A", r"stats: base, hotspot timeline, tc", 180, label="A 基地台跟著熱點（狀態 base, hotspot timeline）"),
-    P("在 B 的網頁 / HA 確認 Role = receiver、Time Source = hotspot（smoke 後的預設）；然後把 Time Source 選成 auto，按 Enter。"),
+      "按 Enter。若 A 已經是 base、跟著 AP，直接按 Enter。"),
+    X("A", r"stats: base, (?:AP|ap|hotspot) timeline, tc", 180, label="A 基地台跟著 AP（狀態 base, AP timeline）"),
+    P("在 B 的網頁 / HA 確認 Role = receiver、Time Source = ap（smoke 後的預設）；然後把 Time Source 選成 auto，按 Enter。"),
     X("B", r"Time source: auto \(applied after restart\)", 15), X("B", BOOT, 30, rel="prev"),
-    X("B", r"waiting for hotspot or base", 60, soft=True, label="還沒對到時的狀態字串"),
-    X("B", r"Time source: following the hotspot", 120, label="先跟熱點"),
-    P("關掉手機熱點，按 Enter（等 B 改跟基地台，最長 15 分鐘）。這一項結束時熱點保持關閉，接著做 16。"),
-    X("B", r"Time source: following the base \(ESP-NOW\)", 900, label="熱點消失後改跟基地台"),
+    X("B", r"waiting for (?:AP|ap|hotspot) or base", 60, soft=True, label="還沒對到時的狀態字串"),
+    X("B", r"Time source: following the (?:AP|ap|hotspot)", 120, label="先跟 AP"),
+    P("關掉手機熱點，按 Enter（等 B 改跟基地台，最長 15 分鐘）。這一項結束時 AP 保持關閉，接著做 16。"),
+    X("B", r"Time source: following the base \(ESP-NOW\)", 900, label="AP 消失後改跟基地台"),
     X("B", r"free-run \(\d+ min since sync, base\)", 300, label="Sync State 後面有 , base", soft=True),
-], requires="smoke 之後（A、B 同一次開機、熱點開）；開頭的準備步驟把 A 設成 base（取代 R1 / 12）；結束時熱點關著", long=True,
-    doc="#14-receiver-auto-hotspot-and-base-switching"))
+], requires="smoke 之後（A、B 同一次開機、AP 開）；開頭的準備步驟把 A 設成 base（取代 R1 / 12）；結束時 AP 關著", long=True,
+    doc="#14-receiver-auto-ap-and-base-switching"))
 
-TESTS.append(T("16", "基地台：熱點消失後沿用時間軸", "fw", "F1", 16, [
-    NOTE("接續 14：熱點關著，A 是 base。"),
-    X("A", r"stats: base, hotspot lost, free-run", 180, label="A 熱點消失後 free-run"),
+TESTS.append(T("16", "基地台：AP 消失後沿用時間軸", "fw", "F1", 16, [
+    NOTE("接續 14：AP 關著，A 是 base。"),
+    X("A", r"stats: base, (?:AP|ap|hotspot) lost, free-run", 180, label="A AP 消失後 free-run"),
     TCJ("A", 600, 0.3, label="A 10 分鐘 timecode 不跳號"),
     P("打開手機熱點，按 Enter（觀察 6 分鐘）。"),
-    X("A", r"Base: hotspot found, reconnecting|Base: following the hotspot timeline", 360, soft=True,
-      label="A 熱點回來後重新跟熱點"),
-    X("B", r"Time source: following the hotspot", 900, label="B（auto）回到跟熱點（14 的第 4 步）", soft=True),
-], requires="14 之後（熱點關著）；結束時熱點開著", long=True, doc="#16-base-keep-the-timeline-after-the-hotspot-disappears"))
+    X("A", r"Base: (?:AP|ap|hotspot) found, reconnecting|Base: following the (?:AP|ap|hotspot) timeline", 360, soft=True,
+      label="A AP 回來後重新跟 AP"),
+    X("B", r"Time source: following the (?:AP|ap|hotspot)", 900, label="B（auto）回到跟 AP（14 的第 4 步）", soft=True),
+], requires="14 之後（AP 關著）；結束時 AP 開著", long=True, doc="#16-base-keep-the-timeline-after-the-ap-disappears"))
 
-TESTS.append(T("15", "基地台：沒有熱點時當時鐘、熱點出現後切換（全組跳一次）", "fw", "F1", 12, [
+TESTS.append(T("15", "基地台：沒有 AP 時當時鐘、AP 出現後切換（全組跳一次）", "fw", "F1", 12, [
     P("關掉手機熱點，按 Enter（程式會重設 A）。B 保持 auto。"),
     R("A"), X("A", BOOT, 20),
-    X("A", r"stats: base, own clock", 120, label="A 沒熱點：自己當時鐘"),
+    X("A", r"stats: base, own clock", 120, label="A 沒 AP：自己當時鐘"),
     X("A", r"Base: no Wi-Fi for 30 s, broadcasting on channel \d+", 120, label="A 切到自己的無線電廣播"),
     X("B", r"stats: .*(?:base\)|locked yes)", 300, soft=True, label="B 跟著基地台"),
     P("打開手機熱點，按 Enter（觀察 5 分鐘）。"),
-    X("A", r"Base: hotspot found, reconnecting", 180, label="A 找到熱點"),
-    X("A", r"Base: following the hotspot timeline \(receivers jump once\)", 120, rel="prev", label="A 改跟熱點（全組跳一次）"),
-    X("A", r"stats: base, hotspot timeline", 60, rel="prev", label="Sync State: base, hotspot timeline"),
-    NOTE("手動項目：沒有熱點名稱的基地台（examples/ltc-master.yaml）不掃描，需要另一份韌體，不在腳本內。"),
-], requires="14、16 之後（A base、B auto）；結束時熱點開著", long=True,
-    doc="#15-base-act-as-clock-without-a-hotspot-switch-when-the-hotspot-appears-whole-group-jumps-once"))
+    X("A", r"Base: (?:AP|ap|hotspot) found, reconnecting", 180, label="A 找到 AP"),
+    X("A", r"Base: following the (?:AP|ap|hotspot) timeline \(receivers jump once\)", 120, rel="prev", label="A 改跟 AP（全組跳一次）"),
+    X("A", r"stats: base, (?:AP|ap|hotspot) timeline", 60, rel="prev", label="Sync State: base, AP timeline"),
+    NOTE("手動項目：沒有 AP 名稱的基地台（examples/ltc-master.yaml）不掃描，需要另一份韌體，不在腳本內。"),
+], requires="14、16 之後（A base、B auto）；結束時 AP 開著", long=True,
+    doc="#15-base-act-as-clock-without-an-ap-switch-when-the-ap-appears-whole-group-jumps-once"))
 
-TESTS.append(T("20", "時刻當 timecode（熱點模式）", "fw", "F1", 15, [
-    P("兩塊都換成 `time_of_day: \"true\"` 的韌體（本機 YAML 設 timezone 和 Mac 相同），熱點開著、能上網（SNTP）。按 Enter 後程式重設兩塊。"),
+TESTS.append(T("20", "時刻當 timecode（AP 模式）", "fw", "F1", 15, [
+    P("兩塊都換成 `time_of_day: \"true\"` 的韌體（本機 YAML 設 timezone 和 Mac 相同），AP 開著、能上網（SNTP）。按 Enter 後程式重設兩塊。"),
     R("A"), R("B"), X("A", BOOT, 20), X("B", BOOT, 20),
     X("A", r"Timecode anchored to time of day \(was off by -?\d+ ms\)", 480, label="A 對時刻"),
     TOD("A", 1.5, label="A timecode = Mac 當地時間"), TOD("B", 1.5, label="B timecode = Mac 當地時間"),
     P("關掉手機熱點 10 秒再打開，按 Enter（TSF 重設）。觀察 6 分鐘。"),
-    X("A", r"Timecode anchored to time of day", 360, soft=True, label="熱點重開後重新對時刻（偏差 > 2 幀才會印）"),
+    X("A", r"Timecode anchored to time of day", 360, soft=True, label="AP 重開後重新對時刻（偏差 > 2 幀才會印）"),
     TOD("A", 1.5), TOD("B", 1.5),
     NOTE("手動項目：兩塊接錄音機對齊、跨午夜、跑數小時、auto 接收器不自己對時刻，見 #20。"),
-], requires="time_of_day 韌體；這一項最後要刷回一般韌體", long=True, doc="#20-time-of-day-as-timecode-hotspot-mode"))
+], requires="time_of_day 韌體；這一項最後要刷回一般韌體", long=True, doc="#20-time-of-day-as-timecode-ap-mode"))
 
 TESTS.append(T("9b", "Power Mode：low_power（最後做，沒有 USB 保持上線就回不來）", "fw", "F1", 10, [
     P("B 上線；在 B 把 Power Mode 選成 low_power，按 Enter。⚠️ 之後 B 不再自己上線，要回 hybrid 得用 --erase-all 重燒（或用 usb_keeps_online: true 的韌體插 USB）。"),
@@ -341,7 +341,7 @@ TESTS.append(T("9b", "Power Mode：low_power（最後做，沒有 USB 保持上�
     X("B", LOWPOWER, 200, label="改 low_power 後離開上線"),
     R("B"), X("B", BOOT, 20),
     N("B", r"Going online", 120, label="重開機後不再自己上線"),
-    X("B", r"stats: (?:free-run|syncing|waiting for hotspot)", 150, label="省電狀態（含重開機後保留）"),
+    X("B", r"stats: (?:free-run|syncing|waiting for (?:AP|ap|hotspot))", 150, label="省電狀態（含重開機後保留）"),
 ], requires="其他 F1 項目全做完之後", long=True, doc="#9-power-mode"))
 
 # ---- firmware track, batch F2: LTC recordings (recorder, no custom circuit) ----
@@ -383,7 +383,7 @@ TESTS.append(T("4", "混合版切換：上線 -> 省電 -> 插 USB 回上線", "
 
 # ---- firmware track, batch F3: audio reference track step 2 (bare XIAO, no analog circuit) ----
 TESTS.append(T("AU1", "音訊：基地台送測試訊號、接收器開始播放", "fw", "F3", 6, [
-    P("A：Role = base、Audio = on；B：Time Source = espnow（或 hotspot，基地台跟熱點時）、Audio = on（選單會自動重開機）。"
+    P("A：Role = base、Audio = on；B：Time Source = espnow（或 AP，基地台跟 AP 時）、Audio = on（選單會自動重開機）。"
       "韌體要 log_stats: 10s；B 的 audio_pin 預設 GPIO7。設好後按 Enter，程式重設兩塊。"),
     R("A"), R("B"),
     X("A", r"Audio: sending the test signal", 30, label="A 開始送"),
@@ -487,7 +487,7 @@ TESTS.append(T("usb", "USB / 充電偵測腳（GPIO10）", "hw", "H3", 5, [
 TESTS.append(T("18", "LED 閃燈", "hw", "H3", 5, [
     P("載板的 LED（GPIO20）接好；node 已鎖定。"),
     ASK("鎖定後 LED 每 2 秒閃一下（約 60 ms）？"),
-    ASK("未鎖定（開機最初幾秒或沒有熱點）時 LED 熄滅？"),
+    ASK("未鎖定（開機最初幾秒或沒有 AP）時 LED 熄滅？"),
     ASK("（選用）led_mode: steady 重燒後恆亮？", soft=True),
 ], requires="載板 + LED", doc="#18-led-blink"))
 
@@ -536,7 +536,7 @@ BATCHES = {
     "H3": "硬體（Backlog，選用）：電流計 / 外殼 / PCB（清單）",
 }
 # run order inside F1 (state carries over between tests)
-# F1 batch = boot smoke check + hotspot/base switching scenario (decision 2026-12-21); the other F1-track
+# F1 batch = boot smoke check + AP/base switching scenario (decision 2026-12-21); the other F1-track
 # tests stay in the catalogue and run with --test, but are not in the batch.
 F1_ORDER = ["smoke", "14", "16", "15"]
 F1_OPTIONAL = ["19", "19b", "10", "5", "R1", "12", "11", "9", "13", "20", "9b"]  # not in the batch

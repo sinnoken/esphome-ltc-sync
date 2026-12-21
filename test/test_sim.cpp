@@ -1,4 +1,4 @@
-// Closed-loop simulation of a master + node over 24 h.
+// Closed-loop simulation of a base + node over 24 h.
 //
 // Simulated physics (all assumptions, see docs/dev/accuracy.md):
 //   * node crystal: +17 ppm static, AT-cut-like temperature curve
@@ -11,7 +11,7 @@
 //   * RMT: 8..12 µs restart gap between transactions, ISR stamp jitter 0..6 µs
 //
 // The error reported is the node's actual LTC frame start minus the ideal
-// frame start on the master's timebase.
+// frame start on the base's timebase.
 #include "../components/ltc_gen/ltc_core.h"
 
 #include <cstdio>
@@ -80,12 +80,12 @@ static Result run(const Scenario &sc, const Result *preload) {
     for (double t = 900 + sc.resync_s; t < sc.hours * 3600 + 10; t += sc.resync_s) windows.push_back({t, 3});
   size_t wi = 0;
   bool radio = false;
-  const double boot = 5e6;  // node boots 5 s after the master
+  const double boot = 5e6;  // node boots 5 s after the base
 
-  double T = 0;            // true time = master net (µs)
+  double T = 0;            // true time = base net (µs)
   double L = 7.77e6;       // node local clock (µs)
   double Tc = ambient(sc, 0);
-  // master beacons
+  // base beacons
   double next_beacon = 0;
   uint32_t seq = 0;
   int64_t prev_tx_net = 0;
@@ -170,7 +170,7 @@ static Result run(const Scenario &sc, const Result *preload) {
       b.seq = seq++;
       b.prev_tx_net = prev_tx_net;
       b.origin_net = 0;
-      prev_tx_net = (int64_t) (tx_end + env.latency(40));  // master's send callback stamp
+      prev_tx_net = (int64_t) (tx_end + env.latency(40));  // base's send callback stamp
       if (radio && T > boot && env.uni(0, 1) > 0.05) {
         double rx_T = tx_end + 1;
         double rx_local = L + (rx_T - T) * (1 + ppm_now() * 1e-6) + env.latency(50);

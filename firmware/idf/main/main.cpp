@@ -103,7 +103,7 @@ extern "C" void app_main(void) {
   const Board &hw = settings.board;
   ESP_LOGI(TAG, "settings: %s; role=%s source=%s ssid=\"%s\" channel=%u fps=%s start=%s group=\"%s\"",
            from_file ? "file" : "Kconfig defaults", ltc_params::role_name(cfg.role),
-           ltc_params::source_name(cfg.source), cfg.hotspot_ssid.c_str(), (unsigned) cfg.channel,
+           ltc_params::source_name(cfg.source), cfg.ap_ssid.c_str(), (unsigned) cfg.channel,
            fps_name(cfg.rate), settings.start_timecode.c_str(), cfg.sync_group.c_str());
   ESP_LOGI(TAG, "gpio ltc=%d line=%d pps=%d led=%d battery=%d audio=%d click=%d level=%s audio=%s", hw.pin,
            hw.line_pin, hw.pps_pin, hw.led_pin, hw.battery_pin, hw.audio_pin, hw.audio_click_pin,

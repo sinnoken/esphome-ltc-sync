@@ -27,7 +27,7 @@ static int failures = 0;
 static void test_defaults() {
   Config c;
   CHECK(validate(c) == nullptr, "defaults invalid: %s", validate(c));
-  CHECK(c.role == Role::NODE && c.source == Source::HOTSPOT, "role/source");
+  CHECK(c.role == Role::RECEIVER && c.source == Source::AP, "role/source");
   CHECK(c.rate == Rate::FPS_30, "fps");
   CHECK(c.initial_window_ms == 12000 && c.window_ms == 3000, "windows");
   CHECK(c.resync_ms == 600000, "resync");
@@ -51,8 +51,8 @@ static void test_validate() {
       {"window < 1 s", [](Config &c) { c.window_ms = 999; }, false},
       {"channel 13", [](Config &c) { c.channel = 13; }, true},
       {"channel 14", [](Config &c) { c.channel = 14; }, false},
-      {"ssid 32", [](Config &c) { c.hotspot_ssid = std::string(32, 'a'); }, true},
-      {"ssid 33", [](Config &c) { c.hotspot_ssid = std::string(33, 'a'); }, false},
+      {"ssid 32", [](Config &c) { c.ap_ssid = std::string(32, 'a'); }, true},
+      {"ssid 33", [](Config &c) { c.ap_ssid = std::string(33, 'a'); }, false},
       {"line without pin", [](Config &c) { c.output_level = 1; }, false},
       {"line with pin",
        [](Config &c) {
@@ -94,10 +94,13 @@ static void test_names() {
   CHECK(!parse_fps("60", &r) && !parse_fps("", &r), "bad fps accepted");
   CHECK(parse_level("mic") == 0 && parse_level("line") == 1 && parse_level("LINE") == -1, "levels");
   Role ro;
-  CHECK(parse_role("receiver", &ro) && ro == Role::NODE && parse_role("node", &ro) && ro == Role::NODE, "receiver");
-  CHECK(parse_role("base", &ro) && ro == Role::MASTER && parse_role("master", &ro) && ro == Role::MASTER, "base");
-  CHECK(!parse_role("Base", &ro) && strcmp(role_name(Role::MASTER), "base") == 0, "role names");
+  CHECK(parse_role("receiver", &ro) && ro == Role::RECEIVER && parse_role("node", &ro) && ro == Role::RECEIVER, "receiver");
+  CHECK(parse_role("base", &ro) && ro == Role::BASE && parse_role("master", &ro) && ro == Role::BASE, "base");
+  CHECK(!parse_role("Base", &ro) && strcmp(role_name(Role::BASE), "base") == 0, "role names");
   Source so;
+  CHECK(parse_source("ap", &so) && so == Source::AP && parse_source("hotspot", &so) && so == Source::AP &&  // compat-alias
+        std::string(source_name(Source::AP)) == "ap" && find_param("hotspot_ssid") == find_param("ap_ssid"),  // compat-alias
+        "ap source and the old hotspot names");  // compat-alias
   CHECK(parse_source("espnow", &so) && so == Source::ESPNOW && !parse_source("esp-now", &so), "sources");
   PowerMode pm;
   CHECK(parse_power_mode("low_power", &pm) && pm == PowerMode::LOW_POWER && !parse_power_mode("off", &pm), "power");
@@ -127,7 +130,7 @@ static void test_tables() {
   const size_t n = sizeof(PARAMS) / sizeof(PARAMS[0]);
   for (size_t i = 0; i < n; i++)
     for (size_t j = i + 1; j < n; j++) CHECK(strcmp(PARAMS[i].key, PARAMS[j].key) != 0, "dup %s", PARAMS[i].key);
-  const char *k[] = {keys::SETTINGS, keys::OUTPUT_LEVEL, keys::ALWAYS_ONLINE, keys::POWER_MODE, keys::HOTSPOT_SSID, keys::TEMP_MODEL};
+  const char *k[] = {keys::SETTINGS, keys::OUTPUT_LEVEL, keys::ALWAYS_ONLINE, keys::POWER_MODE, keys::AP_SSID, keys::TEMP_MODEL};
   for (size_t i = 0; i < 6; i++)
     for (size_t j = i + 1; j < 6; j++) CHECK(fnv1_hash(k[i]) != fnv1_hash(k[j]), "key hash clash %s", k[i]);
 }
@@ -169,9 +172,9 @@ static void test_store() {
   CHECK(!st.load(keys::TEMP_MODEL, &wrong), "loaded a record with another size");
   SsidRecord s{};
   strncpy(s.ssid, "wide", sizeof(s.ssid) - 1);
-  st.save(keys::HOTSPOT_SSID, s);
+  st.save(keys::AP_SSID, s);
   SsidRecord s2{};
-  CHECK(st.load(keys::HOTSPOT_SSID, &s2) && strcmp(s2.ssid, "wide") == 0, "ssid");
+  CHECK(st.load(keys::AP_SSID, &s2) && strcmp(s2.ssid, "wide") == 0, "ssid");
   st.flush();
   CHECK(st.flushes == 1, "flush");
 }

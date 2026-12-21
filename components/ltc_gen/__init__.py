@@ -1,5 +1,5 @@
 """ESPHome external component: SMPTE LTC generator synchronised to a phone
-hotspot's beacon TSF, an AP (source: wifi) or an ESP-NOW master."""
+AP's beacon TSF, an AP (source: wifi) or an ESP-NOW base."""
 
 import re
 
@@ -55,7 +55,8 @@ CONF_TIMECODE = "timecode"
 CONF_SOURCE = "source"
 CONF_SYNC_STATE = "sync_state"
 CONF_REFERENCE_AP = "reference_ap"
-CONF_HOTSPOT_SSID = "hotspot_ssid"
+CONF_AP_SSID = "ap_ssid"
+CONF_HOTSPOT_SSID = "hotspot_ssid"  # compat-alias: old name of ap_ssid, still accepted
 CONF_ONLINE_TIMEOUT = "online_timeout"
 CONF_ONLINE_AFTER_CHANGE = "online_after_change"
 CONF_USB_KEEPS_ONLINE = "usb_keeps_online"
@@ -77,12 +78,13 @@ CONF_AUDIO_PIN = "audio_pin"
 CONF_AUDIO_CLICK_PIN = "audio_click_pin"
 
 # receiver / base; node / master are the older names
-ROLES = {"receiver": Role.NODE, "base": Role.MASTER, "node": Role.NODE, "master": Role.MASTER}
+ROLES = {"receiver": Role.RECEIVER, "base": Role.BASE, "node": Role.RECEIVER, "master": Role.BASE}
 
 
 def _is_base(config):
     return config[CONF_ROLE] in ("base", "master")
-SOURCES = {"hotspot": Source.HOTSPOT, "espnow": Source.ESPNOW, "wifi": Source.WIFI, "auto": Source.AUTO}
+SOURCES = {"ap": Source.AP, "espnow": Source.ESPNOW, "wifi": Source.WIFI, "auto": Source.AUTO}
+SOURCES["hotspot"] = Source.AP  # compat-alias: old name of source ap
 # value = ltc_core::Rate enum
 FPS = {"24": 0, "25": 1, "29.97df": 2, "29.97": 2, "30": 3}
 NOMINAL = {0: 24, 1: 25, 2: 30, 3: 30}
@@ -192,9 +194,10 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_ROLE, default="receiver"): cv.one_of(*ROLES, lower=True),
             cv.Optional(CONF_FPS, default="30"): _fps,
             # receiver's time source, first-boot default; set_source() ("Time Source" select)
-            cv.Optional(CONF_SOURCE, default="hotspot"): cv.one_of(*SOURCES, lower=True),
-            cv.Optional(CONF_HOTSPOT_SSID): cv.ssid,
-            # hybrid (source: hotspot + wifi: component): stay online this long after boot
+            cv.Optional(CONF_SOURCE, default="ap"): cv.one_of(*SOURCES, lower=True),
+            cv.Optional(CONF_AP_SSID): cv.ssid,
+            cv.Optional(CONF_HOTSPOT_SSID): cv.ssid,  # compat-alias: old name of ap_ssid
+            # hybrid (source: ap + wifi: component): stay online this long after boot
             cv.Optional(CONF_ONLINE_TIMEOUT, default="30min"): cv.positive_time_period_milliseconds,
             # ... and go to low power this long after the last setting change
             cv.Optional(CONF_ONLINE_AFTER_CHANGE, default="2min"): cv.positive_time_period_milliseconds,
@@ -208,7 +211,7 @@ CONFIG_SCHEMA = cv.All(
             # nodes with the same sync_group share fps / jam / intervals over ESP-NOW
             cv.Optional(CONF_SETTINGS_SYNC, default=True): cv.boolean,
             cv.Optional(CONF_SYNC_GROUP, default="ltc"): cv.string_strict,
-            # hotspot: optional (scanned when omitted); espnow: must match the master
+            # AP: optional (scanned when omitted); espnow: must match the base
             cv.Optional(CONF_CHANNEL): cv.int_range(min=1, max=13),
             cv.Optional(CONF_INITIAL_WINDOW, default="12s"): cv.All(
                 cv.positive_time_period_milliseconds,
@@ -221,7 +224,7 @@ CONFIG_SCHEMA = cv.All(
             # one INFO line with the sensor values every N (serial log); 0s = off
             cv.Optional(CONF_LOG_STATS, default="0s"): cv.positive_time_period_milliseconds,
             # 0s = calibrate at boot (+ 1, 5, 15 min) and then free-run forever
-            # default: 10min (hotspot / espnow), 1min (wifi: the radio is on anyway)
+            # default: 10min (AP / espnow), 1min (wifi: the radio is on anyway)
             cv.Optional(CONF_RESYNC_INTERVAL): cv.positive_time_period_milliseconds,
             cv.Optional(CONF_TEMPERATURE_COMPENSATION, default=True): cv.boolean,
             cv.Optional(CONF_PERSIST_MODEL, default=True): cv.boolean,
@@ -311,15 +314,17 @@ CONFIG_SCHEMA = cv.All(
 
 def _final_validate(config):
     full = fv.full_config.get()
+    if CONF_AP_SSID in config and CONF_HOTSPOT_SSID in config:  # compat-alias
+        raise cv.Invalid("use ap_ssid only (hotspot_ssid is its old name)")  # compat-alias
     if not _is_base(config):
         if config[CONF_SOURCE] == "wifi" and "wifi" not in full:
-            raise cv.Invalid("ltc_gen source: wifi needs the 'wifi:' component (connect to the hotspot / router)")
-        if config[CONF_SOURCE] == "hotspot" and "wifi" not in full and CONF_HOTSPOT_SSID not in config:
-            raise cv.Invalid("source: hotspot without wifi needs hotspot_ssid (the name of your phone's hotspot)")
+            raise cv.Invalid("ltc_gen source: wifi needs the 'wifi:' component (connect to the AP / router)")
+        if config[CONF_SOURCE] in ("ap", "hotspot") and "wifi" not in full and CONF_AP_SSID not in config and CONF_HOTSPOT_SSID not in config:  # compat-alias
+            raise cv.Invalid("source: ap without wifi needs ap_ssid (the name of your phone's hotspot)")
     if "wifi" in full:
-        # Hybrid nodes switch wifi off in low-power mode; online nodes and masters
-        # run on set without Home Assistant or with the hotspot coming and going.
-        # A reboot would interrupt LTC (and, for a master, make every node jump).
+        # Hybrid nodes switch wifi off in low-power mode; online nodes and bases
+        # run on set without Home Assistant or with the AP coming and going.
+        # A reboot would interrupt LTC (and, for a base, make every node jump).
         api = full.get("api")
         if api is not None and api.get("reboot_timeout") and api["reboot_timeout"].total_milliseconds != 0:
             raise cv.Invalid("ltc_gen with wifi: set 'api: reboot_timeout: 0s' (a reboot interrupts LTC)")
@@ -393,8 +398,9 @@ async def to_code(config):
     cg.add(var.set_power_mode_default(POWER_MODES[mode]))
     cg.add(var.set_settings_sync(config[CONF_SETTINGS_SYNC]))
     cg.add(var.set_sync_group(config[CONF_SYNC_GROUP]))
-    if CONF_HOTSPOT_SSID in config:
-        cg.add(var.set_hotspot_ssid(config[CONF_HOTSPOT_SSID]))
+    ap_ssid = config.get(CONF_AP_SSID, config.get(CONF_HOTSPOT_SSID))  # compat-alias: old key
+    if ap_ssid is not None:
+        cg.add(var.set_ap_ssid(ap_ssid))
     if CONF_CHANNEL in config:
         cg.add(var.set_channel(config[CONF_CHANNEL]))
     cg.add(var.set_initial_window(config[CONF_INITIAL_WINDOW].total_milliseconds))

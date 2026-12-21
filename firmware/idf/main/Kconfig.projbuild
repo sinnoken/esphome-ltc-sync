@@ -4,44 +4,44 @@ menu "LTC node"
 
     choice LTC_ROLE
         prompt "Role"
-        default LTC_ROLE_NODE
+        default LTC_ROLE_RECEIVER
         help
             node: follows the time source and outputs LTC.
-            master: free-runs from boot and broadcasts its time over ESP-NOW.
+            base: free-runs from boot and broadcasts its time over ESP-NOW.
 
-        config LTC_ROLE_NODE
-            bool "receiver (node)"
-        config LTC_ROLE_MASTER
-            bool "base (master)"
+        config LTC_ROLE_RECEIVER
+            bool "receiver"
+        config LTC_ROLE_BASE
+            bool "base"
     endchoice
 
     choice LTC_SOURCE
         prompt "Time source (node)"
-        default LTC_SOURCE_HOTSPOT
+        default LTC_SOURCE_AP
         help
-            hotspot: passively capture the beacons of a phone hotspot (no password needed).
-            espnow: follow an ESP-NOW master. The Wi-Fi source of the ESPHome build is not
+            ap: passively capture the beacons of an AP, e.g. a phone hotspot (no password needed).
+            espnow: follow an ESP-NOW base. The Wi-Fi source of the ESPHome build is not
             supported natively.
 
-        config LTC_SOURCE_HOTSPOT
-            bool "hotspot"
+        config LTC_SOURCE_AP
+            bool "ap"
         config LTC_SOURCE_ESPNOW
             bool "espnow"
     endchoice
 
-    config LTC_HOTSPOT_SSID
-        string "Hotspot SSID (required for source hotspot)"
+    config LTC_AP_SSID
+        string "AP SSID (required for source ap)"
         default ""
         help
-            Name of the phone hotspot (max 32 bytes). Only the name is needed; the password
+            Name of the AP, e.g. a phone hotspot (max 32 bytes). Only the name is needed; the password
             is never used because beacons are captured passively.
 
     config LTC_CHANNEL
-        int "Wi-Fi channel (0 = scan for the hotspot)"
+        int "Wi-Fi channel (0 = scan for the AP)"
         range 0 13
         default 0
         help
-            ESP-NOW (node and master) needs 1..13 and must match on all devices.
+            ESP-NOW (receiver and base) needs 1..13 and must match on all devices.
 
     choice LTC_FPS
         prompt "Frame rate"
@@ -63,7 +63,7 @@ menu "LTC node"
         string "Start timecode (HH:MM:SS:FF)"
         default "00:00:00:00"
         help
-            Timecode at network time 0 (node) or at boot (master).
+            Timecode at network time 0 (node) or at boot (base).
             For 29.97 drop-frame, frames 00 and 01 of most minutes do not exist.
 
     config LTC_INITIAL_WINDOW_MS
@@ -143,7 +143,7 @@ menu "LTC node"
             help
                 Network to join, usually the phone hotspot (max 32 bytes). With a network the
                 firmware works like the ESPHome build (ltc-node.yaml): hybrid online / low-power
-                mode, hotspot name learned while online, SNTP time of day, wifi source, a base
+                mode, AP name learned while online, SNTP time of day, wifi source, a base
                 on the network. Empty: beacon capture / ESP-NOW only on the device's own radio.
                 Console keys: wifi_ssid, wifi_password, timezone.
 

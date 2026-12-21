@@ -4,7 +4,7 @@ The single entry point for functional tests: setup, the steps and pass criteria 
 
 ## Unified hardware test phase (from 2026-12-07)
 
-> Only risky items get a dedicated test (decision 2026-12-21); the other items are not tested separately and stay ⬜, observed in use. The circuits and features are simple: the dedicated hardware tests are the F1 smoke + hotspot/base switching, the F2 recording, F3 audio, R2b, H1 and H2. H3 is backlog.
+> Only risky items get a dedicated test (decision 2026-12-21); the other items are not tested separately and stay ⬜, observed in use. The circuits and features are simple: the dedicated hardware tests are the F1 smoke + AP/base switching, the F2 recording, F3 audio, R2b, H1 and H2. H3 is backlog.
 
 All tests not yet done on hardware are grouped into one hardware test phase with **two independent tracks**, each tied to a different version:
 
@@ -28,7 +28,7 @@ python3 tools/hwtest.py --compare rec.wav                              # only pr
 python3 tools/hwtest.py --batch F1 --simulate A=a.log --simulate B=b.log   # dry run from recorded logs, no hardware
 ```
 
-- **Test firmware** (identical on every board): `local/hwtest.yaml` includes `ltc-node.yaml` as a package and overrides only `log_stats: 10s`, `usb_keeps_online: false`, `low_battery_cutoff: 0`, `low_battery_warning: 0`, the local component and the hotspot credentials from `local/secrets.yaml` (`hotspot_ssid`, `hotspot_password`; `local/` is not in the repo). Audio tests use `local/hwtest-audio.yaml` (the same at `cpu_frequency: 160MHZ`). If `local/` is empty, create them like this:
+- **Test firmware** (identical on every board): `local/hwtest.yaml` includes `ltc-node.yaml` as a package and overrides only `log_stats: 10s`, `usb_keeps_online: false`, `low_battery_cutoff: 0`, `low_battery_warning: 0`, the local component and the AP credentials from `local/secrets.yaml` (`hotspot_ssid`, `hotspot_password`; `local/` is not in the repo). Audio tests use `local/hwtest-audio.yaml` (the same at `cpu_frequency: 160MHZ`). If `local/` is empty, create them like this:
 
   ```yaml
   # local/hwtest.yaml
@@ -69,8 +69,8 @@ Version under test: **v0.4.0** (the refactored parts only get a boot smoke check
 | 9 | Power Mode: always_online / hybrid | - (not tested separately, observed in use) | Automatic | v0.4.0 | ⬜ |
 | 13 | Low power after 2 minutes without Wi-Fi | - (not tested separately, observed in use) | Automatic | v0.4.0 | ⬜ |
 | 14 | Receiver auto | F1 | Automatic | v0.4.0 | ⬜ |
-| 16 | Base: keep the timeline after the hotspot disappears | F1 | Automatic (includes timecode with no jump) | v0.4.0 | ⬜ |
-| 15 | Base: act as clock without a hotspot, switch when the hotspot appears | F1 | Automatic | v0.4.0 | ⬜ |
+| 16 | Base: keep the timeline after the AP disappears | F1 | Automatic (includes timecode with no jump) | v0.4.0 | ⬜ |
+| 15 | Base: act as clock without an AP, switch when the AP appears | F1 | Automatic | v0.4.0 | ⬜ |
 | 20 | Time of day as timecode | - (not tested separately, observed in use) | Automatic (timecode = Mac local time) | v0.4.0 | ⬜ |
 | 9b | Power Mode: low_power (do last) | - (not tested separately, observed in use) | Automatic | v0.4.0 | ⬜ |
 | 1 | LTC output (fps values seen in the recording) | F2 | ltc_compare | v0.4.0 | ⬜ |
@@ -87,16 +87,16 @@ Rerunning R4 with the new firmware (after the temperature model began excluding 
 
 #### Batch F1: two XIAO boards + phone hotspot + Mac (all scriptable)
 
-Setup: A and B both run the test firmware (see above), connected to the Mac by USB, antennas attached; the phone hotspot is 2.4 GHz and the phone stays on the hotspot screen; two serial ports, A and B. **Scope (decision 2026-12-21)**: the batch is the boot smoke check plus the hotspot / base switching scenario (14, 16, 15) only. **Run in the order below** (`--batch F1` uses this order; the "End state" of each item is the precondition of the next).
+Setup: A and B both run the test firmware (see above), connected to the Mac by USB, antennas attached; the phone hotspot is 2.4 GHz and the phone stays on the hotspot screen; two serial ports, A and B. **Scope (decision 2026-12-21)**: the batch is the boot smoke check plus the AP / base switching scenario (14, 16, 15) only. **Run in the order below** (`--batch F1` uses this order; the "End state" of each item is the precondition of the next).
 
 | Order | Item | Board / settings | What you do | Script checks (log / Sync State) and timeout | Pass | End state |
 |---|---|---|---|---|---|---|
-| 1 | **smoke** | A, B: test firmware, hybrid, just reset; do not open the web page / HA | Hotspot on, Enter | boot log (`setup() finished` etc., 20 s); `Initial sync done, free-running` on each within 45 s; `stats: .*locked yes` 150 s; `stats: online, low power in N min`; none of `Guru Meditation`, `esp_now_init failed`, `rmt_new_tx_channel failed`, `Invalid configuration`, `Temperature sensor unavailable`, `took a long time` within 20 s; read back `Loaded temperature model` / `Restored synced settings` (only if the board has stored them; record only); visual: LED, Battery Voltage (skip if not connected) | Both boards lock within about 30 s, no errors | Both online, locked |
-| 2 | **14** auto | **Setup step (added when the batch was reduced; R1 / 12 no longer run before it)**: A: Role = base (restarts); B: Role receiver, Time Source hotspot (the default), then Time Source = auto | Hotspot on; set A Role = base and wait for `stats: base, hotspot timeline` (180 s); set B Time Source = auto; turn off the hotspot | `Time source: auto (applied after restart)`; `waiting for hotspot or base` (record); `Time source: following the hotspot`; after the hotspot is off `Time source: following the base (ESP-NOW)` (900 s); `free-run (N min since sync, base)` | Switches once in each direction | **Hotspot off** |
-| 3 | **16** Keep timeline after hotspot disappears | Continue 14 (hotspot off) | Wait 10 minutes; then turn on the hotspot | A `stats: base, hotspot lost, free-run` (180 s); A's `stats:` timecode over 10 minutes advances with the computer time with no jump > 0.3 s; after the hotspot is on A `Base: hotspot found, reconnecting` or `Base: following the hotspot timeline`; B `Time source: following the hotspot` (step 4 of 14) | A has no timecode jump | Hotspot on |
-| 4 | **15** No hotspot, act as clock | A base, B auto | Turn off the hotspot; the script resets A; turn on the hotspot again | A `stats: base, own clock`; `Base: no Wi-Fi for 30 s, broadcasting on channel N` (120 s); B follows the base (record); after the hotspot is on A `Base: hotspot found, reconnecting` (180 s) → `Base: following the hotspot timeline (receivers jump once)` → `stats: base, hotspot timeline` | One switch each way, the whole group jumps once | Hotspot on |
+| 1 | **smoke** | A, B: test firmware, hybrid, just reset; do not open the web page / HA | AP on, Enter | boot log (`setup() finished` etc., 20 s); `Initial sync done, free-running` on each within 45 s; `stats: .*locked yes` 150 s; `stats: online, low power in N min`; none of `Guru Meditation`, `esp_now_init failed`, `rmt_new_tx_channel failed`, `Invalid configuration`, `Temperature sensor unavailable`, `took a long time` within 20 s; read back `Loaded temperature model` / `Restored synced settings` (only if the board has stored them; record only); visual: LED, Battery Voltage (skip if not connected) | Both boards lock within about 30 s, no errors | Both online, locked |
+| 2 | **14** auto | **Setup step (added when the batch was reduced; R1 / 12 no longer run before it)**: A: Role = base (restarts); B: Role receiver, Time Source AP (the default), then Time Source = auto | AP on; set A Role = base and wait for `stats: base, AP timeline` (180 s); set B Time Source = auto; turn off the AP | `Time source: auto (applied after restart)`; `waiting for AP or base` (record); `Time source: following the AP`; after the AP is off `Time source: following the base (ESP-NOW)` (900 s); `free-run (N min since sync, base)` | Switches once in each direction | **AP off** |
+| 3 | **16** Keep timeline after AP disappears | Continue 14 (AP off) | Wait 10 minutes; then turn on the AP | A `stats: base, AP lost, free-run` (180 s); A's `stats:` timecode over 10 minutes advances with the computer time with no jump > 0.3 s; after the AP is on A `Base: AP found, reconnecting` or `Base: following the AP timeline`; B `Time source: following the AP` (step 4 of 14) | A has no timecode jump | AP on |
+| 4 | **15** No AP, act as clock | A base, B auto | Turn off the AP; the script resets A; turn on the AP again | A `stats: base, own clock`; `Base: no Wi-Fi for 30 s, broadcasting on channel N` (120 s); B follows the base (record); after the AP is on A `Base: AP found, reconnecting` (180 s) → `Base: following the AP timeline (receivers jump once)` → `stats: base, AP timeline` | One switch each way, the whole group jumps once | AP on |
 
-- **Setup note**: 14, 16, 15 used to run after R1 / 12, which left A = base and B = hotspot. From a fresh smoke run both boards are default receivers (hotspot source), so 14 starts with a prepare step (`hwtest.py`: set A Role = base, wait for `stats: base, hotspot timeline`; confirm B is Role receiver / Time Source hotspot before switching it to auto). The web page / HA is only reachable while a board is online (hybrid goes to low power after the idle timeout), so do the setup within 5 minutes of smoke, or reset the boards first. The hotspot must stay on until 14 asks to turn it off.
+- **Setup note**: 14, 16, 15 used to run after R1 / 12, which left A = base and B = AP. From a fresh smoke run both boards are default receivers (AP source), so 14 starts with a prepare step (`hwtest.py`: set A Role = base, wait for `stats: base, AP timeline`; confirm B is Role receiver / Time Source AP before switching it to auto). The web page / HA is only reachable while a board is online (hybrid goes to low power after the idle timeout), so do the setup within 5 minutes of smoke, or reset the boards first. The AP must stay on until 14 asks to turn it off.
 
 **Not tested separately (2026-12-21): observed in use.** The items below keep their procedures and stay runnable with `--test` (e.g. `--test 19,10`); they are not part of batch F1. Their original order and end states, for reference when running several together:
 
@@ -106,17 +106,17 @@ Setup: A and B both run the test firmware (see above), connected to the Mac by U
 | - | **19b** always_online stays online | B: after reset, set Power Mode to always_online, close the web page | Do it, close the web page | `Power mode: always_online`; no `No client connected for` or `Entering low-power mode` within 6 minutes; press "Enter Low Power" → `Power mode: hybrid` → `Entering low-power mode` | Still online after 5 minutes; the button can exit | B in low power |
 | - | **10** log_stats | A, B online | (Reset both so they come online, then do it) | Whole-line format regex (`stats: <state> \| tc … \| locked … \| ppm … \| sync err … us \| phase rms … us \| … C \| model …`) within 60 s; 4 lines with intervals of 8–12 s; visual: values match the web page / HA | Format and interval correct | Unchanged |
 | - | **5** Settings sync | A, B online, same sync group, `settings_sync` on | A changes Frame Rate to 30; B presses Enter Low Power; A changes to 24; (wait); the script resets B; A changes back to 25 | A `Settings changed locally -> rev N, broadcasting` (30 s); B `Adopting settings rev N from XXXXXXXX (fps 30)` (90 s, while online); in low power `(fps 24)` (up to 1020 s, the next calibration window); after reset `Restored synced settings rev N (fps 24)` | B applies the settings both online and in low power, kept after reboot | fps 25 |
-| - | **R1** ESP-NOW sync | A: Role = base; B: Time Source = espnow | Two menu operations (the board restarts automatically) | A `Role: base (applied after restart)`, `stats: base, (hotspot timeline\|own clock), tc`; B `Time source: espnow (applied after restart)`, `Initial sync done, free-running` (120 s), `locked yes` | B locks to the base | A base, B espnow |
-| - | **12** Role / Time Source | Continue R1 | B Enter Low Power; then select wifi → hotspot; A changes Frame Rate to 24 and back | `Entering low-power mode` → `stats: free-run.*locked yes` (espnow low power locked); `Time source: wifi (applied after restart)` → `stats: online \(beacon sync\)`; `Time source: hotspot …` → `Initial sync done`; base changes a setting (record): A `Settings changed locally`, B `Adopting settings rev`, A after reset `Restored synced settings rev N (fps 24)` | All three sources lock and are kept after reboot; point 4 is record only | A base, B hotspot |
+| - | **R1** ESP-NOW sync | A: Role = base; B: Time Source = espnow | Two menu operations (the board restarts automatically) | A `Role: base (applied after restart)`, `stats: base, (AP timeline\|own clock), tc`; B `Time source: espnow (applied after restart)`, `Initial sync done, free-running` (120 s), `locked yes` | B locks to the base | A base, B espnow |
+| - | **12** Role / Time Source | Continue R1 | B Enter Low Power; then select wifi → AP; A changes Frame Rate to 24 and back | `Entering low-power mode` → `stats: free-run.*locked yes` (espnow low power locked); `Time source: wifi (applied after restart)` → `stats: online \(beacon sync\)`; `Time source: ap …` → `Initial sync done`; base changes a setting (record): A `Settings changed locally`, B `Adopting settings rev`, A after reset `Restored synced settings rev N (fps 24)` | All three sources lock and are kept after reboot; point 4 is record only | A base, B AP |
 | - | **11** Window ends early | B already locked | B Enter Low Power, wait 7 minutes | `Entering low-power mode`; `stats: free-run .*sync err X us`, \|X\| <= 1000 (sync error did not get worse); visual: `syncing` in Sync State lasts about 1.5–2 s instead of 3 s | Window ends early, error not worse | B in low power |
 | - | **9** always_online / hybrid | A, B online; first set "Online Time After Power-on" to 5 | A selects always_online; press Enter Low Power | `Power mode: always_online`; `stats: online \(always\)`; no `Entering low-power mode` for 7 minutes; still `online (always)` after reset; button → `Power mode: hybrid` → `Entering low-power mode`; after reset `online, low power in N min` | All three states correct, kept after reboot | A hybrid online |
-| - | **13** Offline for 2 minutes | B online and locked (hotspot or espnow) | Turn off the hotspot; wait; turn on the hotspot; do another round with always_online | `No Wi-Fi connection for 120 s` (200 s) → `Entering low-power mode` → no `Going online`; after the hotspot returns `stats: free-run \([01] min since sync\)` (record); with always_online, 4 minutes offline does not enter low power | Low power after a full 2 minutes; always_online does not | B hybrid |
-| - | **20** Time of day as timecode | A, B switched to the `time_of_day: "true"` firmware, `timezone` same as the Mac | Turn off the hotspot for 10 seconds, then on | A `Timecode anchored to time of day (was off by N ms)` (480 s); the timecode in A's and B's `stats:` differs from Mac local time by <= 1.5 s; sync again after the hotspot is back on (record) | timecode = local time, whole group aligned | Must reflash the normal firmware |
-| - | **9b** low_power | B (normal firmware) | Select Power Mode = low_power | `Power mode: low_power`; `Entering low-power mode` (200 s); no `Going online` for 120 s after reset; `stats: free-run\|syncing\|waiting for hotspot` | No longer goes online by itself, kept after reboot | ⚠️ B cannot return to hybrid |
+| - | **13** Offline for 2 minutes | B online and locked (AP or espnow) | Turn off the AP; wait; turn on the AP; do another round with always_online | `No Wi-Fi connection for 120 s` (200 s) → `Entering low-power mode` → no `Going online`; after the AP returns `stats: free-run \([01] min since sync\)` (record); with always_online, 4 minutes offline does not enter low power | Low power after a full 2 minutes; always_online does not | B hybrid |
+| - | **20** Time of day as timecode | A, B switched to the `time_of_day: "true"` firmware, `timezone` same as the Mac | Turn off the AP for 10 seconds, then on | A `Timecode anchored to time of day (was off by N ms)` (480 s); the timecode in A's and B's `stats:` differs from Mac local time by <= 1.5 s; sync again after the AP is back on (record) | timecode = local time, whole group aligned | Must reflash the normal firmware |
+| - | **9b** low_power | B (normal firmware) | Select Power Mode = low_power | `Power mode: low_power`; `Entering low-power mode` (200 s); no `Going online` for 120 s after reset; `stats: free-run\|syncing\|waiting for AP` | No longer goes online by itself, kept after reboot | ⚠️ B cannot return to hybrid |
 
-- **Order note**: low battery (17) belongs to the hardware track and is not here. 9b always goes last: after selecting low_power, B never comes online by itself and there is no web page / HA to use. To return to hybrid, reflash with `esptool erase-flash` (this also clears the learned hotspot name and the temperature model), or plug USB into a board with `usb_keeps_online: true` firmware.
+- **Order note**: low battery (17) belongs to the hardware track and is not here. 9b always goes last: after selecting low_power, B never comes online by itself and there is no web page / HA to use. To return to hybrid, reflash with `esptool erase-flash` (this also clears the learned AP name and the temperature model), or plug USB into a board with `usb_keeps_online: true` firmware.
 - Manual part of item 11: the first window after boot (needs erase flash and reflash) and `online_idle_timeout: 0s` need a YAML change and reflash, and are not in the script. The script cannot see the window length today; it can only confirm indirectly using Sync State and sync err from the `stats:` line.
-- Item 15 with a base that has no hotspot name (`examples/ltc-master.yaml`), and the midnight crossing and two-node recording alignment of item 20, are not in the script. Do them manually following each item's text.
+- Item 15 with a base that has no AP name (`examples/ltc-master.yaml`), and the midnight crossing and two-node recording alignment of item 20, are not in the script. Do them manually following each item's text.
 
 #### Batch F2: one stereo recording (items 1, 3, 4, listen for 8)
 
@@ -142,7 +142,7 @@ Setup: test firmware (same as F1, `log_stats: 10s`, `usb_keeps_online: false`); 
 | 4a | **AU5** Audio output S/N (optional) | B GPIO7 (D5) through 1 kΩ + 100 nF (capacitor to GND) into one line-in channel; record 30 s playing, then turn Audio off on A and record 30 s of B's silence | Type in the RMS of both parts and the S/N | Recorded; no audible hiss, pops or dropouts |
 | 4 | **AU4** Click alignment of two nodes | B and C use firmware with `audio_click_pin` added (e.g. GPIO4 = D2); connect both pins + GND to a logic analyzer; `--port C=…` | C, B `audio rx: playing`; type in the click rising-edge difference (us); judge visually <= 1 ms | AR-3 (expected well under 1 ms) |
 
-- Channel: when B follows the base, it listens on the hotspot channel while online (hybrid), and listens on the same channel with its own radio while in low power. With audio on, the radio is not turned off, and there is one sync window every 10 seconds.
+- Channel: when B follows the base, it listens on the AP channel while online (hybrid), and listens on the same channel with its own radio while in low power. With audio on, the radio is not turned off, and there is one sync window every 10 seconds.
 - AR-1 (D itself): add `pps_pin` on the same board; the click pin should be 60 ms later than PPS (+ "LTC start mod 1 second", default 0). It is not in the script; measure it when a logic analyzer is at hand.
 - Whether 80 MHz is fast enough (open item in #4: "whether it runs at 80 MHz"): after AU2 passes at 160 MHz, run AU1–AU2 again with firmware at the default 80 MHz and record `decode` and `underrun`.
 
@@ -170,7 +170,7 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 ### Not covered by the script
 
 - Rerun R4 with the new firmware (heater, 35 minutes of continuous log).
-- Item 15 with a base without a hotspot name, item 20 midnight crossing and recording alignment, and the first window after boot in item 11.
+- Item 15 with a base without an AP name, item 20 midnight crossing and recording alignment, and the first window after boot in item 11.
 - Item 6 OTA is skipped (see that item).
 
 ## Principles
@@ -185,14 +185,14 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 ### Hardware
 
 - Two **Seeed XIAO ESP32C3** boards.
-- ⚠️ **Always attach the antenna.** The XIAO ESP32C3 has no antenna on the board, only a U.FL socket (next to the USB port). Attach the flexible antenna from the box and press until it clicks. Without the antenna, Wi-Fi range is only a few centimeters: in the first hardware test on 2026-12-06, the hotspot was received at only -80 to -88 dBm and kept dropping, and ESP-NOW received nothing. U.FL connectors do not tolerate repeated plugging, so avoid unplugging after attaching. Lay the antenna flat; do not fold it or press it under the board or metal.
+- ⚠️ **Always attach the antenna.** The XIAO ESP32C3 has no antenna on the board, only a U.FL socket (next to the USB port). Attach the flexible antenna from the box and press until it clicks. Without the antenna, Wi-Fi range is only a few centimeters: in the first hardware test on 2026-12-06, the AP was received at only -80 to -88 dBm and kept dropping, and ESP-NOW received nothing. U.FL connectors do not tolerate repeated plugging, so avoid unplugging after attaching. Lay the antenna flat; do not fold it or press it under the board or metal.
 - Wiring: no resistors or capacitors are needed during development, see [verify.md component-free wiring](verify.md#component-free-wiring-for-development-functional-tests-only). For wireless and clock tests only (R1–R4, item 2), connect nothing: USB is enough.
 
 ### Build and flash
 
 - The tools are installed in `.tools/` inside the repo (not in the repo's git; delete the folder to remove everything): `tools/setup_env.sh` creates the Python environment (the ESPHome version automatically matches CI). Run `source tools/env.sh` in every new terminal. On the first build, ESPHome downloads ESP-IDF and the toolchain (about 3 GB) to `.tools/idf`.
 - Use the same ESPHome version as CI (`ESPHOME_VERSION` in `.github/workflows/ci.yml`). The root YAML uses the local component: `esphome -s ltc_source components run ltc-node.yaml`.
-- **Do not put hotspot credentials in the repo.** Keep local test files in `local/` inside the repo (already in `.gitignore`): copy `ltc-node.yaml` to `local/hotspot-test.yaml`, add `ssid` / `password` under `wifi:`, and build with `esphome -s ltc_source ../components run local/hotspot-test.yaml`. The log files of `tools/serial_log.py` (`log_*.txt`) are also not committed.
+- **Do not put AP credentials in the repo.** Keep local test files in `local/` inside the repo (already in `.gitignore`): copy `ltc-node.yaml` to `local/hotspot-test.yaml`, add `ssid` / `password` under `wifi:`, and build with `esphome -s ltc_source ../components run local/hotspot-test.yaml`. The log files of `tools/serial_log.py` (`log_*.txt`) are also not committed.
 - When the network blocks github.com (the ESP-IDF framework and tools are both downloaded from GitHub Releases):
   - Use the Espressif mirror for the tools: `export IDF_GITHUB_ASSETS="dl.espressif.com/github_assets"`.
   - Download the framework file `esp-idf-v<version>.tar.xz` (a Release of `esphome-libs/esp-idf`) from elsewhere, start a local HTTP server, and point ESPHome to it: `export ESPHOME_IDF_FRAMEWORK_MIRRORS="http://127.0.0.1:8765/esp-idf-v{VERSION}.tar.xz"`.
@@ -225,7 +225,7 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 | ID | Item | Status |
 |---|---|---|
 | 1 | LTC output | ⬜ |
-| 2 | Hotspot sync | ✅ 2026-12-06 (reconfirmed with the antenna attached, LED not connected) |
+| 2 | AP sync | ✅ 2026-12-06 (reconfirmed with the antenna attached, LED not connected) |
 | 3 | Two nodes in sync | ⬜ |
 | 4 | Hybrid switching | ⬜ |
 | 5 | Settings sync | ✅ 2026-12-06 |
@@ -237,17 +237,17 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 | 11 | Sync window ends early | ⬜ (not yet tested on hardware) |
 | 12 | Role / Time Source switching | ⬜ (not yet tested on hardware) |
 | 13 | Low power after 2 minutes without Wi-Fi | ⬜ (not yet tested on hardware) |
-| 14 | Receiver auto: hotspot and base switching | ⬜ (implemented and compiled, not yet tested on hardware) |
-| 15 | Base: act as clock without a hotspot, switch when the hotspot appears (whole group jumps once) | ⬜ (implemented and compiled, not yet tested on hardware) |
-| 16 | Base: keep the timeline after the hotspot disappears | ⬜ (implemented and compiled, not yet tested on hardware) |
+| 14 | Receiver auto: AP and base switching | ⬜ (implemented and compiled, not yet tested on hardware) |
+| 15 | Base: act as clock without an AP, switch when the AP appears (whole group jumps once) | ⬜ (implemented and compiled, not yet tested on hardware) |
+| 16 | Base: keep the timeline after the AP disappears | ⬜ (implemented and compiled, not yet tested on hardware) |
 | 17 | Low battery protection | ⬜ (implemented and compiled, not yet tested on hardware) |
 | 18 | LED blink | ⬜ (implemented and compiled, not yet tested on hardware) |
 | 19 | No client for 5 minutes goes to low power | ⬜ (implemented and compiled, not yet tested on hardware) |
-| 20 | Time of day as timecode (hotspot mode) | ⬜ (implemented and compiled, not yet tested on hardware) |
+| 20 | Time of day as timecode (AP mode) | ⬜ (implemented and compiled, not yet tested on hardware) |
 | R1 | ESP-NOW sync | ✅ 2026-12-06 |
 | R2 | ESP-NOW bandwidth baseline | ✅ 2026-12-06 (baseline recorded) |
 | R2b | PHY rate, signal strength, and saturation sweep (audio packet shape) | ⬜ (tool ready, not yet tested on hardware) |
-| R3 | Reference loss and recovery | ✅ 2026-12-06 (ESP-NOW and hotspot versions; a bug was found and fixed in the hotspot version) |
+| R3 | Reference loss and recovery | ✅ 2026-12-06 (ESP-NOW and AP versions; a bug was found and fixed in the AP version) |
 | R4 | Temperature compensation (reading, save, load) | ✅ 2026-12-06 |
 | R5 | ESP-NOW timestamps (two-step and hardware receive time) | ✅ 2026-12-06 |
 | A1 | Whether the codec runs on the C3 (experiment 1) | ✅ 2026-12-06 (subjective audio quality not tested) |
@@ -262,15 +262,15 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 - Steps: connect one node to line-in with the component-free wiring and record for 1–2 minutes. Decode with DaVinci Resolve's *Update Timecode from Audio Track*, or with `ltc_compare.py` (the same node on both left and right channels).
 - Pass: continuous timecode decodes, and the fps matches the setting (try 24 / 25 / 29.97DF / 30 once each; switch with Frame Rate in HA).
 
-### 2. Hotspot sync
+### 2. AP sync
 
 - Steps: turn on the phone hotspot (2.4 GHz; on iPhone, turn on "Maximize Compatibility" and stay on the Personal Hotspot screen), boot the node, and watch the serial port.
 - Expected log:
-  - Without `wifi:` (not online, `hotspot_ssid` written in the YAML): "Hotspot '…' on channel …" → "Initial sync done, free-running".
-  - Hybrid (online, already connected to the hotspot): "Initial sync done, free-running" appears directly (it reuses the Wi-Fi connection's channel and does not print the Hotspot line).
+  - Without `wifi:` (not online, `ap_ssid` written in the YAML): "AP '…' on channel …" → "Initial sync done, free-running".
+  - Hybrid (online, already connected to the AP): "Initial sync done, free-running" appears directly (it reuses the Wi-Fi connection's channel and does not print the AP line).
   - In both cases the LED turns on.
 - Pass: locked within about 30 seconds after boot (LT-2). After v0.3.0 ended the sync window early, boot to "Initial sync done" measured 26 seconds (19:33:42 → 19:34:08), down from 29.3 seconds.
-- Common logs on failure: "Hotspot '…' not found (2.4 GHz? hotspot screen open?)", "No beacons from hotspot '…' yet". In hybrid, when it cannot connect, Wi-Fi reports "No matching network found" or "Probe Request Unsuccessful" (hotspot off, not on 2.4 GHz, or no antenna attached).
+- Common logs on failure: "AP '…' not found (2.4 GHz? phone hotspot screen open?)", "No beacons from AP '…' yet". In hybrid, when it cannot connect, Wi-Fi reports "No matching network found" or "Probe Request Unsuccessful" (AP off, not on 2.4 GHz, or no antenna attached).
 
 ### 3. Two nodes in sync
 
@@ -283,7 +283,7 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 
 - Steps: boot the hybrid online → press "Enter Low Power" in HA (or wait for `online_timeout`) → plug in the computer's USB. Can be recorded together with item 3.
 - Power: the test must start with no computer USB connected (see item 3); plug it in only in the last step, and confirm it returns to online.
-- Expected log: "Entering low-power mode (hotspot '…', channel …)" → "Going online (Wi-Fi, API, OTA)".
+- Expected log: "Entering low-power mode (AP '…', channel …)" → "Going online (Wi-Fi, API, OTA)".
 - Pass: the LTC recording is not interrupted and has no timecode jump across the switch; HA shows the device offline during low power.
 
 ### 5. Settings sync
@@ -293,7 +293,7 @@ Not tested separately (2026-12-21): observed in use.
 - Steps: with both nodes online, change Frame Rate in HA on A; then put B in low power, change it once more on A, and wait for B's next sync.
 - Expected log: A "Settings changed locally -> rev N, broadcasting", B "Adopting settings rev N from …".
 - Power: B must enter low power, same as item 3.
-- Simulating a settings change (no HA needed): both nodes use the local test config (ltc-node.yaml plus hotspot credentials and a logger.log line). Six minutes after boot, A uses `id(ltc).set_fps("30")` to simulate HA changing fps. B sets `online_timeout` to 3 minutes, `resync_interval` to 2 minutes, and `usb_keeps_online: false`, so it enters low power even while plugged into USB.
+- Simulating a settings change (no HA needed): both nodes use the local test config (ltc-node.yaml plus AP credentials and a logger.log line). Six minutes after boot, A uses `id(ltc).set_fps("30")` to simulate HA changing fps. B sets `online_timeout` to 3 minutes, `resync_interval` to 2 minutes, and `usb_keeps_online: false`, so it enters low power even while plugged into USB.
 - Timing note: for the first 15 minutes after boot, a node in low power only wakes at the 1 / 5 / 15 minute calibration windows. So B does not apply the setting at the next `resync_interval`, but at the next calibration window. After 15 minutes it is one sync interval.
 - Pass: B applies the new fps (within the slowest sync interval in low power, or the next calibration window within 15 minutes of boot); the settings are still there after both nodes reboot ("Restored synced settings rev N"). A settings change is written to flash immediately, so it must also survive a direct power cut and restart.
 
@@ -321,7 +321,7 @@ Not tested separately (2026-12-21): observed in use.
 
 - Steps:
   1. Boot the hybrid online and set "Power Mode" to `always_online` in HA. Wait past `online_timeout` (you can first shorten Online Time After Power-on) and the "after the last settings change" time, and confirm it does not enter low power. Then press "Enter Low Power". Reboot once and check whether the mode is kept.
-  2. Select `low_power`: confirm it no longer goes online when the time is up (it stays online when plugged into the computer's USB); the setting is kept after reboot, and the node does not go online after boot (when the hotspot name is known).
+  2. Select `low_power`: confirm it no longer goes online when the time is up (it stays online when plugged into the computer's USB); the setting is kept after reboot, and the node does not go online after boot (when the AP name is known).
   3. Select `hybrid`: it returns to staying online for a while after boot, then low power.
 - Expected: in `always_online`, Sync State shows "online (always)" (once synced) and the log shows "Power mode: always_online". Pressing "Enter Low Power" first changes the mode back to `hybrid` (log "Power mode: hybrid") and then enters low power. When changed to `low_power`, the log shows "Power mode: low_power". The mode is stored in flash per node and is not synced.
 - Pass: during `always_online` it stays online and HA does not go offline; the button can exit; all three modes are kept after reboot; `low_power` no longer goes online by itself. An iPhone hotspot is not shut down when no other device is connected.
@@ -346,12 +346,12 @@ Not tested separately (2026-12-21): observed in use.
 
 Not tested separately (2026-12-21): observed in use.
 
-- Setup: three boards (one base, two receivers) or two boards swapping roles; phone hotspot on, all boards connected to the same hotspot (`ltc-node.yaml`; a base with a hotspot follows the hotspot and broadcasts using the hotspot time).
+- Setup: three boards (one base, two receivers) or two boards swapping roles; phone hotspot on, all boards connected to the same AP (`ltc-node.yaml`; a base with an AP follows the AP and broadcasts using the AP time).
 - Steps:
-  1. On one board, select "Role" `base` in HA. The log shows "Role: base (applied after restart)", and about 1 second later it restarts automatically. After the restart, Role shows `base` and Sync State shows "base, hotspot timeline" (when the hotspot is reachable; without a hotspot it is "base, own clock"). Change it back to `receiver`, which also restarts and is kept.
-  2. On another board, select "Time Source" `espnow`: the log shows "Time source: espnow (applied after restart)", and the setting is kept after the restart. While online (connected to the hotspot) it should hear the base and lock. Then select `wifi` and `hotspot` once each, and confirm both are kept after reboot.
+  1. On one board, select "Role" `base` in HA. The log shows "Role: base (applied after restart)", and about 1 second later it restarts automatically. After the restart, Role shows `base` and Sync State shows "base, AP timeline" (when the AP is reachable; without an AP it is "base, own clock"). Change it back to `receiver`, which also restarts and is kept.
+  2. On another board, select "Time Source" `espnow`: the log shows "Time source: espnow (applied after restart)", and the setting is kept after the restart. While online (connected to the AP) it should hear the base and lock. Then select `wifi` and `ap` once each, and confirm both are kept after reboot.
   3. The `espnow` receiver enters low power (press "Enter Low Power" or wait for `online_timeout`): after Wi-Fi is off, it still receives the base's beacon in every sync window, using the channel learned while online.
-  4. Change Frame Rate on the base and note whether it is kept after the restart (the base takes part in settings sync on the hotspot timeline, so it is expected to be kept and synced to the receivers; this is new behavior and not yet verified on hardware).
+  4. Change Frame Rate on the base and note whether it is kept after the restart (the base takes part in settings sync on the AP timeline, so it is expected to be kept and synced to the receivers; this is new behavior and not yet verified on hardware).
 - Expected: Role / Time Source are stored in flash per board and not synced (changing one board leaves the others unchanged); each of the three Time Sources syncs; LTC is not interrupted other than by the switching restart.
 - Pass: both settings can be changed and are kept after reboot; the `espnow` receiver locks both online and in low power. Point 4 is record only and not counted as a failure (details are in item 15).
 
@@ -359,46 +359,46 @@ Not tested separately (2026-12-21): observed in use.
 
 Not tested separately (2026-12-21): observed in use.
 
-- Steps: boot the hybrid (any Time Source, including `espnow`) online and synced, turn off the phone hotspot (or take the node somewhere it cannot receive it), and wait 2 minutes. Then turn the hotspot on again and confirm it returns to online / sync. Also test: in the same situation with the computer's USB plugged in (or `power_mode: always_online`), confirm it does not enter low power.
+- Steps: boot the hybrid (any Time Source, including `espnow`) online and synced, turn off the phone hotspot (or take the node somewhere it cannot receive it), and wait 2 minutes. Then turn the AP on again and confirm it returns to online / sync. Also test: in the same situation with the computer's USB plugged in (or `power_mode: always_online`), confirm it does not enter low power.
 - Expected log: "No Wi-Fi connection for 120 s", then "Entering low-power mode". It does not enter low power with USB plugged in, charging, OTA, or `always_online`.
-- Pass: after the hotspot has been off for a full 2 minutes, it enters low power by itself and keeps syncing (no need to wait for `online_timeout`), and LTC is not interrupted; with a stay-online condition, it does not enter low power.
+- Pass: after the AP has been off for a full 2 minutes, it enters low power by itself and keeps syncing (no need to wait for `online_timeout`), and LTC is not interrupted; with a stay-online condition, it does not enter low power.
 
-### 14. Receiver auto: hotspot and base switching
+### 14. Receiver auto: AP and base switching
 
 - Status: implemented and compiled, not yet tested on hardware.
-- Setup: three boards (one base, two receivers); set the receivers' Time Source to `auto` (changing it restarts automatically); phone hotspot on, and the base placed where it can receive the hotspot.
+- Setup: three boards (one base, two receivers); set the receivers' Time Source to `auto` (changing it restarts automatically); phone hotspot on, and the base placed where it can receive the AP.
 - Steps:
-  1. Boot a receiver and watch the log and Sync State: before it is synced after boot, it shows "waiting for hotspot or base"; after it syncs to the hotspot, the log shows "Time source: following the hotspot".
+  1. Boot a receiver and watch the log and Sync State: before it is synced after boot, it shows "waiting for AP or base"; after it syncs to the AP, the log shows "Time source: following the AP".
   2. Turn off the phone hotspot and wait a few sync windows: the receiver switches to following the base, the log shows "Time source: following the base (ESP-NOW)", and the timecode jumps once. In free-run, Sync State ends with ", base".
-  3. While following the base, note how often it scans for the hotspot (once every 6th window, about 2 seconds each).
-  4. Turn the hotspot on again: after the next scan finds the hotspot, the log shows "Time source: following the hotspot" and the timecode jumps once more.
-  5. Channel when there is no hotspot: note that it uses the channel of the last hotspot (the cases of then using `channel:` and then using 1 can be tested with a new board or erase flash).
-- Expected: when a hotspot beacon is in the window, only the hotspot is used; the base is used only when there is none; each switch between the two sources jumps once, with no back-and-forth flapping.
+  3. While following the base, note how often it scans for the AP (once every 6th window, about 2 seconds each).
+  4. Turn the AP on again: after the next scan finds the AP, the log shows "Time source: following the AP" and the timecode jumps once more.
+  5. Channel when there is no AP: note that it uses the channel of the last AP (the cases of then using `channel:` and then using 1 can be tested with a new board or erase flash).
+- Expected: when an AP beacon is in the window, only the AP is used; the base is used only when there is none; each switch between the two sources jumps once, with no back-and-forth flapping.
 - Pass: both directions switch, each with only one jump, LTC is not interrupted; all receivers are still aligned after switching.
 - Test result: (not tested)
 
-### 15. Base: act as clock without a hotspot, switch when the hotspot appears (whole group jumps once)
+### 15. Base: act as clock without an AP, switch when the AP appears (whole group jumps once)
 
 - Status: implemented and compiled, not yet tested on hardware.
-- Setup: `ltc-node.yaml`, with at least one base and one receiver (the receiver can be `espnow` or `auto`); the base has already learned the hotspot name (connected to the hotspot once), or `hotspot_ssid` is set in the YAML.
+- Setup: `ltc-node.yaml`, with at least one base and one receiver (the receiver can be `espnow` or `auto`); the base has already learned the AP name (connected to the AP once), or `ap_ssid` is set in the YAML.
 - Steps:
-  1. With the hotspot off, boot the base: Sync State shows "base, own clock". The ESPHome base logs "Base: no Wi-Fi for 30 s, broadcasting on channel N" after 30 seconds without Wi-Fi, and the receivers lock to the base.
-  2. Turn on the hotspot: the base searches about every 60 seconds (broadcast pauses for about 2 seconds). When it finds the hotspot, the log shows "Base: hotspot found, reconnecting" and Home Assistant comes back.
-  3. Until the first sync window succeeds (about 12 seconds), the base's LTC output is paused. After success, the log shows "Base: following the hotspot timeline (receivers jump once)", Sync State becomes "base, hotspot timeline", the whole group's timecode jumps once and is aligned afterwards, and the receivers re-pair automatically.
-  4. On the hotspot timeline, change Frame Rate on the base: it is kept after restart and synced to the receivers; pressing Jam restarts the whole group together.
+  1. With the AP off, boot the base: Sync State shows "base, own clock". The ESPHome base logs "Base: no Wi-Fi for 30 s, broadcasting on channel N" after 30 seconds without Wi-Fi, and the receivers lock to the base.
+  2. Turn on the AP: the base searches about every 60 seconds (broadcast pauses for about 2 seconds). When it finds the AP, the log shows "Base: AP found, reconnecting" and Home Assistant comes back.
+  3. Until the first sync window succeeds (about 12 seconds), the base's LTC output is paused. After success, the log shows "Base: following the AP timeline (receivers jump once)", Sync State becomes "base, AP timeline", the whole group's timecode jumps once and is aligned afterwards, and the receivers re-pair automatically.
+  4. On the AP timeline, change Frame Rate on the base: it is kept after restart and synced to the receivers; pressing Jam restarts the whole group together.
   5. With `time_id` (SNTP) and no origin yet for this group: the log "Timecode anchored to time of day (group origin)" appears only once.
-  6. A base with no hotspot name at all (for example `examples/ltc-master.yaml`): confirm it never scans, and Sync State stays "base, own clock".
-- Expected: Sync State and the log appear in the order above; the whole group jumps only once; a base without a hotspot name behaves as before.
-- Pass: after switching, the timecode is the same on the base, the receivers, and the receivers that follow the hotspot.
+  6. A base with no AP name at all (for example `examples/ltc-master.yaml`): confirm it never scans, and Sync State stays "base, own clock".
+- Expected: Sync State and the log appear in the order above; the whole group jumps only once; a base without an AP name behaves as before.
+- Pass: after switching, the timecode is the same on the base, the receivers, and the receivers that follow the AP.
 - Test result: (not tested)
 
-### 16. Base: keep the timeline after the hotspot disappears
+### 16. Base: keep the timeline after the AP disappears
 
 - Status: implemented and compiled, not yet tested on hardware.
-- Setup: same as item 15 after step 3, with the base on the hotspot timeline ("base, hotspot timeline").
-- Steps: turn off the phone hotspot and keep recording the log and Sync State for tens of minutes (including the switch to its own radio after 30 seconds and the hotspot search every 60 seconds); then turn the hotspot on again and see whether the base returns to the hotspot.
-- Expected: Sync State becomes "base, hotspot lost, free-run", the timecode does not jump, the ESP-NOW broadcast is not interrupted, and receivers following the base are unaffected; after the hotspot returns, the base re-calibrates to the hotspot.
-- Pass: the timecode on both the base and the receivers has no jump while the hotspot is gone. When a phone hotspot comes back its TSF restarts from zero, so one jump on its return is expected today (continuity across a restart is #11, Backlog).
+- Setup: same as item 15 after step 3, with the base on the AP timeline ("base, AP timeline").
+- Steps: turn off the phone hotspot and keep recording the log and Sync State for tens of minutes (including the switch to its own radio after 30 seconds and the AP search every 60 seconds); then turn the AP on again and see whether the base returns to the AP.
+- Expected: Sync State becomes "base, AP lost, free-run", the timecode does not jump, the ESP-NOW broadcast is not interrupted, and receivers following the base are unaffected; after the AP returns, the base re-calibrates to the AP.
+- Pass: the timecode on both the base and the receivers has no jump while the AP is gone. When a phone hotspot comes back its TSF restarts from zero, so one jump on its return is expected today (continuity across a restart is #11, Backlog).
 - Test result: (not tested)
 
 ### 17. Low battery protection
@@ -441,7 +441,7 @@ Not tested separately (2026-12-21): observed in use.
 - Pass: the behavior in each case is as expected.
 - Test result: (not tested)
 
-### 20. Time of day as timecode (hotspot mode)
+### 20. Time of day as timecode (AP mode)
 
 Not tested separately (2026-12-21): observed in use.
 
@@ -464,7 +464,7 @@ The procedures and results are all in `local/test-results/2026-12-06.md` (local 
 
 - R1 ESP-NOW sync: ✅, 30/30 samples per window with the antenna attached, 1 and 5 minute calibration succeeded. Procedure and results (local record 2026-12-06, not in the repo)
 - R2 ESP-NOW bandwidth baseline: ✅ recorded, 1M / 11M have almost no packet loss, OFDM rates have 0.5–1.2 % packet loss at -31 dBm. Procedure and results (local record 2026-12-06, not in the repo)
-- R3 Reference loss and recovery: ✅ ESP-NOW and hotspot versions, the node reconnects by itself without a reboot. Procedure and results (local record 2026-12-06, not in the repo)
+- R3 Reference loss and recovery: ✅ ESP-NOW and AP versions, the node reconnects by itself without a reboot. Procedure and results (local record 2026-12-06, not in the repo)
 - R4 Temperature compensation: ✅ heater procedure, it saves and loads back (coefficients match); not rerun with the new firmware. Procedure and results (local record 2026-12-06, not in the repo)
 - R5 ESP-NOW timestamps: hardware receive timestamp jitter about 4–8 µs, no worse under load. Procedure and results (local record 2026-12-06, not in the repo)
 - A1 Codec benchmark: SBC / ADPCM / Opus are feasible on the C3; LC3 cannot be used. Procedure and results (local record 2026-12-06, not in the repo)
