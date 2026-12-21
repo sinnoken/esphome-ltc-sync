@@ -51,6 +51,10 @@ void LtcDevice::node_schedule_() {
                r > 0 ? "ok" : "failed");
       if (r > 0) {
         if (!audio_rx_) win_radio_off_();  // audio: the radio stays on for the stream
+        if (base_probing_) {
+          base_probing_ = false;
+          base_start_tsf_(true);  // measured in the background: switch now (one jump)
+        }
         if (!ever_synced_) {
           ever_synced_ = true;
           sched_.restart();
@@ -69,11 +73,15 @@ void LtcDevice::node_schedule_() {
         break;
       } else if (!ever_synced_ && cfg_.role == Role::MASTER) {
         // base: the hotspot timeline could not be measured; after 3 tries go
-        // back to the own clock so output and broadcast continue
+        // back to the own clock so output and broadcast continue (measured in
+        // the background: still on it, just stop measuring)
         if (++base_fail_ >= 3) {
           win_radio_off_();
           win_state_ = WinState::IDLE;
-          base_own_clock_();
+          if (base_probing_)
+            base_probe_(false);
+          else
+            base_own_clock_();
           break;
         }
         Event e = {};
@@ -497,7 +505,31 @@ void LtcDevice::base_radio_up_() {
   base_espnow_up_();
 }
 
-void LtcDevice::base_start_tsf_() {
+// Hosted base on its own clock: sync windows measure the hotspot into a
+// separate clock while output and broadcast carry on unchanged (same session,
+// same timecode). Success: base_start_tsf_(true). Failure: stop measuring, try
+// again BASE_PROBE_MS later; nothing else changes.
+void LtcDevice::base_probe_(bool on) {
+  base_probing_ = on;
+  base_fail_ = 0;
+  if (on) {
+    ever_synced_ = false;  // first windows: initial length, rate span
+    next_win_ms_ = 0;
+  } else {
+    last_probe_ms_ = now_ms_();
+  }
+  Event e = {};
+  e.type = Event::BASE_PROBE;
+  e.value = on ? 1 : 0;
+  post_(e);
+  if (on)
+    ESP_LOGI(TAG, "Base: measuring the hotspot (output stays on the own clock)");
+  else
+    ESP_LOGW(TAG, "Base: could not measure the hotspot, staying on the own clock (retry in %u s)",
+             (unsigned) (BASE_PROBE_MS / 1000));
+}
+
+void LtcDevice::base_start_tsf_(bool measured) {
   base_tsf_ = true;
   base_fail_ = 0;
   portENTER_CRITICAL(&lock_);
@@ -509,13 +541,13 @@ void LtcDevice::base_start_tsf_() {
   int64_t o = shared_origin_;
   portEXIT_CRITICAL(&lock_);
   time_anchored_ = false;
-  ever_synced_ = false;
-  next_win_ms_ = 0;
+  if (!measured) {
+    ever_synced_ = false;
+    next_win_ms_ = 0;
+  }
+  // the timebase comes with the switch, so the output restarts on it directly
   Event e = {};
   e.type = Event::BASE_FOLLOW;
-  post_(e);
-  e = {};
-  e.type = Event::TIMEBASE;
   e.local_us = o + cfg_.output_offset_us;
   e.value = (double) (int) r;
   post_(e);
@@ -541,8 +573,14 @@ void LtcDevice::base_manager_() {
       }
     }
     base_espnow_up_();  // after the host's Wi-Fi came back
-    // follow the hotspot; after a failed attempt wait a minute before the next
-    if (!base_tsf_ && (last_probe_ms_ == 0 || now - last_probe_ms_ >= BASE_PROBE_MS)) base_start_tsf_();
+    // follow the hotspot once it is measured (in the background, the output
+    // stays on the own clock); after a failed attempt wait a minute
+    if (!base_tsf_ && !base_probing_ && (last_probe_ms_ == 0 || now - last_probe_ms_ >= BASE_PROBE_MS)) {
+      if (probe_clock_ != nullptr)
+        base_probe_(true);
+      else
+        base_start_tsf_();  // no memory for a second clock: measure on the output's
+    }
     return;
   }
   if (hosted) {

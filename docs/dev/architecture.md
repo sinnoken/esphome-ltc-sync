@@ -143,7 +143,7 @@ Every place that turns the receiver's radio on or off:
 
 #### 2a-2. Sync window (`WinState`)
 
-`node_schedule_()` (`sched.cpp:10-126`) runs for every receiver and for a base while `base_tsf_` (`dev.cpp:491`). Times are ms since boot.
+`node_schedule_()` (`sched.cpp:10-126`) runs for every receiver and for a base while `base_tsf_` or `base_probing_` (`dev.cpp:515`). Times are ms since boot.
 
 ```mermaid
 stateDiagram-v2
@@ -157,7 +157,7 @@ stateDiagram-v2
     Closing --> Idle : ok, plan next window
     Closing --> Idle : failed, radio off, retry later
     Closing --> Open : failed before first sync, re-arm
-    Closing --> Idle : base failed 3 times, base_own_clock_
+    Closing --> Idle : base failed 3 times, base_own_clock_ or end background measurement
 ```
 
 | State | Represented by |
@@ -173,12 +173,13 @@ stateDiagram-v2
 | CLOSING → IDLE, ok | radio off unless `audio_rx_`; first success sets `ever_synced_` and restarts the calibration schedule; `next_win_ms_ = sched_.after_success(t, resync_ms_, wifi_phase_() \|\| MASTER)` (calibration at +1, +5, +15 min, then `resync_ms_`; online or base: at most 60 s, `core.h:825-833`); audio: at most 10 s | `sched.cpp:52-62` |
 | CLOSING → IDLE, hotspot not found | receiver, `source == HOTSPOT && !hs_channel_known_`: radio off, `forget_bssid_()`, retry in 5 s (never synced) or 60 s | `sched.cpp:63-69` |
 | CLOSING → OPEN, base | base, never synced, fewer than 3 failures: new initial window | `sched.cpp:70-86` |
-| CLOSING → IDLE, base gives up | third failure: radio off, `base_own_clock_()` (`base_tsf_ = false`, so `node_schedule_` stops running) | `sched.cpp:73-78` |
+| CLOSING → IDLE, ok, background measurement | `base_probing_`: `base_start_tsf_(true)` switches to the AP timeline, then the normal success path | `sched.cpp:54-57` |
+| CLOSING → IDLE, base gives up | third failure: radio off; measuring in the background: `base_probe_(false)` (nothing else changes), else `base_own_clock_()`; either way `node_schedule_` stops running | `sched.cpp:77-86` |
 | CLOSING → OPEN, re-arm | receiver never synced: new initial window; auto: every 3rd re-arm turns the radio off so the next `radio_on_()` scans (`rearm_`); hotspot / auto: `hs_channel_known_ = false` | `sched.cpp:87-109` |
 | CLOSING → IDLE, audio from a base | synced, `audio_rx_`, source espnow: radio stays on, retry in 10 s | `sched.cpp:110-113` |
 | CLOSING → IDLE, failed | radio off, `hs_channel_known_ = false`, `forget_bssid_()`, retry in 60 s (audio 10 s) | `sched.cpp:114-121` |
 
-Inside the task: `WINDOW_BEGIN` clears the clock's window samples and `win_tsf_` (`dev.cpp:266-276`); `WINDOW_END` calls `SyncClock::end_window()` and, for source auto, `follow_()` (`dev.cpp:277-284`).
+Inside the task: `WINDOW_BEGIN` clears the clock's window samples and `win_tsf_`; `WINDOW_END` calls `SyncClock::end_window()` and, for source auto, `follow_()`. While `probing_` (base measuring in the background, #55) `TSF_SAMPLE`, `WINDOW_BEGIN` and `WINDOW_END` use `probe_clock_` instead of `engine_.clock()` (`dev.cpp:257-290`).
 
 #### 2a-3. Base: hosted / own radio / probes
 
@@ -224,7 +225,7 @@ stateDiagram-v2
 
 | Transition | Trigger / condition | Function (file:line) |
 |---|---|---|
-| Hosted connected → follow the hotspot | `!base_tsf_` and no failed attempt in the last `BASE_PROBE_MS` = 60 s | `base_start_tsf_()` from `sched.cpp:545` |
+| Hosted connected → measure the AP in the background | `!base_tsf_`, `!base_probing_` and no failed attempt in the last `BASE_PROBE_MS` = 60 s: `base_probe_(true)`; output, beacons and session stay on the own clock; switch only after a window succeeds (see 2b). Without memory for `probe_clock_`: `base_start_tsf_()` as before #55 | `sched.cpp:576-584` |
 | Hosted → own radio | `hotspot_ssid_` known, `now - base_lost_ms_ >= BASE_NO_WIFI_MS` (30 s), `win_state_ == IDLE`: `win_radio_off_()`, `base_espnow_down_()`, `wifi_disable()`, `base_radio_up_()` | `sched.cpp:552-560` |
 | Hosted without SSID | stays hosted and keeps reconnecting | `sched.cpp:548-561` |
 | Own radio → hosted | probe found / heard the hotspot, or windows hear it (`base_tsf_ && hs_channel_known_`): `base_reconnect_()` = ESP-NOW down, `esp_wifi_stop()`, `base_own_radio_ = false`, `wifi_enable()` | `sched.cpp:450-457`, called from `:573`, `:585`, `:602` |
@@ -263,11 +264,15 @@ stateDiagram-v2
     }
     state "Base" as Base {
         state "Own clock (reference)" as OwnClock
+        state "Own clock, measuring the AP" as OwnProbe
         state "Following, not measured yet" as FollowPending
         state "Following the hotspot" as FollowOk
         state "Hotspot lost, free-run" as FollowLost
         [*] --> OwnClock
-        OwnClock --> FollowPending : base_start_tsf_, BASE_FOLLOW
+        OwnClock --> OwnProbe : hosted, connected, base_probe_(true), BASE_PROBE
+        OwnProbe --> FollowOk : window ok, base_start_tsf_(true), BASE_FOLLOW
+        OwnProbe --> OwnClock : 3 failed windows, base_probe_(false), retry in 60 s
+        OwnClock --> FollowPending : not hosted, base_start_tsf_, BASE_FOLLOW
         FollowPending --> FollowOk : first window ok
         FollowPending --> OwnClock : 3 failed windows, base_own_clock_, BASE_OWN
         FollowOk --> FollowLost : no good window for 3 x resync + 60 s
@@ -280,6 +285,7 @@ stateDiagram-v2
 | Follow NONE / HOTSPOT / BASE | `following_` (task-owned, `dev.h:319`), copied to `following_shared_` under `lock_` (`dev.cpp:228-231`); `follow_changed_` asks `loop()` to log it (`dev.cpp:474-480`) |
 | Window has hotspot samples | `win_tsf_` (task): set on the first `TSF_SAMPLE` of a window, which also discards the base samples collected so far (`dev.cpp:258-262`); base samples are ignored once it is set (`dev.cpp:246`) |
 | Base own clock | `base_tsf_ == false`, `base_tsf_shared_ == false`, `engine_.clock().reference() == true` (`dev.cpp:141`, `:319`) |
+| Base own clock, measuring the AP (#55) | `base_tsf_ == false`, `base_probing_` (loop) / `probing_` (task); window samples go to `probe_clock_` (a copy of the output clock, `set_reference(false)`); `engine_.clock()`, stream, `session_`, `base_tsf_shared_` unchanged, so beacons and audio continue on the own clock; no temperature (`base_tsf_` false) |
 | Base following, not measured | `base_tsf_ == true`, `ever_synced_ == false`, clock reset and not valid; stream stopped (`dev.cpp:303-306`) and not restarted until the clock is valid (`dev.cpp:349`); beacons silent while `!nm_valid_` (`radio.cpp:292`) |
 | Base following | `base_tsf_ && ever_synced_ && synced_` |
 | Base hotspot lost | `base_tsf_ && !synced_` (`state_text_` `status.cpp:62`); `synced()` max age `3 * resync_ms_ + 60 s` (`dev.cpp:357`, `core.h:488-491`) |
@@ -292,15 +298,18 @@ stateDiagram-v2
 | Auto scanning cadence | in `radio_on_()`: only when `!hs_channel_known_` and the SSID is known; while following a base only every 6th window (`scan_skip_`); otherwise listen on the last hotspot channel / `channel:` / 1 | `radio.cpp:82-87` |
 | Auto re-scan before first sync | every 3rd failed initial window, if not online: `radio_off_()` + `hs_channel_known_ = false` | `sched.cpp:89-92` |
 | Auto re-scan after a failure | `hs_channel_known_ = false` on every failed window after the first sync | `sched.cpp:116` |
-| Base → follow | hosted and connected (`sched.cpp:545`), or a stand-alone base finds / hears the hotspot (`sched.cpp:575`, `:605`). `base_start_tsf_()`: `base_tsf_ = true`, `own_origin_` saved, group origin set, `ever_synced_ = false`, window now; posts `BASE_FOLLOW` (task: stop stream, `set_reference(false)`, new `session_`, `base_tsf_shared_ = true`, `dev.cpp:300-313`) | `sched.cpp:500-523` |
-| Base → own clock | 3 failed initial windows | `base_own_clock_()` `sched.cpp:459-479`; task `BASE_OWN` `dev.cpp:314-324` |
+| Base → measure in the background | hosted and connected: `base_probe_(true)`: `base_probing_`, `ever_synced_ = false`, window now; posts `BASE_PROBE` (task: `*probe_clock_ = engine_.clock()`, `set_reference(false)`, `probing_`) | `sched.cpp:512-530`, `dev.cpp:307-315` |
+| Background measurement → follow | first window ok: `base_start_tsf_(true)` (keeps `ever_synced_` / schedule); task `BASE_FOLLOW` copies `probe_clock_` into `engine_.clock()`, so the stream restarts at once on the AP timeline | `sched.cpp:54-57` |
+| Background measurement fails | 3 failed windows: `base_probe_(false)`, `last_probe_ms_` = now; output, session and timecode untouched; next attempt after `BASE_PROBE_MS` (60 s) | `sched.cpp:77-86` |
+| Base → follow, not measured | a stand-alone base finds / hears the hotspot (`sched.cpp:613`, `:643`), or a hosted base without `probe_clock_`. `base_start_tsf_()`: `base_tsf_ = true`, `own_origin_` saved, group origin set, `ever_synced_ = false`, window now; posts `BASE_FOLLOW` with the timebase (task: stop stream, `set_reference(false)`, set timebase, new `session_`, `base_tsf_shared_ = true`, `dev.cpp:316-337`) | `sched.cpp:532-555` |
+| Base → own clock | 3 failed initial windows after an unmeasured switch | `base_own_clock_()` `sched.cpp:467-487`; task `BASE_OWN` `dev.cpp:338-348` |
 
 When the timecode jumps (all visible on every node that follows):
 
 | Cause | Mechanism | Line |
 |---|---|---|
 | Auto follow switch | new timebase from the other reference | `dev.cpp:216-232` |
-| Base starts / stops following | stream stopped and restarted on the other timeline; new `session_` so ESP-NOW receivers re-pair | `dev.cpp:300-324` |
+| Base starts / stops following | stream stopped and restarted on the other timeline; new `session_` so ESP-NOW receivers re-pair. A hosted base switches only after a successful background measurement: one jump, none on failure | `dev.cpp:316-348` |
 | Origin change at the same fps | `Engine::set_timebase()` changes `origin_` only; `on_frame_done()` sees an error over half a frame and relabels whole frames (`stats_.jumps++`) | `core.h:948-952`, `core.h:1026-1037` |
 | fps change | `restart_pending_`, stream drains and restarts | `core.h:949`, `dev.cpp:344-347` |
 | Reference stepped (new base, hotspot TSF reset) | `SyncClock::end_window()` residual over `jump_us` (50 ms): re-anchor, `windows_ok_ = 0` | `core.h:443-447`, `core.h:509` |
@@ -424,6 +433,8 @@ Boolean and enum state (`dev.h`). "loop" = main loop, including runtime API call
 | `follow_changed_` (lock) | log the follow switch | `follow_`, `loop` | `loop` |
 | `base_tsf_` | base disciplines its clock to the hotspot | `base_start_tsf_`, `base_own_clock_` | `loop`, `master_timebase_`, `jam`, `base_manager_`, `apply_settings_`, `settings_enabled_`, `tod_check_`, `read_temperature_`, `state_text_` |
 | `base_tsf_shared_` (volatile, lock) | copy for the beacon timer | task `BASE_FOLLOW` / `BASE_OWN` | `send_beacon_` |
+| `base_probing_` | hosted base on its own clock measures the AP in the background (#55) | `base_probe_`, `node_schedule_` (success) | `loop`, `node_schedule_`, `base_manager_` |
+| `probing_`, `probe_clock_` (task) | window samples go to the background clock; `probe_clock_` allocated in `start()` for a base | task `BASE_PROBE` / `BASE_FOLLOW` | task `TSF_SAMPLE` / `WINDOW_*`, `note_window_progress_` |
 | `base_own_radio_` | hosted base switched the host's Wi-Fi off and runs the radio | `base_manager_`, `base_reconnect_` | `base_manager_`, `win_radio_on_/off_`, `settings_loop_` |
 | `espnow_up_` (lock) | base: ESP-NOW initialised with the broadcast peer | `radio_on_` master path, `base_espnow_up_/down_` | `send_beacon_`, `espnow_send_` (under `lock_`, with `espnow_sending_`), `settings_loop_`, `is_online` |
 | `espnow_sending_` (lock, int) | `esp_now_send()` calls in progress; `base_espnow_down_()` waits for 0 before deinit | `send_beacon_`, `espnow_send_` | `base_espnow_down_` |
@@ -469,7 +480,7 @@ Each says why it is suspicious; "unclear" means the code alone does not decide i
 
 **Unclear or likely wrong combinations**
 
-14. **Hosted base that cannot measure beacons oscillates.** Connected → `base_start_tsf_()` (output stopped, new session, beacons silent until measured) → 3 failed initial windows (≥ 27 s) → `base_own_clock_()` (another session, output restarts) → 60 s later `base_start_tsf_()` again (`sched.cpp:545`, `:73-78`, `:463`). Each cycle makes ESP-NOW receivers jump twice and leaves ~30 s without LTC on the base.
+14. **Hosted base that cannot measure beacons oscillates.** Connected → `base_start_tsf_()` (output stopped, new session, beacons silent until measured) → 3 failed initial windows (≥ 27 s) → `base_own_clock_()` (another session, output restarts) → 60 s later `base_start_tsf_()` again (`sched.cpp:545`, `:73-78`, `:463`). Each cycle makes ESP-NOW receivers jump twice and leaves ~30 s without LTC on the base. **Fixed (#55):** A hosted base measures the AP in the background (`base_probe_()`, a second `SyncClock` `probe_clock_` in the task) while output, beacons, audio and session stay on its own clock; only a successful window switches it to the AP timeline (`base_start_tsf_(true)`, one jump, output restarts at once). Three failed windows end the measurement without side effects; it is retried every `BASE_PROBE_MS` (60 s). A base already following that loses the AP keeps free-running on its timeline (finding 15). The stand-alone base still uses the unmeasured switch (`sched.cpp:54-57`, `:77-86`, `:512-530`, `:576-584`).
 15. **A base that has followed once never returns to its own clock.** `base_own_clock_()` is only reached while `!ever_synced_` (`sched.cpp:70`). After a hotspot loss the base free-runs on the hotspot timeline indefinitely (`state_text_` "hotspot lost, free-run").
 16. **A following base with audio scans channels every minute after losing the hotspot.** The listen probe is only used when `audio_tx_ && !base_tsf_` (`sched.cpp:588`); with `base_tsf_` and `hs_channel_known_ == false` (set by `sched.cpp:116`) a stand-alone or own-radio base runs the blocking scan (`sched.cpp:598-610`), leaving the broadcast channel for ~2 s every 60 s — the exact cut the listen probe was added to avoid. **Fixed (#53):** The listen probe is used whenever `audio_tx_` (also with `base_tsf_` and the hotspot lost), and `node_schedule_()` opens no window while `probe_listen_` (`sched.cpp:14`, `:588`).
 17. **Order of failure branches for a base.** The `source == HOTSPOT && !hs_channel_known_` branch (`sched.cpp:63`) is checked before the base branch (`sched.cpp:70`) and does not check the role. A base's `cfg_.source` defaults to `hotspot` (`__init__.py:194`). `hs_channel_known_` is set just before `base_start_tsf_()` (`sched.cpp:533`, `:570`, `:600`), except on a hosted base when `esp_wifi_sta_get_ap_info()` fails (`sched.cpp:531`); then a failing base would retry every 5 s without counting `base_fail_` and never return to its own clock. Nothing enforces the order. **Fixed (#53):** The hotspot-not-found branch checks `cfg_.role == Role::NODE` (`sched.cpp:63`), so a base always reaches its own failure branch.

@@ -173,6 +173,7 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   // --- radio ---
   if (!(cfg_.role == Role::NODE && cfg_.source == Source::WIFI)) radio_init_();
   if (cfg_.role == Role::MASTER) {
+    probe_clock_ = new (std::nothrow) ltc_core::SyncClock;  // ~13 kB, base only (#55)
     radio_on_();
     esp_timer_create_args_t targs = {};
     targs.callback = beacon_timer_cb_;
@@ -260,13 +261,19 @@ void LtcDevice::task_() {
             engine_.clock().begin_window();
             win_tsf_ = true;
           }
+          if (probing_) {
+            probe_clock_->add_sample(e.local_us, e.aux);
+            note_window_progress_();
+            break;
+          }
           engine_.clock().add_sample(e.local_us, e.aux);
           note_window_progress_();
           break;
         case Event::WINDOW_BEGIN: {
-          engine_.clock().begin_window();
+          ltc_core::SyncClock &wc = probing_ ? *probe_clock_ : engine_.clock();
+          wc.begin_window();
           win_tsf_ = false;
-          bool need = engine_.clock().needs_rate_span();
+          bool need = wc.needs_rate_span();
           portENTER_CRITICAL(&lock_);
           win_samples_ = 0;
           win_span_us_ = 0;
@@ -275,7 +282,7 @@ void LtcDevice::task_() {
           break;
         }
         case Event::WINDOW_END: {
-          bool ok = engine_.clock().end_window();
+          bool ok = probing_ ? probe_clock_->end_window() : engine_.clock().end_window();
           if (ok && cfg_.source == Source::AUTO) follow_(win_tsf_ ? Follow::HOTSPOT : Follow::BASE);
           portENTER_CRITICAL(&lock_);
           window_result_ = ok ? 1 : -1;
@@ -297,14 +304,31 @@ void LtcDevice::task_() {
         case Event::SET_LEVEL:
           if ((uint8_t) e.value != level_) pending_level_ = (int) e.value;
           break;
+        case Event::BASE_PROBE:
+          // hosted base: measure the hotspot in the background, the output
+          // stays on the own clock (engine_.clock() is not touched)
+          probing_ = e.value != 0 && probe_clock_ != nullptr;
+          if (probing_) {
+            *probe_clock_ = engine_.clock();      // same settings and temperature model
+            probe_clock_->set_reference(false);  // as set_reference(false) below
+          }
+          break;
         case Event::BASE_FOLLOW:
           // the base leaves its own clock for the hotspot timeline: stop the
-          // output, measure the hotspot like a receiver, restart (a jump, once)
+          // output and restart it on the new timebase (a jump, once). Measured
+          // in the background: take that clock, the output restarts at once;
+          // otherwise measure the hotspot like a receiver first.
           if (streaming_) {
             streaming_ = false;
             engine_.stop();
           }
-          engine_.clock().set_reference(false);
+          if (probing_) {
+            engine_.clock() = *probe_clock_;
+            probing_ = false;
+          } else {
+            engine_.clock().set_reference(false);
+          }
+          engine_.set_timebase((Rate) (int) e.value, e.local_us);
           portENTER_CRITICAL(&lock_);
           session_ = esp_random();  // receivers re-pair: the timeline changes once
           base_tsf_shared_ = true;
@@ -488,7 +512,7 @@ void LtcDevice::loop() {
       if (next_win_ms_ < first) next_win_ms_ = first;
     }
   }
-  if ((cfg_.role == Role::NODE || base_tsf_) && !wifi_off_pending_) node_schedule_();
+  if ((cfg_.role == Role::NODE || base_tsf_ || base_probing_) && !wifi_off_pending_) node_schedule_();
   if (cfg_.role == Role::MASTER) base_manager_();
   tod_check_();
   if (hybrid_) power_manager_();

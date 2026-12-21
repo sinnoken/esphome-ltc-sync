@@ -105,8 +105,9 @@ void LtcDevice::log_stats_(const ltc_core::Stats &st, bool synced, int64_t ancho
 }
 
 void LtcDevice::note_window_progress_() {
-  int n = engine_.clock().window_samples();
-  int64_t span = engine_.clock().window_span_us();
+  const ltc_core::SyncClock &wc = probing_ ? *probe_clock_ : engine_.clock();
+  int n = wc.window_samples();
+  int64_t span = wc.window_span_us();
   portENTER_CRITICAL(&lock_);
   win_samples_ = n;
   win_span_us_ = span;

@@ -60,7 +60,7 @@ class Host {
 // Everything the real-time task receives goes through one queue so it can
 // block on a single object.
 struct Event {
-  enum Type : uint8_t { FRAME_DONE, BEACON, TSF_SAMPLE, WINDOW_BEGIN, WINDOW_END, TEMPERATURE, TIMEBASE, JAM, SET_LEVEL, BASE_FOLLOW, BASE_OWN };
+  enum Type : uint8_t { FRAME_DONE, BEACON, TSF_SAMPLE, WINDOW_BEGIN, WINDOW_END, TEMPERATURE, TIMEBASE, JAM, SET_LEVEL, BASE_FOLLOW, BASE_OWN, BASE_PROBE };
   Type type;
   int64_t local_us;
   int64_t aux;  // TSF_SAMPLE: the hotspot's TSF
@@ -322,8 +322,9 @@ class LtcDevice : private ltc_audio::Link {
   bool follow_changed_{false};  // set by the task, logged by loop()
   // --- base: follows the hotspot timeline when there is one, else is the clock ---
   void base_manager_();
-  void base_start_tsf_();
+  void base_start_tsf_(bool measured = false);
   void base_own_clock_();  // back to the own clock (first hotspot window never succeeded)
+  void base_probe_(bool on);  // hosted base on its own clock: measure the hotspot in the background
   void base_espnow_down_();
   void base_reconnect_();  // own radio -> host Wi-Fi (Home Assistant) again
   bool net_now_(int64_t *net);  // hotspot-timeline time now, from the task's snapshot
@@ -346,6 +347,11 @@ class LtcDevice : private ltc_audio::Link {
   uint32_t probe_until_ms_{0};
   int64_t own_origin_{0};       // the base's origin on its own clock, kept for a fallback
   uint8_t base_fail_{0};        // failed first windows after starting to follow
+  // hosted base on its own clock: sync windows measure the hotspot into
+  // probe_clock_ while the output and broadcast stay on the own clock (#55)
+  bool base_probing_{false};    // loop-owned
+  bool probing_{false};         // task-owned: window samples go to probe_clock_
+  ltc_core::SyncClock *probe_clock_{nullptr};  // base only, allocated in begin()
   uint8_t rearm_{0};            // AUTO receiver: re-armed first windows (rescan every 3rd)
   // net time = nm_net_ + nm_rate_ * (local - nm_local_), published by the task (lock_)
   int64_t nm_local_{0};
