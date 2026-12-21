@@ -79,3 +79,13 @@ const char *settings_from_kconfig(ltc_params::Settings *out) {
   *out = s;
   return nullptr;
 }
+
+const char *net_from_kconfig(NetSettings *out) {
+  NetSettings n;
+  const char *e = find_net_param("wifi_ssid")->set(n, CONFIG_LTC_WIFI_SSID);
+  if (e == nullptr) e = find_net_param("wifi_password")->set(n, CONFIG_LTC_WIFI_PASSWORD);
+  if (e == nullptr) e = find_net_param("timezone")->set(n, CONFIG_LTC_TIMEZONE);
+  if (e != nullptr) return e;
+  *out = n;
+  return nullptr;
+}

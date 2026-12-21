@@ -8,12 +8,15 @@
 
 #include "ltc_device.h"
 #include "ltc_settings.h"
+#include "native_host.h"
+#include "net_settings.h"
 
 // running: the settings the device was started with; saved: the effective settings file
-// (Kconfig defaults + file); file_status: one line about how the file was handled at boot.
+// (Kconfig defaults + file); net: the network settings in use (Kconfig defaults + NVS);
+// file_status: one line about how the file was handled at boot.
 // false: the console could not be started (the device keeps running).
-bool console_start(ltc_device::LtcDevice *dev, const ltc_params::Settings &running,
-                   const ltc_params::Settings &saved, const std::string &file_status);
+bool console_start(ltc_device::LtcDevice *dev, const NativeHost *host, const ltc_params::Settings &running,
+                   const ltc_params::Settings &saved, const NetSettings &net, const std::string &file_status);
 
 // Call from the main loop in place of a delay: waits up to wait_ms for a console request,
 // runs every queued request, returns.

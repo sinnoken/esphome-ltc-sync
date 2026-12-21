@@ -22,6 +22,9 @@ using namespace ltc_params;
 static const char *TAG = "ltc_console";
 
 static ltc_device::LtcDevice *g_dev = nullptr;
+static const NativeHost *g_host = nullptr;
+// network settings (net_settings.h): in use, saved in NVS, edited; the password is never printed
+static NetSettings g_net_running, g_net_saved, g_net_pending;
 static Settings g_running;  // what the device started with
 static Settings g_saved;    // effective settings file (defaults + file)
 static Settings g_pending;  // edits of the console, not saved yet
@@ -143,7 +146,7 @@ static const char *apply_live(const std::string &key, const Settings &s) {
 // finalize + native_check on a copy (the copy gets start_frames / has_line_pin). nullptr = ok.
 static const char *check(Settings *s) {
   const char *e = finalize(*s);
-  return e != nullptr ? e : native_check(*s);
+  return e != nullptr ? e : native_check(*s, g_net_pending.wifi());
 }
 
 static const char *ENDL = "\n";
@@ -165,7 +168,15 @@ static int cmd_show(int, char **) {
     }
     printf("  (%s%s) %s%s", scope_name(p.scope), p.live ? ", live" : "", p.help, ENDL);
   }
-  if (!dv.hybrid) printf("power_mode and online_timeout only apply to the hybrid (Wi-Fi) mode; no effect natively.%s", ENDL);
+  printf("network (native only, not exported):%s", ENDL);
+  for (const auto &p : NET_PARAMS) {
+    std::string sv = net_display(p, g_net_saved), pv = net_display(p, g_net_pending);
+    bool dirty = p.get(g_net_saved) != p.get(g_net_pending);
+    printf("%c %-26s = %s", dirty ? '*' : ' ', p.key, sv.c_str());
+    if (dirty) printf("  -> %s (unsaved)", pv.c_str());
+    printf("  (node) %s%s", p.help, ENDL);
+  }
+  if (!dv.hybrid) printf("power_mode and online_timeout only apply to a hybrid receiver (wifi_ssid set, source hotspot / espnow / auto).%s", ENDL);
   printf("start_frames are derived from start_timecode and fps when saved.%s", ENDL);
   return 0;
 }
@@ -174,6 +185,13 @@ static int cmd_get(int argc, char **argv) {
   if (argc != 2) {
     printf("usage: get <key>%s", ENDL);
     return 1;
+  }
+  if (const NetParamDef *np = find_net_param(argv[1])) {
+    std::string sv = net_display(*np, g_net_saved), pv = net_display(*np, g_net_pending);
+    printf("%s = %s", np->key, pv.c_str());
+    if (np->get(g_net_saved) != np->get(g_net_pending)) printf("  (unsaved; saved: %s)", sv.c_str());
+    printf("  (node) %s%s", np->help, ENDL);
+    return 0;
   }
   const ParamDef *p = find_param(argv[1]);
   if (p == nullptr) {
@@ -192,6 +210,26 @@ static int cmd_get(int argc, char **argv) {
 }
 
 static int cmd_set(int argc, char **argv) {
+  if (argc < 2) {
+    printf("usage: set <key> <value...>   (the rest of the line is the value)%s", ENDL);
+    return 1;
+  }
+  if (const NetParamDef *np = find_net_param(argv[1])) {
+    // "set wifi_password" with no value clears it (open network); likewise the others
+    std::string value = argc >= 3 ? join_args(argc, argv, 2) : "";
+    const char *e = np->set(g_net_pending, value);
+    if (e != nullptr) {
+      printf("error: %s%s", e, ENDL);
+      return 1;
+    }
+    printf("%s = %s%s", np->key, net_display(*np, g_net_pending).c_str(), ENDL);
+    Settings trial = g_pending;
+    const char *why = check(&trial);
+    if (why != nullptr) printf("note: the pending settings are not valid yet: %s (fix before save)%s", why, ENDL);
+    printf("needs a restart to take effect.%s", ENDL);
+    printf("type save to keep it across reboots.%s", ENDL);
+    return 0;
+  }
   if (argc < 3) {
     printf("usage: set <key> <value...>   (the rest of the line is the value)%s", ENDL);
     return 1;
@@ -215,7 +253,7 @@ static int cmd_set(int argc, char **argv) {
     if (why != nullptr) {
       printf("not applied to the running device yet.%s", ENDL);
     } else if ((!strcmp(p->key, "power_mode") || !strcmp(p->key, "online_timeout")) && !read_device().hybrid) {
-      printf("note: only the hybrid (Wi-Fi) mode uses this; it has no effect in the native firmware.%s", ENDL);
+      printf("note: only a hybrid receiver (wifi_ssid set) uses this; no effect on this device now.%s", ENDL);
     } else {
       const char *ae = apply_live(p->key, g_pending);
       if (ae != nullptr) printf("error: %s%s", ae, ENDL);
@@ -236,17 +274,21 @@ static int cmd_save(int, char **) {
     return 1;
   }
   esp_err_t err = settings_file_write(to_json(t));
+  if (err == ESP_OK) err = net_settings_write(g_net_pending);
   if (err != ESP_OK) {
     printf("not saved, NVS error: %s%s", esp_err_to_name(err), ENDL);
     return 1;
   }
   g_saved = t;
   g_pending = t;
+  g_net_saved = g_net_pending;
   g_file_status = "saved from the console";
   printf("saved.%s", ENDL);
   std::string need;
   for (const auto &p : PARAMS)
     if (!p.live && p.get(t) != p.get(g_running)) need += (need.empty() ? "" : ", ") + std::string(p.key);
+  for (const auto &p : NET_PARAMS)
+    if (p.get(g_net_saved) != p.get(g_net_running)) need += (need.empty() ? "" : ", ") + std::string(p.key);
   if (need.empty()) printf("no restart needed.%s", ENDL);
   else printf("restart to apply: %s%s", need.c_str(), ENDL);
   return 0;
@@ -309,12 +351,13 @@ static int cmd_import(int argc, char **argv) {
 
 static int cmd_reset(int, char **) {
   esp_err_t err = settings_file_erase();
+  if (err == ESP_OK) err = net_settings_erase();
   if (err != ESP_OK) {
     printf("NVS error: %s%s", esp_err_to_name(err), ENDL);
     return 1;
   }
   g_file_status = "erased (Kconfig defaults after restart)";
-  printf("settings file erased. Restart to boot with the Kconfig defaults.%s", ENDL);
+  printf("settings file and network settings erased. Restart to boot with the Kconfig defaults.%s", ENDL);
   return 0;
 }
 
@@ -344,6 +387,11 @@ static int cmd_status(int, char **) {
   else printf("temperature: unknown%s", ENDL);
   if (!std::isnan(sn.battery_v)) printf("battery:     %.2f V%s", sn.battery_v, ENDL);
   printf("settings rev: %u%s", (unsigned) rev, ENDL);
+  if (g_host != nullptr && g_host->owns_wifi())
+    printf("wifi:        %s%s", g_host->wifi_connected() ? "connected" : g_host->enabled() ? "connecting" : "off (low power)", ENDL);
+  else
+    printf("wifi:        not configured (own radio only)%s", ENDL);
+  printf("time of day: %s%s", g_host != nullptr && g_host->time_valid() ? "valid (SNTP)" : "not set", ENDL);
   return 0;
 }
 
@@ -360,9 +408,13 @@ static int cmd_sync(int, char **) {
 }
 
 // ---------------------------------------------------------------------------
-bool console_start(ltc_device::LtcDevice *dev, const Settings &running, const Settings &saved,
-                   const std::string &file_status) {
+bool console_start(ltc_device::LtcDevice *dev, const NativeHost *host, const Settings &running, const Settings &saved,
+                   const NetSettings &net, const std::string &file_status) {
   g_dev = dev;
+  g_host = host;
+  g_net_running = net;
+  g_net_saved = net;
+  g_net_pending = net;
   g_running = running;
   g_saved = saved;
   g_pending = saved;
@@ -399,9 +451,9 @@ bool console_start(ltc_device::LtcDevice *dev, const Settings &running, const Se
       {"save", "Check the edits and write the settings file to NVS", nullptr, cmd_save},
       {"export", "Print the settings file as JSON and a line to import elsewhere", nullptr, cmd_export},
       {"import", "Load settings JSON (as printed by export) into the edits; then save", "\"<json>\"", cmd_import},
-      {"reset", "Erase the settings file (Kconfig defaults after restart)", nullptr, cmd_reset},
+      {"reset", "Erase the settings file and network settings (Kconfig defaults after restart)", nullptr, cmd_reset},
       {"restart", "Restart the device", nullptr, cmd_restart},
-      {"status", "State, timecode, lock, ppm, sync error, temperature, battery", nullptr, cmd_status},
+      {"status", "State, timecode, lock, ppm, sync error, temperature, battery, Wi-Fi, time of day", nullptr, cmd_status},
       {"jam", "Re-take the time (master) / restart the timecode everywhere (synced node)", nullptr, cmd_jam},
       {"sync", "Open a sync window now", nullptr, cmd_sync},
   };

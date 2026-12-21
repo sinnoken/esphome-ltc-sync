@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "native_check.h"
+#include "net_settings.h"
 
 static int fails = 0;
 #define CHECK(c)                                                  \
@@ -29,25 +30,49 @@ static Settings defaults() {
 int main() {
   Settings s = defaults();
   CHECK(finalize(s) == nullptr);
-  CHECK(native_check(s) == nullptr);
+  CHECK(native_check(s, false) == nullptr);
 
   s.cfg.hotspot_ssid.clear();  // hotspot node needs an SSID
-  CHECK(native_check(s) != nullptr);
+  CHECK(native_check(s, false) != nullptr);
   s.cfg.role = Role::MASTER;   // master does not
   s.cfg.channel = 6;
-  CHECK(native_check(s) == nullptr);
+  CHECK(native_check(s, false) == nullptr);
   s.cfg.channel = 0;           // but needs a channel
-  CHECK(native_check(s) != nullptr);
+  CHECK(native_check(s, false) != nullptr);
 
   s = defaults();
   s.cfg.source = Source::ESPNOW;  // espnow node needs a channel
-  CHECK(native_check(s) != nullptr);
+  CHECK(native_check(s, false) != nullptr);
   s.cfg.channel = 13;
-  CHECK(native_check(s) == nullptr);
+  CHECK(native_check(s, false) == nullptr);
 
   s = defaults();
   s.cfg.source = Source::WIFI;
-  CHECK(native_check(s) != nullptr);
+  CHECK(native_check(s, false) != nullptr);
+  CHECK(native_check(s, true) == nullptr);  // with a Wi-Fi network: like the ESPHome build
+
+  // with Wi-Fi: hotspot name learned while online, base / espnow follow the AP's channel
+  s = defaults();
+  s.cfg.hotspot_ssid.clear();
+  CHECK(native_check(s, true) == nullptr);
+  s.cfg.role = Role::MASTER;
+  CHECK(native_check(s, true) == nullptr);
+
+  // network settings
+  NetSettings n;
+  CHECK(!n.wifi());
+  CHECK(find_net_param("wifi_ssid")->set(n, "Phone") == nullptr && n.wifi());
+  CHECK(find_net_param("wifi_password")->set(n, "short") != nullptr);
+  CHECK(find_net_param("wifi_password")->set(n, "") == nullptr);
+  CHECK(net_display(*find_net_param("wifi_password"), n) == "(empty)");
+  CHECK(find_net_param("wifi_password")->set(n, "secret123") == nullptr);
+  CHECK(net_display(*find_net_param("wifi_password"), n) == "********");
+  CHECK(find_net_param("timezone")->set(n, "Europe/Berlin") != nullptr);
+  CHECK(find_net_param("timezone")->set(n, "CET-1CEST,M3.5.0,M10.5.0/3") == nullptr);
+  CHECK(find_net_param("timezone")->set(n, "CST-8") == nullptr);
+  CHECK(find_net_param("timezone")->set(n, "") == nullptr);
+  CHECK(find_net_param("wifi_ssid")->set(n, std::string(33, 'x')) != nullptr);
+  CHECK(find_param("wifi_ssid") == nullptr);  // not in the shared table (not exported)
 
   // file round trip: export -> import onto the defaults gives the same settings
   s = defaults();

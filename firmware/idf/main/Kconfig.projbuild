@@ -119,6 +119,36 @@ menu "LTC node"
         range 0 3600000
         default 0
 
+    menu "Network (Wi-Fi station, SNTP)"
+
+        config LTC_WIFI_SSID
+            string "Wi-Fi SSID (empty = no Wi-Fi)"
+            default ""
+            help
+                Network to join, usually the phone hotspot (max 32 bytes). With a network the
+                firmware works like the ESPHome build (ltc-node.yaml): hybrid online / low-power
+                mode, hotspot name learned while online, SNTP time of day, wifi source, a base
+                on the network. Empty: beacon capture / ESP-NOW only on the device's own radio.
+                Console keys: wifi_ssid, wifi_password, timezone.
+
+        config LTC_WIFI_PASSWORD
+            string "Wi-Fi password (empty = open network)"
+            default ""
+            help
+                8..63 characters. Stored in sdkconfig in plain text; prefer setting it with the
+                console (set wifi_password ...), which keeps it in NVS only and never prints it.
+
+        config LTC_TIMEZONE
+            string "Timezone (POSIX TZ string, empty = UTC)"
+            default ""
+            help
+                Used by time_of_day and a base anchored to the time of day, like `timezone` in
+                ltc-node.yaml (default "" = UTC there too). Only POSIX strings such as
+                CET-1CEST,M3.5.0,M10.5.0/3 or CST-8; IANA names (Europe/Berlin) need ESPHome's
+                build-time conversion and are not accepted here.
+
+    endmenu
+
     menu "Hardware"
 
         config LTC_GPIO

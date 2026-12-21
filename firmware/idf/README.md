@@ -31,8 +31,50 @@ Boot flow: Kconfig defaults → read the profile and apply it → `finalize()` a
 If the profile fails to parse, has an invalid value (the log prints the reason and the key), or fails the checks, **the whole profile is ignored** and it boots with the Kconfig defaults;
 it halts only if even the defaults are invalid. An unknown key only logs one warning line.
 
-Native-only checks (`main/native_check.h`): a hotspot source must have `hotspot_ssid`; a master or espnow source must specify a channel 1..13;
-the `wifi` source is not supported by the native build. **No hotspot password is needed**: it only captures beacons passively and does not connect.
+Native-only checks (`main/native_check.h`) apply only **without** a Wi-Fi network (`wifi_ssid` empty): a hotspot source must have `hotspot_ssid`;
+a master or espnow source must specify a channel 1..13; the `wifi` source is refused. With a Wi-Fi network the same settings as in `ltc-node.yaml` are valid
+(the hotspot name is learned while online, a base follows the AP's channel).
+
+## Wi-Fi station, SNTP and timezone (the native `Host`)
+
+`main/native_host.{h,cpp}` is the native counterpart of `EspHomeHost` (ESPHome's `wifi:` and `time: sntp` components), so the shared device layer
+runs the same logic in both builds. It is configured by three network settings, Kconfig defaults (`LTC node → Network`) overridden by NVS values set in the console:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `wifi_ssid` | `""` | network to join, usually the phone hotspot; empty = no Wi-Fi station (own radio only, as before) |
+| `wifi_password` | `""` | 8..63 characters, empty = open network. Never printed: `show` / `get` print `********` |
+| `timezone` | `""` (UTC, like `timezone: ""` in `ltc-node.yaml`) | POSIX TZ string for `time_of_day`, e.g. `CET-1CEST,M3.5.0,M10.5.0/3`, `CST-8` |
+
+They are stored as separate NVS strings (namespace `ltc`, keys `wifi_ssid`, `wifi_pass`, `timezone`), not in the settings JSON, so `export` / `import` never
+carry the password; set them per device. `save` writes them together with the settings file, `reset` erases them too; they take effect after `restart`.
+
+With `wifi_ssid` set, the host behaves like ESPHome's components:
+
+| `Host` method | Native behaviour (ESPHome equivalent) |
+|---|---|
+| `owns_wifi()` | true: the device runs the ESPHome modes (hybrid receiver, base on the network, `wifi` source). The host creates the Wi-Fi driver once at boot and starts connecting; the device starts / stops the radio itself for low-power windows |
+| `wifi_enable()` | station mode, start, connect; reconnect 2 s after every failure while enabled (`WiFiComponent::enable()`) |
+| `wifi_disable()` | disconnect and stop the radio, driver kept (`WiFiComponent::disable()`) |
+| `wifi_connected()` | associated and has an IP address (`is_connected()`) |
+| `time_valid()` | system clock year ≥ 2019 (`ESPTime::is_valid()`), set by SNTP: `0/1/2.pool.ntp.org`, every 15 min (ESPHome sntp defaults) |
+| `client_connected()` | always false (no Home Assistant API) |
+| `before_deep_sleep()` | stop reconnecting, disconnect |
+
+Without `wifi_ssid` the host is the default `Host` (only the timezone is applied): no online phase, no SNTP, the behaviour of earlier native versions.
+
+## Differences from the ESPHome build
+
+The LTC logic (device layer) is the same code; what differs is around it:
+
+- **No Home Assistant API**: `client_connected()` is always false, so with `online_idle_timeout` > 0 a hybrid receiver leaves the online phase after that time
+  as an ESPHome node does when no Home Assistant client connected. A USB host still keeps it online with `usb_keeps_online`. No HA entities, buttons, OTA or web server.
+- **Network provisioning**: ESPHome nodes get their network from the captive portal / Improv; natively it is `wifi_ssid` / `wifi_password` (console or Kconfig). One network only.
+- **Timezone**: POSIX TZ strings only; ESPHome converts IANA names (`Europe/Berlin`) at build time, the native firmware has no tz database and refuses them.
+- **Wi-Fi details**: power save fixed to `light` (`WIFI_PS_MIN_MODEM`, the `ltc-node.yaml` default), minimum security WPA2, simple reconnect every 2 s
+  (ESPHome has its own scan / retry state machine). These do not affect timing: the device switches power save off during sync windows in both builds.
+- **Defaults**: the native defaults come from Kconfig and the parameter table (`ltc_settings.h`), not from the substitutions of `ltc-node.yaml`
+  (for example `fps`, `online_timeout`); set them in the console to match a YAML node.
 
 The default pins are the same as `ltc-node.yaml`: LTC on GPIO5 (D3), line pin GPIO6 (D4), PPS not used (-1),
 lock LED GPIO20 (D7), battery ADC GPIO3 (D1, divider ratio 2.0).
@@ -53,13 +95,13 @@ The console task has priority 1, far below the device's real-time task; every ca
 | `save` | after the staged settings pass the checks (`finalize` + native-only checks), write them to NVS and list the items that need a reboot to take effect |
 | `export` | print the profile (pretty JSON) and one line of command that can be pasted directly into `import` on another unit |
 | `import "<json>"` | apply the JSON to the staged settings (all succeed or none are applied); it does not save automatically, so run `save` again |
-| `reset` | delete the profile in NVS (after a reboot it returns to the Kconfig defaults) |
+| `reset` | delete the profile and the network settings in NVS (after a reboot it returns to the Kconfig defaults) |
 | `restart` | reboot |
-| `status` | state, timecode, whether locked, ppm, sync error, temperature, battery voltage, settings rev |
+| `status` | state, timecode, whether locked, ppm, sync error, temperature, battery voltage, settings rev, Wi-Fi state, whether the time of day is valid |
 | `jam` / `sync` | fetch the time again (master) or restart the timecode for the whole group / open a sync window immediately |
 
 Live parameters (`ParamDef.live`): `fps`, `output_level`, `resync_interval`, `online_timeout`, `power_mode`.
-`online_timeout` and `power_mode` are used only by the hybrid version (with Wi-Fi) and have no effect on the native build.
+`online_timeout` and `power_mode` are used only by a hybrid receiver (`wifi_ssid` set).
 For the other parameters, `save` and then `restart` after changing them.
 
 Example:
@@ -108,9 +150,9 @@ idf.py build flash monitor
 Host tests of the pure logic (native-only rules and profile round trip):
 `cd firmware/idf/host_test && g++ -std=c++17 -I../../../components/ltc_gen -I../main test_native_check.cpp -o /tmp/t && /tmp/t`
 
-## Not supported in v1
+## Not supported
 
 - Home Assistant, web UI, OTA
-- the hybrid version's online mode (go online after boot, then switch to low power)
-- the `wifi` time source (connect to an AP to get TSF)
 - a web settings interface (currently only the serial console); ESP-NOW settings sync works as usual
+
+The hybrid online mode, the `wifi` time source, SNTP / `time_of_day` and a base on the network work when `wifi_ssid` is set (#41, not yet verified on hardware).
