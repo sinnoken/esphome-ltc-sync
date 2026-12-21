@@ -1,27 +1,27 @@
-# 只列必要項目；其餘用 ESP-IDF 預設。
+# Only the essential options; everything else uses ESP-IDF defaults.
 
-# 目標晶片：Seeed XIAO ESP32C3
+# Target chip: Seeed XIAO ESP32C3
 CONFIG_IDF_TARGET="esp32c3"
 
-# 與 ESPHome 版相同的時序基準之一：CPU 160 MHz（RMT 輸出與計時不依賴 CPU 頻率，
-# 160 MHz 是 C3 的預設最高值，先求穩；之後要省電再降頻並實測）
+# CPU at 160 MHz, same timing baseline as the ESPHome build. RMT output and timing do not depend on CPU clock.
+# 160 MHz is the C3 default maximum; keep it for stability, and lower it later for power savings only after testing.
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_160=y
 
-# FreeRTOS tick 1000 Hz：vTaskDelay(10 ms) 的解析度夠，與 ESPHome 的 IDF 設定一致
+# FreeRTOS tick at 1000 Hz: enough resolution for vTaskDelay(10 ms), matching the ESPHome IDF setting.
 CONFIG_FREERTOS_HZ=1000
 
-# 日誌層級 INFO：實機計時資料用 log_stats 印出，不需要 DEBUG 洪水
+# Log level INFO: timing data on hardware is printed with log_stats, so no DEBUG flood.
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
 
-# 序列埠主控台走 USB-Serial-JTAG（XIAO ESP32C3 的 USB 口）；log 也從同一個口出來。
-# 已有舊的 sdkconfig 時，這行不會覆蓋，需刪除 sdkconfig 或在 menuconfig 改。
+# Serial console uses USB-Serial-JTAG (the USB port on XIAO ESP32C3); logs also go out this port.
+# An existing sdkconfig will not be overwritten by this line; delete sdkconfig or change it in menuconfig.
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 
 # XIAO ESP32C3 has 4 MB flash (the merged image header must say so)
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 
-# app grew past 1 MB (audio, codec): 1.5 MB single app partition, NVS stays at 0x9000
+# App grew past 1 MB (audio, codec): 1.5 MB single app partition; NVS stays at 0x9000.
 CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
 
-# SNTP: three servers like ESPHome's sntp default (0/1/2.pool.ntp.org)
+# SNTP: three servers, like the ESPHome sntp default (0/1/2.pool.ntp.org)
 CONFIG_LWIP_SNTP_MAX_SERVERS=3

@@ -476,10 +476,9 @@ static SimResult run_sim(const SimParams &sp) {
   bool started = false;
   int64_t out_at_start = 0;
   double t_end = sp.seconds * 1e6 + sp.D_us;
-  int64_t chunk_no = 0;
   std::vector<double> errs;
   std::vector<double> err_t;
-  for (;; chunk_no++) {
+  for (;;) {
     double t_true = t_dac0 + (double) nout * 1e6 / (FS * (1 + sp.dac_ppm * 1e-6));
     if (t_true > t_end) break;
     while (pi < pkts.size() && pkts[pi].arrive_us <= t_true) {
