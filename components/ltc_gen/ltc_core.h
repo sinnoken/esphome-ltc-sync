@@ -639,7 +639,6 @@ class BeaconPairer {
       reset();
       session_ = b.session;
       have_session_ = true;
-      session_changed_ = true;
     }
     rate_ = (Rate) b.rate;
     origin_ = b.origin_net;
@@ -658,16 +657,11 @@ class BeaconPairer {
   Rate rate() const { return rate_; }
   int64_t origin() const { return origin_; }
   uint32_t session() const { return session_; }
-  bool take_session_changed() {
-    bool c = session_changed_;
-    session_changed_ = false;
-    return c;
-  }
 
  private:
   uint32_t seq_[R];
   int64_t rx_[R] = {0};
-  bool have_session_ = false, have_info_ = false, session_changed_ = false;
+  bool have_session_ = false, have_info_ = false;
   uint32_t session_ = 0;
   Rate rate_ = Rate::FPS_30;
   int64_t origin_ = 0;

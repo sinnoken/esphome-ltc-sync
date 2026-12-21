@@ -166,7 +166,7 @@ void LtcDevice::settings_loop_() {
   // outgoing: only while online (connected), so low-power nodes never transmit
   if (own_wifi_) return;  // never online without the host's Wi-Fi: receive only
   if (cfg_.role == Role::BASE) {  // ESP-NOW is up all the time on a base
-    if (base_own_radio_ || !espnow_up_ || !host_->wifi_connected()) return;
+    if (base_own_radio_() || !espnow_up_ || !host_->wifi_connected()) return;
     uint32_t now = now_ms_();
     if (last_settings_tx_ms_ == 0 || now - last_settings_tx_ms_ >= SETTINGS_TX_MS) {
       last_settings_tx_ms_ = now;
@@ -181,7 +181,7 @@ void LtcDevice::settings_loop_() {
   if (!online) {
     // a window's radio_on_() may use it too (source auto, audio):
     // radio_off_() / go_low_power_() end it then
-    if (!radio_on_flag_) espnow_online_stop_();
+    if (!win_radio_) espnow_online_stop_();
     return;
   }
   espnow_online_start_();
@@ -265,8 +265,8 @@ void LtcDevice::reset_settings() {
 }
 
 void LtcDevice::settings_changed_() {
-  client_seen_ = true;  // someone is using it
-  if (hybrid_ && online_) online_until_ms_ = now_ms_() + cfg_.after_change_ms;
+  online_timer_.client_seen = true;  // someone is using it
+  if (hybrid_ && online_()) online_timer_.until_ms = now_ms_() + cfg_.after_change_ms;
 }
 
 }  // namespace ltc_device

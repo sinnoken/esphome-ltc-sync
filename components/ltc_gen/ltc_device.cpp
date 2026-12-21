@@ -98,11 +98,12 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
     // without a known AP name we must go online once to learn it,
     // even with online_timeout 0 (otherwise the node could never sync)
     uint32_t first_online = low_power_mode_() ? 0 : online_timeout_ms_;
-    online_ = always_online_() || ltc_core::hybrid_starts_online(first_online, source_ready_());
-    online_until_ms_ = boot_ms_ + first_online;
-    online_since_ms_ = boot_ms_;
+    bool online = always_online_() || ltc_core::hybrid_starts_online(first_online, source_ready_());
+    radio_state_ = ltc_sched::boot_radio_state(false, false, online);
+    online_timer_.until_ms = boot_ms_ + first_online;
+    online_timer_.since_ms = boot_ms_;
     // straight to low power: the host's Wi-Fi may already have started (switched off in loop())
-    wifi_off_pending_ = !online_;
+    wifi_off_pending_ = !online;
   }
   if (migrated) store_->flush();
 
@@ -189,7 +190,8 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   radio_init_();
   if (cfg_.role == Role::BASE) {
     probe_clock_ = new (std::nothrow) ltc_core::SyncClock;  // ~13 kB, base only (#55)
-    radio_on_();
+    radio_state_ = ltc_sched::boot_radio_state(true, own_wifi_, false);
+    base_radio_boot_();
     esp_timer_create_args_t targs = {};
     targs.callback = beacon_timer_cb_;
     targs.arg = this;
@@ -392,7 +394,8 @@ void LtcDevice::task_() {
     // share statistics with the main loop
     const ltc_core::Stats &st = engine_.stats();
     int64_t now = esp_timer_get_time();
-    int64_t max_age = resync_ms_ > 0 ? 3LL * resync_ms_ * 1000LL + 60000000LL : INT64_MAX;
+    uint32_t resync = resync_ms_;  // atomic: written by loop (finding 28)
+    int64_t max_age = resync > 0 ? 3LL * resync * 1000LL + 60000000LL : INT64_MAX;
     double c0, c1, c2, lo, hi;
     engine_.clock().model().get_coeffs(&c0, &c1, &c2);
     engine_.clock().model().get_range(&lo, &hi);
@@ -509,23 +512,14 @@ void LtcDevice::queue_frame_() {
 void LtcDevice::loop() {
   if (!started_) return;
   uint32_t now = now_ms_();
-  if (follow_changed_) {
+  if (follow_changed_) {  // atomic: set by the task (finding 28)
     portENTER_CRITICAL(&lock_);
     Follow f = following_shared_;
     follow_changed_ = false;
     portEXIT_CRITICAL(&lock_);
     ESP_LOGI(TAG, "Time source: following the %s", f == Follow::BASE ? "base (ESP-NOW)" : "AP");
   }
-  if (wifi_off_pending_ && now - boot_ms_ >= 100) {
-    wifi_off_pending_ = false;
-    if (!online_) {
-      host_->wifi_disable();
-      // the first window starts our own radio: not before the host's Wi-Fi
-      // (started at boot) is switched off, plus a margin for its stop events
-      uint32_t first = now - boot_ms_ + 500;
-      if (next_win_ms_ < first) next_win_ms_ = first;
-    }
-  }
+  power_boot_step_(now);
   if ((cfg_.role == Role::RECEIVER || base_on_ap_ || base_probing_) && !wifi_off_pending_) node_schedule_();
   if (cfg_.role == Role::BASE) base_manager_();
   tod_check_();
