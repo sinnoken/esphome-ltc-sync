@@ -115,7 +115,7 @@ Setup: A and B both run the test firmware (see above), connected to the Mac by U
 | - | **9b** low_power | B (normal firmware) | Select Power Mode = low_power | `Power mode: low_power`; `Entering low-power mode` (200 s); no `Going online` for 120 s after reset; `stats: free-run\|syncing\|waiting for hotspot` | No longer goes online by itself, kept after reboot | ⚠️ B cannot return to hybrid |
 
 - **Order note**: low battery (17) belongs to the hardware track and is not here. 9b always goes last: after selecting low_power, B never comes online by itself and there is no web page / HA to use. To return to hybrid, reflash with `esptool erase-flash` (this also clears the learned hotspot name and the temperature model), or plug USB into a board with `usb_keeps_online: true` firmware.
-- Manual part of item 11: the first window after boot (needs erase flash and reflash) and `online_idle_timeout: 0s` need a YAML change and reflash, and are not in the script. The script cannot see the window length today; it can only confirm indirectly using Sync State and sync err from the `stats:` line (see #20).
+- Manual part of item 11: the first window after boot (needs erase flash and reflash) and `online_idle_timeout: 0s` need a YAML change and reflash, and are not in the script. The script cannot see the window length today; it can only confirm indirectly using Sync State and sync err from the `stats:` line.
 - Item 15 with a base that has no hotspot name (`examples/ltc-master.yaml`), and the midnight crossing and two-node recording alignment of item 20, are not in the script. Do them manually following each item's text.
 
 #### Batch F2: one stereo recording (items 1, 3, 4, listen for 8)
