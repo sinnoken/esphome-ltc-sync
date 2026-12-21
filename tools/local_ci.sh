@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# Local CI: mirrors .github/workflows/ci.yml (host-tests + esphome matrix).
-#   tools/local_ci.sh [--quick]            host tests + esphome config for each matrix target (default)
-#   tools/local_ci.sh --full               also esphome compile (also builds the IDF project if firmware/idf and idf.py exist)
-#   tools/local_ci.sh --changed <base>     decide quick / full / skip-all from git diff <base>..HEAD
+# Local CI: mirrors .github/workflows/ci.yml (host tests + esphome config); --full also does build.yml (compile).
+#   tools/local_ci.sh [--quick]            host tests + esphome config for each matrix target (default; never compiles)
+#   tools/local_ci.sh --full               also esphome compile (also builds the IDF project if firmware/idf and idf.py exist); manual only
+#   tools/local_ci.sh --changed <base>     quick or skip-all (docs only) from git diff <base>..HEAD; never compiles (used by the pre-push hook)
 # Compatible with macOS bash 3.2 and Linux. Does not read or copy anything under local/.
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 CI_YML=".github/workflows/ci.yml"
+BUILD_YML=".github/workflows/build.yml"
 
 MODE="quick"
 BASE=""
@@ -26,14 +27,9 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-# ---- Matrix (read from ci.yml, in sync with CI): board targets of ltc-node.yaml (tools/esphome_target.py) ----
-MATRIX="$(grep -E '^[[:space:]]*target:[[:space:]]*\[' "$CI_YML" | head -1 | sed -E 's/.*\[(.*)\].*/\1/' | tr ',' ' ')"
-[ -n "$MATRIX" ] || { echo "讀不到 $CI_YML 的 matrix target 清單" >&2; exit 2; }
-
-in_matrix() { # $1 = path (relative to repo root): what the matrix builds
-  case "$1" in ltc-node.yaml|boards/*|tools/esphome_target.py) return 0 ;; esac
-  return 1
-}
+# ---- Matrix (read from build.yml, in sync with Build): board targets of ltc-node.yaml (tools/esphome_target.py) ----
+MATRIX="$(grep -E '^[[:space:]]*target:[[:space:]]*\[' "$BUILD_YML" | head -1 | sed -E 's/.*\[(.*)\].*/\1/' | tr ',' ' ')"
+[ -n "$MATRIX" ] || { echo "讀不到 $BUILD_YML 的 matrix target 清單" >&2; exit 2; }
 
 # ---- --changed: decide the actual mode ----
 RUN_HOST=1
@@ -44,27 +40,23 @@ if [ "$MODE" = "changed" ]; then
     MODE="quick"
   else
     CHANGED="$(git diff --name-only "$BASE"..HEAD)"
-    relevant=0; full=0
+    relevant=0
     while IFS= read -r p; do
       [ -n "$p" ] || continue
       case "$p" in
         test/hw/*) continue ;;   # hardware-test tools are not built in CI
-        components/*|boards/*|test/*|tools/*|"$CI_YML") relevant=1 ;;
+        components/*|boards/*|test/*|tools/*|firmware/*|"$CI_YML"|"$BUILD_YML") relevant=1 ;;
         */*) ;;
         *.yaml) relevant=1 ;;
       esac
-      case "$p" in
-        components/*|"$CI_YML"|firmware/*) full=1 ;;
-      esac
-      if in_matrix "$p"; then full=1; relevant=1; fi
     done <<EOT
 $CHANGED
 EOT
-    if [ "$relevant" = 0 ] && [ "$full" = 0 ]; then
-      echo "[local-ci] ${BASE}..HEAD 只有文件類變動，CI 也不會跑，略過。"
+    if [ "$relevant" = 0 ]; then
+      echo "[local-ci] ${BASE}..HEAD 只有文件類變動，CI 與 Build 也不會跑，略過。"
       exit 0
     fi
-    if [ "$full" = 1 ]; then MODE="full"; else MODE="quick"; fi
+    MODE="quick"   # the hook only runs fast checks; compiling is Build on GitHub or --full by hand
     echo "[local-ci] --changed $BASE → $MODE"
   fi
 fi
@@ -78,7 +70,7 @@ if ! command -v esphome >/dev/null 2>&1; then
   echo "找不到 esphome。請先執行 tools/setup_env.sh 再重試（或自行把 esphome 放進 PATH）。" >&2
   exit 2
 fi
-WANT="$(grep -m1 'ESPHOME_VERSION:' "$CI_YML" | sed -E 's/.*"([^"]+)".*/\1/')"
+WANT="$(grep -m1 'ESPHOME_VERSION:' "$BUILD_YML" | sed -E 's/.*"([^"]+)".*/\1/')"
 HAVE="$(esphome version 2>/dev/null | sed -E 's/^Version:[[:space:]]*//' | head -1)"
 if [ -n "$WANT" ] && [ "$WANT" != "$HAVE" ]; then
   echo "[local-ci] 警告：CI 用 ESPHome ${WANT}，本機是 ${HAVE:-?}"

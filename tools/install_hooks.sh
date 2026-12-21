@@ -10,5 +10,5 @@ if [ "${1:-}" = "--uninstall" ]; then
 fi
 chmod +x .githooks/* tools/local_ci.sh
 git config core.hooksPath .githooks
-echo "已設定 core.hooksPath=.githooks：推 main 前會自動跑 tools/local_ci.sh --changed。"
+echo "已設定 core.hooksPath=.githooks：推 main 前會自動跑 tools/local_ci.sh --changed（只做快速檢查，不編譯）。"
 echo "跳過：SKIP_LOCAL_CI=1 git push  或  git push --no-verify。停用：tools/install_hooks.sh --uninstall"

@@ -74,14 +74,17 @@ cd test && make libltc && make test        # unit tests, libltc comparison, 24 h
 esphome -s ltc_source components config ltc-node.yaml   # root YAML with the local component
 ```
 
-After changing C++ or YAML, push to `main` so GitHub CI builds every YAML (the local environment may not reach the Espressif / PlatformIO registries). The pre-push hook runs `tools/local_ci.sh --changed` first. Check the result with `curl https://api.github.com/repos/sinnoken/esphome-ltc-sync/actions/runs?per_page=1`.
+After changing C++ or YAML, push to `main` so GitHub Build compiles every YAML (the local environment may not reach the Espressif / PlatformIO registries). The pre-push hook runs `tools/local_ci.sh --changed` first. Check the result with `curl https://api.github.com/repos/sinnoken/esphome-ltc-sync/actions/runs?per_page=1`.
 
 ## CI
 
-- CI runs only when `components/`, root YAML, `examples/`, `test/` (not `test/hw/`), `tools/`, `firmware/`, `boards/` or `ci.yml` change; documentation-only changes don't trigger it. A `changes` job then picks the jobs: `tools/`, `test/` alone run only the host tests; ESPHome builds (one per board target, `tools/esphome_target.py`) run for `components/`, YAML, `boards/`, `tools/esphome_target.py`; the native build for `components/`, `firmware/`; `ci.yml` itself runs everything.
-- Bundle related changes into one push; don't push many small changes in a row (each run does 2 ESPHome firmware builds, 1 native ESP-IDF build (`idf-build`, `firmware/idf`) and 1 host-test job).
-- After every push that touches code, wait for the GitHub CI result (the local pre-push CI does not build every YAML or the native firmware) and report it; a failure gets fixed before anything else.
-- The ESPHome version is pinned by `ESPHOME_VERSION` in the workflow; upgrade deliberately and record it in `docs/dev/decisions.md`.
+- Two GitHub workflows, build separated from CI. Documentation-only changes trigger neither.
+  - `ci.yml` (CI, fast): host tests (+ `check_boards.py`) and `esphome config` of every board target (no compile). Runs when `components/`, root YAML, `test/` (not `test/hw/`), `tools/`, `firmware/`, `boards/` or `ci.yml` change; a `changes` job picks the jobs (`tools/`, `test/`, `firmware/` alone: host tests only).
+  - `build.yml` (Build, slow): ESPHome compile (one per board target, `tools/esphome_target.py`) and the native ESP-IDF build (`idf-build`, `firmware/idf`). Runs when `components/`, root YAML, `firmware/`, `boards/`, `tools/esphome_target.py` or `build.yml` change.
+- The pre-push hook (`tools/local_ci.sh --changed`) runs only fast checks (host tests + `esphome config`), never a compile; skipped for docs-only changes. Full local builds are manual: `tools/local_ci.sh --full`.
+- Bundle related changes into one push; don't push many small changes in a row. Push one batch at a time; don't push again while a pre-push check or a previous push is still running.
+- After every push that touches code, wait for the GitHub results of both CI and Build (the pre-push check does not compile) and report them; a failure gets fixed before anything else.
+- The ESPHome version is pinned by `ESPHOME_VERSION` in `ci.yml` and `build.yml` (`IDF_VERSION` in `build.yml`; `release.yml` checks they match); upgrade deliberately and record it in `docs/dev/decisions.md`.
 
 ## Git
 

@@ -181,7 +181,7 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 ### Build and flash
 
 - The tools are installed in `.tools/` inside the repo (not in the repo's git; delete the folder to remove everything): `tools/setup_env.sh` creates the Python environment (the ESPHome version automatically matches CI). Run `source tools/env.sh` in every new terminal. On the first build, ESPHome downloads ESP-IDF and the toolchain (about 3 GB) to `.tools/idf`.
-- Use the same ESPHome version as CI (`ESPHOME_VERSION` in `.github/workflows/ci.yml`). The root YAML uses the local component: `esphome -s ltc_source components run ltc-node.yaml`.
+- Use the same ESPHome version as CI (`ESPHOME_VERSION` in `.github/workflows/build.yml`). The root YAML uses the local component: `esphome -s ltc_source components run ltc-node.yaml`.
 - **Do not put AP credentials in the repo.** Keep local test files in `local/` inside the repo (already in `.gitignore`): copy `ltc-node.yaml` to `local/hotspot-test.yaml`, add `ssid` / `password` under `wifi:`, and build with `esphome -s ltc_source ../components run local/hotspot-test.yaml`. The log files of `tools/serial_log.py` (`log_*.txt`) are also not committed.
 - When the network blocks github.com (the ESP-IDF framework and tools are both downloaded from GitHub Releases):
   - Use the Espressif mirror for the tools: `export IDF_GITHUB_ASSETS="dl.espressif.com/github_assets"`.

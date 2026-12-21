@@ -25,8 +25,8 @@ on:
         default: false
 env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
-  ESPHOME_VERSION: "2026.10.2"   # same as CI
-  IDF_VERSION: "v5.5.6"          # same as CI (native firmware)
+  ESPHOME_VERSION: "2026.10.2"   # same as CI and Build
+  IDF_VERSION: "v5.5.6"          # same as Build (native firmware)
 permissions:
   contents: write
   issues: read      # release notes come from the milestone's closed issues
@@ -51,10 +51,12 @@ jobs:
           base="${TAG%%-*}"
           titles=$(curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/milestones?state=all&per_page=100" | python3 -c 'import json,sys; print("\n".join(m["title"] for m in json.load(sys.stdin)))')
           echo "$titles" | grep -qxF "$TAG" || echo "$titles" | grep -qxF "$base" || { echo "::error::no milestone named $TAG (or $base)"; exit 1; }
-      - name: ESPHOME_VERSION and IDF_VERSION must match ci.yml
+      - name: ESPHOME_VERSION must match ci.yml and build.yml; IDF_VERSION must match build.yml
         run: |
-          grep -q "ESPHOME_VERSION: \"${ESPHOME_VERSION}\"" .github/workflows/ci.yml || { echo "::error::ESPHOME_VERSION differs from ci.yml"; exit 1; }
-          grep -q "IDF_VERSION: \"${IDF_VERSION}\"" .github/workflows/ci.yml || { echo "::error::IDF_VERSION differs from ci.yml"; exit 1; }
+          for f in ci.yml build.yml; do
+            grep -q "ESPHOME_VERSION: \"${ESPHOME_VERSION}\"" ".github/workflows/$f" || { echo "::error::ESPHOME_VERSION differs from $f"; exit 1; }
+          done
+          grep -q "IDF_VERSION: \"${IDF_VERSION}\"" .github/workflows/build.yml || { echo "::error::IDF_VERSION differs from build.yml"; exit 1; }
       - name: host tests
         run: cd test && make libltc && make test
   build-esphome:

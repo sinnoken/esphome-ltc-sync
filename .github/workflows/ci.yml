@@ -1,6 +1,6 @@
 name: CI
 
-# Only run when something that can break the build changed.
+# Fast checks only: host tests + ESPHome config validation (no firmware compile; see build.yml).
 # Docs-only commits (README, docs/) do not trigger CI.
 on:
   push:
@@ -8,7 +8,6 @@ on:
     paths:
       - "components/**"
       - "*.yaml"
-      - "examples/**"
       - "test/**"
       - "tools/**"
       - "firmware/**"
@@ -19,7 +18,6 @@ on:
     paths:
       - "components/**"
       - "*.yaml"
-      - "examples/**"
       - "test/**"
       - "tools/**"
       - "firmware/**"
@@ -35,21 +33,18 @@ concurrency:
 
 env:
   # Pinned so a new ESPHome release cannot break CI on its own.
-  # Bump deliberately (and test) when upgrading.
+  # Bump deliberately (and test) when upgrading. Same value as build.yml (release.yml checks it).
   ESPHOME_VERSION: "2026.10.2"
-  # ESP-IDF of the native firmware (firmware/idf); same version the ESPHome builds use.
-  IDF_VERSION: "v5.5.6"
 
 jobs:
-  # Which jobs this change needs: tools/ or test/ alone run only the host tests;
-  # the firmware builds run only when something they compile changed.
+  # Which jobs this change needs: tools/, test/, firmware/ alone run only the host tests;
+  # config validation runs when something an ESPHome target reads changed.
   # ci.yml itself, a new branch or a manual run: everything.
   changes:
     runs-on: ubuntu-latest
     outputs:
       host: ${{ steps.f.outputs.host }}
       esphome: ${{ steps.f.outputs.esphome }}
-      idf: ${{ steps.f.outputs.idf }}
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
@@ -57,25 +52,21 @@ jobs:
         env:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: |
-          all() { echo "host=true"; echo "esphome=true"; echo "idf=true"; }
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
-            all >> "$GITHUB_OUTPUT"; echo "run everything"; exit 0
+            printf 'host=true\nesphome=true\n' >> "$GITHUB_OUTPUT"; echo "run everything"; exit 0
           fi
-          host=false; esphome=false; idf=false
+          host=false; esphome=false
           while read -r p; do
             case "$p" in
-              .github/workflows/ci.yml) host=true; esphome=true; idf=true ;;
+              .github/workflows/ci.yml|components/*) host=true; esphome=true ;;
               test/hw/*) ;;
-              components/*) host=true; esphome=true; idf=true ;;
-              firmware/*) host=true; idf=true ;;
-              examples/*) ;;
               tools/esphome_target.py|boards/*) host=true; esphome=true ;;   # build targets: pins from boards/
-              test/*|tools/*) host=true ;;
+              test/*|tools/*|firmware/*) host=true ;;
               */*) ;;
               *.yaml) host=true; esphome=true ;;   # check_boards.py compares ltc-node.yaml with boards/
             esac
           done <<< "$(git diff --name-only "$BASE" "$GITHUB_SHA")"
-          printf 'host=%s\nesphome=%s\nidf=%s\n' "$host" "$esphome" "$idf" | tee -a "$GITHUB_OUTPUT"
+          printf 'host=%s\nesphome=%s\n' "$host" "$esphome" | tee -a "$GITHUB_OUTPUT"
 
   host-tests:
     needs: changes
@@ -90,37 +81,18 @@ jobs:
       - run: cd test && make libltc && make test
       - run: python3 tools/check_boards.py
 
-  esphome:
+  # Validates every board target's config without compiling (fast).
+  esphome-config:
     needs: changes
     if: needs.changes.outputs.esphome == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        # board targets of ltc-node.yaml (tools/esphome_target.py --list); esp32-base: classic ESP32
-        target: [esp32c3, esp32-base]
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with: { python-version: "3.12" }
-      - uses: actions/cache@v6
-        with:
-          path: ~/.cache/esphome
-          key: esphome-${{ env.ESPHOME_VERSION }}-${{ matrix.target }}
-          restore-keys: esphome-${{ env.ESPHOME_VERSION }}-
       - run: pip install "esphome==${ESPHOME_VERSION}"
-      - run: python3 tools/esphome_target.py ${{ matrix.target }} compile
-
-  idf-build:
-    needs: changes
-    if: needs.changes.outputs.idf == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: espressif/esp-idf-ci-action@v1
-        with:
-          esp_idf_version: ${{ env.IDF_VERSION }}
-          target: esp32c3
-          path: firmware/idf
+      - run: |
+          for t in $(python3 tools/esphome_target.py --list); do
+            python3 tools/esphome_target.py "$t" config
+          done

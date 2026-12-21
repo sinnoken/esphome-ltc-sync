@@ -1,0 +1,101 @@
+name: Build
+
+# Firmware compilation (ESPHome targets + native ESP-IDF). Slow; the fast checks are in ci.yml.
+# Docs-only commits do not trigger it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "components/**"
+      - "*.yaml"
+      - "firmware/**"
+      - "boards/**"
+      - "tools/esphome_target.py"
+      - ".github/workflows/build.yml"
+  pull_request:
+    paths:
+      - "components/**"
+      - "*.yaml"
+      - "firmware/**"
+      - "boards/**"
+      - "tools/esphome_target.py"
+      - ".github/workflows/build.yml"
+  workflow_dispatch:
+
+# A newer push cancels the run that is still going.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pinned so a new ESPHome release cannot break the build on its own.
+  # Bump deliberately (and test) when upgrading. Same value as ci.yml and release.yml
+  # (release.yml checks they match; tools/local_ci.sh and setup_env.sh read it from here).
+  ESPHOME_VERSION: "2026.10.2"
+  # ESP-IDF of the native firmware (firmware/idf); same version the ESPHome builds use.
+  IDF_VERSION: "v5.5.6"
+
+jobs:
+  # Which jobs this change needs: ESPHome compile for components/YAML/boards/esphome_target.py,
+  # native build for components/firmware. build.yml itself, a new branch or a manual run: both.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      esphome: ${{ steps.f.outputs.esphome }}
+      idf: ${{ steps.f.outputs.idf }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - id: f
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            printf 'esphome=true\nidf=true\n' >> "$GITHUB_OUTPUT"; echo "build everything"; exit 0
+          fi
+          esphome=false; idf=false
+          while read -r p; do
+            case "$p" in
+              .github/workflows/build.yml|components/*) esphome=true; idf=true ;;
+              firmware/*) idf=true ;;
+              tools/esphome_target.py|boards/*) esphome=true ;;   # build targets: pins from boards/
+              */*) ;;
+              *.yaml) esphome=true ;;
+            esac
+          done <<< "$(git diff --name-only "$BASE" "$GITHUB_SHA")"
+          printf 'esphome=%s\nidf=%s\n' "$esphome" "$idf" | tee -a "$GITHUB_OUTPUT"
+
+  esphome:
+    needs: changes
+    if: needs.changes.outputs.esphome == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # board targets of ltc-node.yaml (tools/esphome_target.py --list); esp32-base: classic ESP32
+        target: [esp32c3, esp32-base]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/esphome
+          key: esphome-${{ env.ESPHOME_VERSION }}-${{ matrix.target }}
+          restore-keys: esphome-${{ env.ESPHOME_VERSION }}-
+      - run: pip install "esphome==${ESPHOME_VERSION}"
+      - run: python3 tools/esphome_target.py ${{ matrix.target }} compile
+
+  idf-build:
+    needs: changes
+    if: needs.changes.outputs.idf == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: ${{ env.IDF_VERSION }}
+          target: esp32c3
+          path: firmware/idf

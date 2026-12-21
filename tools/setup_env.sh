@@ -7,7 +7,7 @@
 # Usage:  tools/setup_env.sh   then   source tools/env.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VER="$(grep -m1 'ESPHOME_VERSION:' "$ROOT/.github/workflows/ci.yml" | sed -E 's/.*"([^"]+)".*/\1/')"
+VER="$(grep -m1 'ESPHOME_VERSION:' "$ROOT/.github/workflows/build.yml" | sed -E 's/.*"([^"]+)".*/\1/')"
 PY="${PYTHON:-python3}"
 mkdir -p "$ROOT/.tools"
 if [ ! -x "$ROOT/.tools/venv/bin/python" ]; then
