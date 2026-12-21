@@ -32,7 +32,8 @@ int main() {
   CHECK(finalize(s) == nullptr);
   CHECK(native_check(s, false) == nullptr);
 
-  s.cfg.ap_ssid.clear();  // AP node needs an SSID
+  s.cfg.source = Source::AP;  // the default is auto (#10)
+  s.cfg.ap_ssid.clear();      // an ap receiver needs an SSID
   CHECK(native_check(s, false) != nullptr);
   s.cfg.role = Role::BASE;   // base does not
   s.cfg.channel = 6;
