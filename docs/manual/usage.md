@@ -161,6 +161,7 @@ Change one of the following settings on **any online node** (in HA or its web pa
   - If an AP beacon is received in the window, that window uses only the AP; the base is used only when there is no AP.
   - The timeline follows the source: ap → this group's synced settings (`start_timecode` / the synced start, fps); base → what the base broadcasts. Switching between the two makes the timecode jump once.
   - Channel when there is no AP: the channel of the last AP, otherwise `channel:`, otherwise 1. While following the base, it scans for the AP only every 6th sync window (one scan takes about 2 seconds).
+  - With no AP name at all (no `ap_ssid`, none learned online, e.g. a build without `wifi:`) it cannot find the AP's channel, where a base connected to that AP broadcasts: after a sync window that heard nothing it moves to the next channel (`channel:` first, then 1–13 in turn; log "No base heard on channel N: listening on channel M", #17). Before the first sync a sweep of all 13 channels takes about 2.5 minutes; after losing the base one channel per failed window (about a minute). Giving `ap_ssid` avoids the search.
   - When it switches, the log shows "Time source: following the AP" or "Time source: following the base (ESP-NOW)".
   - Sync State: before the first sync it shows "waiting for AP or base"; in free-run, if it is currently following the base, the string ends with ", base".
   - The "Time Source" drop-down in HA offers `auto` and `ap`. The native firmware uses `set source auto`; with no AP name set, `auto` simply follows the base.

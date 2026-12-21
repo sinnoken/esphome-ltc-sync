@@ -64,7 +64,9 @@ void LtcDevice::radio_on_() {
   esp_wifi_start();
   esp_wifi_set_ps(WIFI_PS_NONE);
   bool auto_src = cfg_.source == Source::AUTO;
-  if (cfg_.channel != 0) {
+  if (hop_ch_ != 0 && ap_ssid_.empty()) {
+    channel_ = hop_ch_;  // searching for a base channel by channel (#17)
+  } else if (cfg_.channel != 0) {
     channel_ = cfg_.channel;
     ap_channel_known_ = true;
   } else if (!ap_channel_known_ && !ap_ssid_.empty()) {

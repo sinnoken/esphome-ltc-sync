@@ -91,7 +91,7 @@ Three diagrams: the receiver's power states, the sync window that runs inside th
 | `LOW_POWER` (Wi-Fi off pending) | `radio_boot_wifi_off_()` = `wifi_disable()` once, 100 ms after boot | `power_boot_step_()` |
 | `BASE_HOSTED` → `BASE_OWN_RADIO` | `win_radio_off_()`, `base_espnow_down_()`, `wifi_disable()`, state, `base_radio_up_()` | `base_manager_()` (`OWN_RADIO`) |
 | `BASE_OWN_RADIO` → `BASE_HOSTED` | `base_espnow_down_()`, `esp_wifi_stop()`, state, `base_lost_ms_`, `wifi_enable()` (was `base_reconnect_()`) | `base_manager_()` (`RECONNECT`, probe heard / found) |
-| channel | `set_channel_()` (base probe result, end of a failed background measurement) | `base_manager_()`, `base_probe_()` |
+| channel | `set_channel_()` (base probe result, end of a failed background measurement; receiver searching for a base, #17) | `base_manager_()`, `base_probe_()`, `hop_for_base_()` |
 
 Any other transition is refused with an error log (`radio_transition_ok()`).
 
@@ -198,9 +198,9 @@ stateDiagram-v2
 | CLOSING → OPEN, base | base, never synced, fewer than 3 failures: new initial window | `sched.cpp:70-86` |
 | CLOSING → IDLE, ok, background measurement | `base_probing_`: `base_start_tsf_(true)` switches to the AP timeline, then the normal success path | `sched.cpp:54-57` |
 | CLOSING → IDLE, base gives up | third failure: radio off; measuring in the background: `base_probe_(false)` (nothing else changes), else `base_own_clock_()`; either way `node_schedule_` stops running | `sched.cpp:77-86` |
-| CLOSING → OPEN, re-arm | receiver never synced: new initial window; auto: every 3rd re-arm turns the radio off so the next `radio_on_()` scans (`rearm_`); AP / auto: `ap_channel_known_ = false` | `sched.cpp:87-109` |
+| CLOSING → OPEN, re-arm | receiver never synced: new initial window; auto: every 3rd re-arm turns the radio off so the next `radio_on_()` scans (`rearm_`); AP / auto: `ap_channel_known_ = false`; auto without an AP name: `hop_for_base_()` moves to the next channel (`set_channel_()`, #17) | `sched.cpp:87-109` |
 | ~~CLOSING → IDLE, audio from a base~~ | ~~synced, `audio_rx_`, source espnow: radio stays on, retry in 10 s~~ **Removed (#56).** (an auto receiver with audio takes the normal failed path, retry in 10 s) | `sched.cpp:110-113` |
-| CLOSING → IDLE, failed | radio off, `ap_channel_known_ = false`, `forget_bssid_()`, retry in 60 s (audio 10 s) | `sched.cpp:114-121` |
+| CLOSING → IDLE, failed | radio off, `ap_channel_known_ = false`, `forget_bssid_()`, `hop_for_base_()` (auto without an AP name: next channel, #17), retry in 60 s (audio 10 s) | `sched.cpp:114-121` |
 
 Inside the task: `WINDOW_BEGIN` clears the clock's window samples and `win_tsf_`; `WINDOW_END` calls `SyncClock::end_window()` and, for source auto, `follow_()`. While `probing_` (base measuring in the background, #55) `TSF_SAMPLE`, `WINDOW_BEGIN` and `WINDOW_END` use `probe_clock_` instead of `engine_.clock()` (`dev.cpp:257-290`).
 

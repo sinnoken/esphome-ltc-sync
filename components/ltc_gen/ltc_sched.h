@@ -131,6 +131,15 @@ inline bool rearm_rescan(bool source_auto, bool ssid_known, bool online, uint8_t
   return source_auto && ssid_known && !online && ++*rearm % 3 == 0;
 }
 
+// An auto receiver without an AP name (no Wi-Fi, none configured) hears only
+// a base, and cannot learn its channel (a base follows its AP's channel): a
+// window that heard nothing moves it to the next channel, from the configured
+// one (#17). Online, the host's connection decides the channel.
+inline bool hop_for_base(bool receiver, bool source_auto, bool ssid_known, bool online) {
+  return receiver && source_auto && !ssid_known && !online;
+}
+inline uint8_t next_channel(uint8_t ch) { return ch >= 1 && ch < 13 ? ch + 1 : 1; }
+
 // OK: next window after `planned` (from NodeSchedule::after_success); audio
 // keeps the clock fresh from the beacons (its radio is on anyway).
 inline uint32_t next_window_ok(uint32_t t, uint32_t planned, bool audio_rx) {

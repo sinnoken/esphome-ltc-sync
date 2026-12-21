@@ -197,6 +197,7 @@ class LtcDevice : private ltc_audio::Link {
 
   // loop helpers
   void node_schedule_();
+  void hop_for_base_();
   void base_timebase_();
   void read_temperature_();
   std::string state_text_(const ltc_core::Stats &st, bool synced, int64_t anchor);
@@ -397,6 +398,7 @@ class LtcDevice : private ltc_audio::Link {
   bool nm_valid_{false};
   void follow_(Follow f);
   uint8_t scan_skip_{0};  // AUTO following a base: scan for the AP every few windows
+  uint8_t hop_ch_{0};     // AUTO without an AP name: channel searched for a base (0 = channel:, #17)
   bool hybrid_{false};
   bool want_online_{false};
   bool keep_bssid_{false};

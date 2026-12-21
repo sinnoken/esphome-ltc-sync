@@ -105,6 +105,8 @@ void LtcDevice::node_schedule_() {
             ap_channel_known_ = false;
           }
           if (!win_radio_active_()) win_radio_on_();
+          uint8_t heard_on = channel_;
+          hop_for_base_();
           Event e = {};
           e.type = Event::WINDOW_BEGIN;
           post_(e);
@@ -115,13 +117,14 @@ void LtcDevice::node_schedule_() {
           if (cfg_.source == Source::AP)
             ESP_LOGW(TAG, "No beacons from AP '%s' yet", ap_ssid_.c_str());
           else
-            ESP_LOGW(TAG, "No beacons from AP '%s' or a base yet (channel %u)", ap_ssid_.c_str(), channel_);
+            ESP_LOGW(TAG, "No beacons from AP '%s' or a base yet (channel %u)", ap_ssid_.c_str(), heard_on);
           return;
         }
         case ltc_sched::WinClose::FAILED: {
           win_radio_off_();
           ap_channel_known_ = false;  // the AP may have moved channel
           forget_bssid_();            // ... and a restarted phone hotspot has a new BSSID
+          hop_for_base_();            // ... and a base with it
           uint32_t retry = ltc_sched::retry_failed_ms(audio_rx_);
           next_win_ms_ = ltc_core::NodeSchedule::at(t + retry);
           ESP_LOGW(TAG, "Sync window failed, retrying in %u s", (unsigned) (retry / 1000));
@@ -132,6 +135,17 @@ void LtcDevice::node_schedule_() {
       break;
     }
   }
+}
+
+// A window heard nothing: an auto receiver without an AP name tries the next
+// channel for a base (#17); with the radio on (re-armed window) right away.
+void LtcDevice::hop_for_base_() {
+  if (!ltc_sched::hop_for_base(cfg_.role == Role::RECEIVER, cfg_.source == Source::AUTO, !ap_ssid_.empty(),
+                               wifi_phase_()))
+    return;
+  hop_ch_ = ltc_sched::next_channel(channel_);
+  ESP_LOGI(TAG, "No base heard on channel %u: listening on channel %u", channel_, hop_ch_);
+  if (win_radio_active_()) set_channel_(hop_ch_);
 }
 
 // A phone hotspot that was switched off and on comes back with a new random

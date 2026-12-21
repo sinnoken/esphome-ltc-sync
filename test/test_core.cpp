@@ -774,6 +774,19 @@ static void test_sched_wrap() {
   CHECK(next_window_ok(0xFFFFFF00u, NodeSchedule::NEVER, true) == 0xFFFFFF00u + AUDIO_RESYNC_MS, "audio across the wrap");
 }
 
+// #17: an auto receiver without an AP name searches for a base channel by channel
+static void test_hop_for_base() {
+  using namespace ltc_sched;
+  CHECK(hop_for_base(true, true, false, false), "auto receiver, no AP name, low power: hops");
+  CHECK(!hop_for_base(true, true, true, false), "AP name known: scans for the AP instead");
+  CHECK(!hop_for_base(true, false, false, false), "source ap: no hop");
+  CHECK(!hop_for_base(false, true, false, false), "base: no hop");
+  CHECK(!hop_for_base(true, true, false, true), "online: the connection decides");
+  uint8_t ch = 6;
+  for (int i = 0; i < 13; i++) ch = next_channel(ch);
+  CHECK(ch == 6 && next_channel(13) == 1 && next_channel(1) == 2 && next_channel(0) == 1, "1..13 round");
+}
+
 // #59: Engine (frame scheduling) on a reference clock (net = local)
 static void test_engine() {
   const double p30 = frame_period_us(Rate::FPS_30);
@@ -861,6 +874,7 @@ int main() {
   test_tod_multiday();
   test_sched_wrap();
   test_engine();
+  test_hop_for_base();
   test_ap_restart();
   test_tod_encoding();
   test_tod_math();
