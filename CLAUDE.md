@@ -20,7 +20,7 @@ ESPHome external component (`components/ltc_gen`): an ESP32 generates SMPTE LTC,
 - **Everything else favors low power**: sync interval, window length, CPU frequency, online time, LED, log level. Tune toward lower power as long as measurements still hold 15 ms.
 - **Eliminate drift at the lowest layer**: only `SyncClock` (offset, rate, temperature) makes timing decisions; the waveform engine only converts common time to RMT ticks; LTC encoding, output level, ESPHome and settings sync only convert and must not affect timing.
 - **Time source**: phone-hotspot beacon TSF first, a normal Wi-Fi AP second, ESP-NOW base as backup. No GPS.
-- **Fixes before additions; freeze features during hardware verification** (bug fixes only), so unverified changes do not pile up.
+- **Fixes before additions.** No feature freeze during hardware verification (dropped 2026-12-21): nothing since v0.3.0 has been on hardware, so changes go in before the test round, and especially packet-format changes so the tests run once.
 - **Only risky items get a dedicated hardware test**; bare-XIAO tests come before carrier-board tests.
 - **Do physical measurements together** (current, noise floor, crosstalk, levels) once firmware and circuit are stable, not piecemeal.
 
