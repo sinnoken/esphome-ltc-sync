@@ -68,8 +68,9 @@ jobs:
               test/hw/*) ;;
               components/*) host=true; esphome=true; idf=true ;;
               firmware/*) host=true; idf=true ;;
-              examples/*) esphome=true ;;
-              test/*|tools/*|boards/*) host=true ;;
+              examples/*) ;;
+              tools/esphome_target.py|boards/*) host=true; esphome=true ;;   # build targets: pins from boards/
+              test/*|tools/*) host=true ;;
               */*) ;;
               *.yaml) host=true; esphome=true ;;   # check_boards.py compares ltc-node.yaml with boards/
             esac
@@ -97,7 +98,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        file: [ltc-node.yaml, ltc-master.yaml]
+        # board targets of ltc-node.yaml (tools/esphome_target.py --list); esp32-base: classic ESP32
+        target: [esp32c3, esp32-base]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -105,15 +107,10 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.cache/esphome
-          key: esphome-${{ env.ESPHOME_VERSION }}-${{ matrix.file }}
+          key: esphome-${{ env.ESPHOME_VERSION }}-${{ matrix.target }}
           restore-keys: esphome-${{ env.ESPHOME_VERSION }}-
       - run: pip install "esphome==${ESPHOME_VERSION}"
-      - run: |
-          cp examples/secrets.example.yaml examples/secrets.yaml
-          case "${{ matrix.file }}" in
-            ltc-node.yaml) esphome -s ltc_source components compile ${{ matrix.file }} ;;
-            *) cd examples && esphome compile ${{ matrix.file }} ;;
-          esac
+      - run: python3 tools/esphome_target.py ${{ matrix.target }} compile
 
   idf-build:
     needs: changes

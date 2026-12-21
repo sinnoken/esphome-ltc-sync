@@ -320,7 +320,7 @@ TESTS.append(T("15", "基地台：沒有 AP 時當時鐘、AP 出現後切換（
     X("A", r"Base: (?:AP|ap|hotspot) found, reconnecting", 180, label="A 找到 AP"),
     X("A", r"Base: following the (?:AP|ap|hotspot) timeline \(receivers jump once\)", 120, rel="prev", label="A 改跟 AP（全組跳一次）"),
     X("A", r"stats: base, (?:AP|ap|hotspot) timeline", 60, rel="prev", label="Sync State: base, AP timeline"),
-    NOTE("手動項目：沒有 AP 名稱的基地台（examples/ltc-master.yaml）不掃描，需要另一份韌體，不在腳本內。"),
+    NOTE("手動項目：沒有 AP 名稱、有設 channel 的基地台（esp32-base 建置目標）30 秒後改用自己的無線電、不掃描，需要另一份韌體，不在腳本內。"),
 ], requires="14、16 之後（A base、B auto）；結束時 AP 開著", long=True,
     doc="#15-base-act-as-clock-without-an-ap-switch-when-the-ap-appears-whole-group-jumps-once"))
 

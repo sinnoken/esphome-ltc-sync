@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Local CI: mirrors .github/workflows/ci.yml (host-tests + esphome matrix).
-#   tools/local_ci.sh [--quick]            host tests + esphome config for each matrix YAML (default)
+#   tools/local_ci.sh [--quick]            host tests + esphome config for each matrix target (default)
 #   tools/local_ci.sh --full               also esphome compile (also builds the IDF project if firmware/idf and idf.py exist)
 #   tools/local_ci.sh --changed <base>     decide quick / full / skip-all from git diff <base>..HEAD
 # Compatible with macOS bash 3.2 and Linux. Does not read or copy anything under local/.
@@ -26,18 +26,12 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-# ---- Matrix (read from ci.yml, in sync with CI) ----
-MATRIX="$(grep -E '^[[:space:]]*file:[[:space:]]*\[' "$CI_YML" | head -1 | sed -E 's/.*\[(.*)\].*/\1/' | tr ',' ' ')"
-[ -n "$MATRIX" ] || { echo "讀不到 $CI_YML 的 matrix file 清單" >&2; exit 2; }
+# ---- Matrix (read from ci.yml, in sync with CI): board targets of ltc-node.yaml (tools/esphome_target.py) ----
+MATRIX="$(grep -E '^[[:space:]]*target:[[:space:]]*\[' "$CI_YML" | head -1 | sed -E 's/.*\[(.*)\].*/\1/' | tr ',' ' ')"
+[ -n "$MATRIX" ] || { echo "讀不到 $CI_YML 的 matrix target 清單" >&2; exit 2; }
 
-in_matrix() { # $1 = path (relative to repo root)
-  local f m
-  f="$(basename "$1")"
-  for m in $MATRIX; do
-    if [ "$f" = "$m" ]; then
-      case "$1" in "$f"|examples/"$f") return 0 ;; esac
-    fi
-  done
+in_matrix() { # $1 = path (relative to repo root): what the matrix builds
+  case "$1" in ltc-node.yaml|boards/*|tools/esphome_target.py) return 0 ;; esac
   return 1
 }
 
@@ -55,7 +49,7 @@ if [ "$MODE" = "changed" ]; then
       [ -n "$p" ] || continue
       case "$p" in
         test/hw/*) continue ;;   # hardware-test tools are not built in CI
-        components/*|examples/*|test/*|tools/*|"$CI_YML") relevant=1 ;;
+        components/*|boards/*|test/*|tools/*|"$CI_YML") relevant=1 ;;
         */*) ;;
         *.yaml) relevant=1 ;;
       esac
@@ -91,8 +85,6 @@ if [ -n "$WANT" ] && [ "$WANT" != "$HAVE" ]; then
 fi
 
 LOGDIR="$(mktemp -d "${TMPDIR:-/tmp}/ltc-local-ci.XXXXXX")"
-# Dummy secrets and component links live in a git-ignored location inside the repo, so the esphome build cache can be reused across runs
-if [ -d "$ROOT/.tools" ]; then WORK="$ROOT/.tools/ci-work"; else WORK="$ROOT/.git/ltc-local-ci"; fi
 
 NAMES=(); RESULTS=(); SECS=(); FAIL=0
 
@@ -113,16 +105,6 @@ run_step() { # $1=name $2=working dir, rest=command
   fi
 }
 
-# ---- Prepare examples working dir (dummy secrets, does not touch the real examples/secrets.yaml) ----
-prepare_examples() {
-  rm -rf "$WORK/examples"
-  mkdir -p "$WORK/examples"
-  cp "$ROOT"/examples/*.yaml "$WORK/examples/"
-  cp "$ROOT/examples/secrets.example.yaml" "$WORK/examples/secrets.yaml"
-  rm -f "$WORK/components"
-  ln -s "$ROOT/components" "$WORK/components"
-}
-
 # ---- 1. Host tests ----
 if [ "$RUN_HOST" = 1 ]; then
   if [ ! -d "$ROOT/test/libltc" ]; then
@@ -135,19 +117,9 @@ fi
 
 # ---- 2. ESPHome ----
 if [ "$RUN_ESPHOME" = 1 ]; then
-  prepare_examples
-  VERB="config"; [ "$MODE" = "full" ] && VERB="compile"
-  for f in $MATRIX; do
-    if [ -f "$ROOT/examples/$f" ]; then
-      run_step "esphome config $f" "$WORK/examples" esphome config "$f"
-      [ "$MODE" = "full" ] && run_step "esphome compile $f" "$WORK/examples" esphome compile "$f"
-    elif [ -f "$ROOT/$f" ]; then
-      run_step "esphome config $f" "$ROOT" esphome -s ltc_source components config "$f"
-      [ "$MODE" = "full" ] && run_step "esphome compile $f" "$ROOT" esphome -s ltc_source components compile "$f"
-    else
-      NAMES+=("esphome $f"); RESULTS+=("FAIL"); SECS+=(0); FAIL=1
-      echo "[local-ci] ci.yml 的 $f 不存在於根目錄或 examples/"
-    fi
+  for t in $MATRIX; do
+    run_step "esphome config $t" "$ROOT" python3 tools/esphome_target.py "$t" config
+    [ "$MODE" = "full" ] && run_step "esphome compile $t" "$ROOT" python3 tools/esphome_target.py "$t" compile
   done
 fi
 

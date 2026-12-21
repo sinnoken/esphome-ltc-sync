@@ -54,7 +54,7 @@ ESPHome external component (`components/ltc_gen`): an ESP32 generates SMPTE LTC,
 - `components/ltc_gen/ltc_audio.{h,cpp}`: device side of the audio reference track (ESP-IDF + esp_audio_codec SBC): the base sends a test signal, the receiver decodes and plays it through I2S PDM (GPIO7); shared by both firmwares; option `audio: off / on`
 - `components/ltc_gen/__init__.py`: YAML schema and validation
 - Root `ltc-node.yaml`: the only product YAML; role (receiver / base), time source (hotspot / espnow / wifi) and power mode (hybrid / low_power / always_online) are per-node settings, not separate files. Model plan in `docs/dev/models.md`
-- `examples/`: `ltc-master.yaml` (base without a hotspot, classic ESP32; merged into `ltc-node.yaml` once automatic time-source switching is done), `secrets.example.yaml`. The ESP-NOW receiver and the HA-connected base are already part of `ltc-node.yaml` (role and time source are options)
+- `examples/`: `secrets.example.yaml` only. The ESP-NOW receiver and every base (also the classic ESP32 base without an AP, formerly `ltc-master.yaml`) are part of `ltc-node.yaml`; board targets (board, pins from `boards/*.json`, role) are built with `tools/esphome_target.py <target>` (CI matrix `target:`)
 - `test/`: host tests (`test_core.cpp`, `test_decode.cpp`, `test_sim.cpp`, `test_params.cpp`, `test_audio.cpp`, `gen_wav.cpp`)
 - `test/hw/`: standalone YAML and tools for hardware tests and benchmarks (`codec_bench`, `espnow_bench`, `espnow_proto`, `espnow_ts`, `heat`); not in the CI YAML matrix
 - `firmware/idf/`: native ESP-IDF firmware (no ESPHome); uses the core headers of `components/ltc_gen` by relative path; wired to the device layer `ltc_device`, parameters from Kconfig; not yet verified on hardware
@@ -77,7 +77,7 @@ After changing C++ or YAML, push to `main` so GitHub CI builds every YAML (the l
 
 ## CI
 
-- CI runs only when `components/`, root YAML, `examples/`, `test/` (not `test/hw/`), `tools/`, `firmware/`, `boards/` or `ci.yml` change; documentation-only changes don't trigger it. A `changes` job then picks the jobs: `tools/`, `test/`, `boards/` alone run only the host tests; ESPHome builds run for `components/`, YAML, `examples/`; the native build for `components/`, `firmware/`; `ci.yml` itself runs everything.
+- CI runs only when `components/`, root YAML, `examples/`, `test/` (not `test/hw/`), `tools/`, `firmware/`, `boards/` or `ci.yml` change; documentation-only changes don't trigger it. A `changes` job then picks the jobs: `tools/`, `test/` alone run only the host tests; ESPHome builds (one per board target, `tools/esphome_target.py`) run for `components/`, YAML, `boards/`, `tools/esphome_target.py`; the native build for `components/`, `firmware/`; `ci.yml` itself runs everything.
 - Bundle related changes into one push; don't push many small changes in a row (each run does 2 ESPHome firmware builds, 1 native ESP-IDF build (`idf-build`, `firmware/idf`) and 1 host-test job).
 - After every push that touches code, wait for the GitHub CI result (the local pre-push CI does not build every YAML or the native firmware) and report it; a failure gets fixed before anything else.
 - The ESPHome version is pinned by `ESPHOME_VERSION` in the workflow; upgrade deliberately and record it in `docs/dev/decisions.md`.

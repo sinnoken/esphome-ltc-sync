@@ -326,7 +326,8 @@ class LtcDevice : private ltc_audio::Link {
   void base_manager_();
   void base_start_tsf_(bool measured = false);
   void base_own_clock_();  // back to the own clock (first AP window never succeeded)
-  void base_probe_(bool on);  // hosted base on its own clock: measure the AP in the background
+  void base_probe_(bool on);  // base on its own clock: measure the AP in the background
+  void base_follow_ap_();     // the AP is there: measure it (in the background if possible), then follow
   void base_espnow_down_();
   void base_reconnect_();  // own radio -> host Wi-Fi (Home Assistant) again
   bool net_now_(int64_t *net);  // AP-timeline time now, from the task's snapshot
@@ -349,9 +350,10 @@ class LtcDevice : private ltc_audio::Link {
   uint32_t probe_until_ms_{0};
   int64_t own_origin_{0};       // the base's origin on its own clock, kept for a fallback
   uint8_t base_fail_{0};        // failed first windows after starting to follow
-  // hosted base on its own clock: sync windows measure the AP into
-  // probe_clock_ while the output and broadcast stay on the own clock (#55)
+  // base on its own clock: sync windows measure the AP into probe_clock_
+  // while the output and broadcast stay on the own clock (#55, #57)
   bool base_probing_{false};    // loop-owned
+  uint8_t probe_channel_{1};    // own radio: broadcast channel to return to if measuring fails
   bool probing_{false};         // task-owned: window samples go to probe_clock_
   ltc_core::SyncClock *probe_clock_{nullptr};  // base only, allocated in begin()
   uint8_t rearm_{0};            // AUTO receiver: re-armed first windows (rescan every 3rd)

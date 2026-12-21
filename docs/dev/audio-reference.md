@@ -423,7 +423,7 @@ audio tx: sent 532, failed 0, restarts 0, encode errors 0 | packet 1322 B | enco
 4. Click timing: add `audio_click_pin: GPIO4` (D2, or another free pin) on both B and C, connect both pins to a logic analyzer, and measure the difference of the rising edges (AR-3, expected far below 1 ms). To measure D itself (AR-1): connect `pps_pin` (the LTC second boundary) on the same board too; the click pin should be 60 ms later (plus "LTC start point mod 1 second", 0 by default); the click in the real audio is later still by the number of samples in the `click` field (codec delay) and the RC filter delay, to be measured when recording in step 3.
 5. Optional: connect GPIO7 to a simple RC low-pass (for example 1 kΩ + 100 nF) to headphones or an oscilloscope, and listen to / watch the 1 kHz tone and the click once per second.
 
-Without an AP: use the native firmware for the base (role base, `channel`, `audio on`) or `examples/ltc-master.yaml` (no Wi-Fi component, controls the channel itself); an ESPHome receiver needs `source: espnow`, `power_mode: low_power`, `usb_keeps_online: false`, and `channel:` equal to the base's, otherwise Wi-Fi while online scans channels and cannot hear the base.
+Without an AP: use the native firmware for the base (role base, `channel`, `audio on`) or an ESPHome base without an AP name and with `channel:` set (it runs its own radio on that channel 30 s after boot; the former `examples/ltc-master.yaml`); an ESPHome receiver needs `source: espnow`, `power_mode: low_power`, `usb_keeps_online: false`, and `channel:` equal to the base's, otherwise Wi-Fi while online scans channels and cannot hear the base.
 
 **Known limits**:
 

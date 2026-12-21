@@ -7,6 +7,7 @@ scope parameters (pins and board features) plus "version". Checks:
   - "pin" present; pins are integers in range; used GPIOs are distinct
   - battery_divider is a number in 1..10
   - the profile that ltc-node.yaml uses as its default (DEFAULT_PROFILE) matches its substitutions
+  - the build targets of tools/esphome_target.py name existing profiles
 Exit code 1 on any error.
 """
 import json
@@ -92,6 +93,15 @@ else:
             err("ltc-node.yaml", f"substitution {y} not found")
         elif d.get(k) != int(m.group(1)):
             err("ltc-node.yaml", f"{y}=GPIO{m.group(1)} differs from {DEFAULT_PROFILE} {k}={d.get(k)}")
+
+# build targets (tools/esphome_target.py) must name existing, valid profiles
+sys.path.insert(0, str(ROOT / "tools"))
+import esphome_target  # noqa: E402
+
+for t, spec in esphome_target.TARGETS.items():
+    prof = spec.get("profile")
+    if prof is not None and loaded.get(prof) is None:
+        err("esphome_target.py", f"target {t}: profile {prof} missing or invalid")
 
 if errors:
     print("check_boards: " + "\n  ".join(["FAILED"] + errors))
