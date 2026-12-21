@@ -9,7 +9,9 @@ on:
       - "components/**"
       - "*.yaml"
       - "test/**"
-      - "tools/**"
+      - "tools/check_boards.py"
+      - "tools/esphome_target.py"
+      - "tools/ltc_compare.py"   # only the tools CI runs; other tools/ changes trigger nothing
       - "firmware/**"
       - "boards/**"
       - ".github/workflows/ci.yml"
@@ -19,7 +21,9 @@ on:
       - "components/**"
       - "*.yaml"
       - "test/**"
-      - "tools/**"
+      - "tools/check_boards.py"
+      - "tools/esphome_target.py"
+      - "tools/ltc_compare.py"   # only the tools CI runs; other tools/ changes trigger nothing
       - "firmware/**"
       - "boards/**"
       - ".github/workflows/ci.yml"
@@ -37,7 +41,7 @@ env:
   ESPHOME_VERSION: "2026.10.2"
 
 jobs:
-  # Which jobs this change needs: tools/, test/, firmware/ alone run only the host tests;
+  # Which jobs this change needs: test/, firmware/ and the tools CI runs alone run only the host tests;
   # config validation runs when something an ESPHome target reads changed.
   # ci.yml itself, a new branch or a manual run: everything.
   changes:
@@ -61,7 +65,7 @@ jobs:
               .github/workflows/ci.yml|components/*) host=true; esphome=true ;;
               test/hw/*) ;;
               tools/esphome_target.py|boards/*) host=true; esphome=true ;;   # build targets: pins from boards/
-              test/*|tools/*|firmware/*) host=true ;;
+              test/*|tools/check_boards.py|tools/ltc_compare.py|firmware/*) host=true ;;   # other tools/ files: not used by CI
               */*) ;;
               *.yaml) host=true; esphome=true ;;   # check_boards.py compares ltc-node.yaml with boards/
             esac

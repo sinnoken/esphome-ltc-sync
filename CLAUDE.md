@@ -78,8 +78,8 @@ After changing C++ or YAML, push to `main` so GitHub Build compiles every YAML (
 
 ## CI
 
-- Two GitHub workflows, build separated from CI. Documentation-only changes trigger neither.
-  - `ci.yml` (CI, fast): host tests (+ `check_boards.py`) and `esphome config` of every board target (no compile). Runs when `components/`, root YAML, `test/` (not `test/hw/`), `tools/`, `firmware/`, `boards/` or `ci.yml` change; a `changes` job picks the jobs (`tools/`, `test/`, `firmware/` alone: host tests only).
+- Two GitHub workflows, build separated from CI. **No code change, no CI** (user, 2026-12-21): docs and the tools CI does not run (hwtest.py, draw_schematics.py, release_notes.py, serial_log.py, local_ci.sh, setup scripts) trigger neither; when a tool becomes part of CI (e.g. hwtest.py sample-log replay, #59), add it to both trigger lists and to tools/local_ci.sh.
+  - `ci.yml` (CI, fast): host tests (+ `check_boards.py`) and `esphome config` of every board target (no compile). Runs when `components/`, root YAML, `test/` (not `test/hw/`), `tools/check_boards.py` / `esphome_target.py` / `ltc_compare.py`, `firmware/`, `boards/` or `ci.yml` change; a `changes` job picks the jobs (`tools/`, `test/`, `firmware/` alone: host tests only).
   - `build.yml` (Build, slow): ESPHome compile (one per board target, `tools/esphome_target.py`) and the native ESP-IDF build (`idf-build`, `firmware/idf`). Runs when `components/`, root YAML, `firmware/`, `boards/`, `tools/esphome_target.py` or `build.yml` change.
 - The pre-push hook (`tools/local_ci.sh --changed`) runs only fast checks (host tests + `esphome config`), never a compile; skipped for docs-only changes. Full local builds are manual: `tools/local_ci.sh --full`.
 - Bundle related changes into one push; don't push many small changes in a row. Push one batch at a time; don't push again while a pre-push check or a previous push is still running.
