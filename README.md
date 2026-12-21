@@ -112,7 +112,7 @@ repo 根目錄只有一份「產品 YAML」`ltc-node.yaml`，可調的東西都�
 - 觸發時機：第一次開機、熱點重開（TSF 歸零）、晶振漂移（約 ±20 ppm，一天約 1.7 秒）。log：「Timecode anchored to time of day (was off by N ms)」。
 - 預期行為：因為漂移，一天會有幾次超過 2 幀的小跳號，而且是整組同時跳。
 - 跟著基地台的 `auto` 接收器不會自己對時刻（基地台負責）。熱點時間軸上的基地台只要有 `time_id` 就會做同樣的檢查。
-- 取代 PROGRESS 階段 4 原本的設計（線性換算 TOD = a + b·TSF）；改成較簡單的「重新對起點」。
+- 取代原本的設計（線性換算 TOD = a + b·TSF，見 [docs/investigations.md](docs/investigations.md)）；改成較簡單的「重新對起點」。
 
 ### 混合版（`hybrid`）的狀態切換
 
@@ -274,7 +274,7 @@ Lambda API：`set_fps("25")`、`set_output_level("line")`、`jam()`、`sync_now(
 - [docs/audio-reference.md](docs/audio-reference.md)：音訊參考軌模式（規劃中，只有設計）
 - [boards/README.md](boards/README.md)：板子設定檔（腳位與板上功能，連接硬體發版與韌體）
 - [hardware/README.md](hardware/README.md)：底板 PCB（JLCPCB 下單檔）與 3D 列印外殼（選用，功能測試後再決定）
-- [PROGRESS.md](PROGRESS.md)：目前進度、功能測試清單、待辦與設計決策
+- [PROGRESS.md](PROGRESS.md)：目前進度、交接、功能測試清單與待辦；設計決策在 [docs/decisions.md](docs/decisions.md)，調查紀錄在 [docs/investigations.md](docs/investigations.md)
 - [CHANGELOG.md](CHANGELOG.md)：版本紀錄
 
 ## 開發

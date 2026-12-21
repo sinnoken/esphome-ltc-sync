@@ -5,7 +5,7 @@
 
 - `ltc_core.h`：LTC 編碼、SyncClock、溫度模型、相位控制、ESP-NOW 封包
 - `ltc_params.h`：參數定義、預設值、驗證、儲存 key、`Store` 介面
-- 之後的裝置層 `ltc_device.{h,cpp}`（`ltc_device::LtcDevice`）
+- 之後的裝置層 `ltc_device.h` 與 `ltc_device*.cpp`（`ltc_device::LtcDevice`；`ltc_device.cpp` 啟動、即時任務、RMT 輸出、主迴圈，`_radio` 無線電與 ESP-NOW，`_sched` 對時排程、電源管理、base，`_settings` 設定同步，`_status` 溫度、狀態、LED、電池；共用常數在 `ltc_device_priv.h`）
 
 `main/CMakeLists.txt` 以相對路徑 `../../../components/ltc_gen` 引用，不複製、不用 symlink
 （ESPHome 要從 `components/ltc_gen` 抓 external component）。
@@ -13,7 +13,7 @@
 ## 狀態
 
 已接上裝置層：開機初始化 NVS、從 Kconfig 預設值加 NVS 設定檔組出設定並驗證（含 start timecode 與 drop-frame 標號檢查），提供 USB 序列埠主控台、
-把設定摘要印到 log，然後啟動 `ltc_device::LtcDevice`（與 ESPHome 版同一份 `components/ltc_gen/ltc_device.cpp`：
+把設定摘要印到 log，然後啟動 `ltc_device::LtcDevice`（與 ESPHome 版同一份 `components/ltc_gen/ltc_device*.cpp`：
 RMT 輸出、熱點 beacon / ESP-NOW 對時、溫度模型、設定同步）。已用 ESP-IDF 5.5.6 編譯通過（Mac 本機），
 **尚未實機驗證**。
 

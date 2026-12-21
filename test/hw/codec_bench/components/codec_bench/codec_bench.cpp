@@ -1,4 +1,4 @@
-// Codec bench (docs/audio-reference.md experiment 1, docs/functional-tests.md A1).
+// Codec bench (docs/audio-reference.md experiment 1, docs/test-results/2026-12-06.md A1).
 // Not product code. Runs once at boot on one XIAO ESP32C3, Wi-Fi off.
 //
 // For every configuration: encode + decode `seconds` of a deterministic

@@ -37,7 +37,7 @@ C3 沒有 APLL，I2S 時脈不能做 ppm 級微調，所以速度差改在輸出
 
 ## 建議預設值（暫定，2026-12-06）
 
-依功能測試 A1–A4 的實測（[functional-tests.md](functional-tests.md)）選出，實作時以此為起點：
+依功能測試 A1–A4 的實測（[test-results/2026-12-06.md](test-results/2026-12-06.md)）選出，實作時以此為起點：
 
 | 項目 | 預設 | 依據 |
 |---|---|---|
@@ -90,7 +90,7 @@ C3 沒有 APLL，I2S 時脈不能做 ppm 級微調，所以速度差改在輸出
 
 ### C3 實測（2026-12-06）
 
-XIAO ESP32C3、160 MHz、Wi-Fi 關閉、2 聲道，CPU 是耗時佔真實時間的比例。完整表格與條件見 [functional-tests.md A1](functional-tests.md)。
+XIAO ESP32C3、160 MHz、Wi-Fi 關閉、2 聲道，CPU 是耗時佔真實時間的比例。完整表格與條件見 [test-results/2026-12-06.md A1](test-results/2026-12-06.md)。
 
 | 編碼 | 設定 | 編碼 CPU | 解碼 CPU | 記憶體 | 結論 |
 |---|---|---|---|---|---|
@@ -106,7 +106,7 @@ XIAO ESP32C3、160 MHz、Wi-Fi 關閉、2 聲道，CPU 是耗時佔真實時間�
 
 ### 時間細節（2026-12-06，A2）
 
-把自家 25 fps LTC 方波放在 L 聲道過編解碼，比對每個邊緣的時間（壓力測試，不是產品路徑：音訊模式的 LTC 由 RMT 本地產生，不經過編解碼）。細節見 [functional-tests.md A2](functional-tests.md)。
+把自家 25 fps LTC 方波放在 L 聲道過編解碼，比對每個邊緣的時間（壓力測試，不是產品路徑：音訊模式的 LTC 由 RMT 本地產生，不經過編解碼）。細節見 [test-results/2026-12-06.md A2](test-results/2026-12-06.md)。
 
 - SBC 從 bitpool 20（48 kHz 雙聲道，276 kbps）起邊緣誤差約 ±1 µs，幾乎透明；bitpool 12 約多 8 µs 散布。
 - Opus 要約 96 kbps（48 kHz、20 ms）才乾淨（3 秒 1 個多餘邊緣）；64 kbps 有少數，32 kbps 崩掉。低碼率感知編碼不保留尖銳暫態。
@@ -222,13 +222,13 @@ XIAO ESP32C3、160 MHz、Wi-Fi 關閉、2 聲道，CPU 是耗時佔真實時間�
 
 - 低碼率（例如 Opus 兩軌 32–48 kbps、20 ms 一包約 80–120 bytes）：維持預設 1 Mbps 即可，空中時間約一成以內，距離最好。
 - 高碼率（SBC 約 200–350 kbps、aptX、PCM）：要用 ESP-NOW v2 並把速率調到 6 Mbps 以上（`esp_now_set_peer_rate_config`），空中時間才壓得下來，代價是距離變短。
-- A3 實測傾向 11M 加冗餘（SBC red1 約 14 %、Opus red1 約 10 % 空中時間）；1M 下加保護的 SBC 要佔 70–80 %。見 [functional-tests.md A3](functional-tests.md)。
+- A3 實測傾向 11M 加冗餘（SBC red1 約 14 %、Opus red1 約 10 % 空中時間）；1M 下加保護的 SBC 要佔 70–80 %。見 [test-results/2026-12-06.md A3](test-results/2026-12-06.md)。
 - 固定頻道；廣播、不加密、不配對。
 - **距離不做量測**：射頻距離取決於天線，結果大致可預期；現場不夠就換實體天線（XIAO ESP32C3 附 U.FL 外接天線），不靠調參數解決。
 
 ## 測試基準（暫定）
 
-測試用的參考門檻，不是正式驗收；數值在執行時依實際情況調整。和主線的 LT 基準一起驗、各用等價換算（見 PROGRESS.md「測試基準」）。量法見下方「實驗計畫」。
+測試用的參考門檻，不是正式驗收；數值在執行時依實際情況調整。和主線的 LT 基準一起驗、各用等價換算（見 [accuracy.md](accuracy.md#測試基準主線-ltc暫定)）。量法見下方「實驗計畫」。
 
 | 編號 | 項目 | 通過條件（暫定） | 實驗 |
 |---|---|---|---|
@@ -243,7 +243,7 @@ XIAO ESP32C3、160 MHz、Wi-Fi 關閉、2 聲道，CPU 是耗時佔真實時間�
 | **效能** | | | |
 | AR-8 | node 解碼 | CPU ≤ 40%，剩餘 heap ≥ 30 KB（Wi-Fi、ESPHome、LTC 都在跑） | 1 |
 | AR-9 | master 編碼 | 兩軌編碼 CPU ≤ 50% | 1 |
-| AR-10 | LTC 不受影響 | 音訊模式下 LTC 仍通過主線的 LT-1、LT-3、LT-5（見 PROGRESS.md「測試基準」），相位抖動在預算內 | 1、2 |
+| AR-10 | LTC 不受影響 | 音訊模式下 LTC 仍通過主線的 LT-1、LT-3、LT-5（見 [accuracy.md](accuracy.md#測試基準主線-ltc暫定)），相位抖動在預算內 | 1、2 |
 | **音質** | | | |
 | AR-11 | SNR | 滿幅訊號的 SNR ≥ 40 dB（PDM + RC，經正式輸出級） | 3 |
 | AR-12 | 靜音底噪 | 參考音靜音時，R 軌底噪與音訊模式關閉時相差 ≤ 1 dB | 3 |
@@ -282,7 +282,7 @@ XIAO ESP32C3、160 MHz、Wi-Fi 關閉、2 聲道，CPU 是耗時佔真實時間�
 
 ### 實驗 3：閉環參數掃描（統一量測）
 
-> 無線電部分已在 [functional-tests.md A3](functional-tests.md) 先做（不含類比量測）：
+> 無線電部分已在 [test-results/2026-12-06.md A3](test-results/2026-12-06.md) 先做（不含類比量測）：
 > - 同步不受串流與保護影響（約 5 µs）。
 > - 重送與冗餘都能把隨機掉包 5 % 降到 1 % 以下、20 % 降到 3–7 %，但對連續掉包無效（需時間分散）。
 > - 11M 下 SBC 加冗餘約 14 %、Opus 約 10 % 空中時間；1M 加保護的 SBC 要 70–80 %。
@@ -458,13 +458,13 @@ audio tx: sent 532, failed 0, restarts 0, encode errors 0 | packet 1322 B | enco
 
 ## 待確認
 
-- [x] C3 上所選編碼解碼的記憶體與 CPU（不含 Wi-Fi）：SBC / ADPCM / Opus 可行，LC3 不行，見 [functional-tests.md A1](functional-tests.md)（只測了這四種）
+- [x] C3 上所選編碼解碼的記憶體與 CPU（不含 Wi-Fi）：SBC / ADPCM / Opus 可行，LC3 不行，見 [test-results/2026-12-06.md A1](test-results/2026-12-06.md)（只測了這四種）
 - [x] ~~解碼音訊輸出到 Mac 聆聽 / 感知品質評估~~：不做（2026-12-06 使用者決定：主觀音質不測，參考軌只要能對照）
-- [x] Opus 掉包測試重做（掉包時不送資料）：64 kbps 掉 5% 用 PLC，漏 589 / 多 618 個邊緣，PLC 只聽起來合理、不帶時間，見 [functional-tests.md A2](functional-tests.md)
+- [x] Opus 掉包測試重做（掉包時不送資料）：64 kbps 掉 5% 用 PLC，漏 589 / 多 618 個邊緣，PLC 只聽起來合理、不帶時間，見 [test-results/2026-12-06.md A2](test-results/2026-12-06.md)
 - [x] 對連續掉包的時間分散保護（晚一點的重送、夾帶更早的封包、交錯）與延遲 D 的取捨：A4 實測；最後選夾前 1 包、D 約 50 ms（見「建議預設值」），救不回的幀用掉包補償
-- [x] ESP-NOW 接收硬體時間戳（`rx_ctrl.timestamp`）的精度與時間基準：對發送回呼時刻的抖動約 4–8 µs，但不是 esp_timer 時基，見 [functional-tests.md R5](functional-tests.md)
-- [x] master 發射完成時刻能否取得到 µs 等級（兩段式修正的前提）：可以，同一測試中回呼時刻與硬體接收戳相差抖動 ≤ 42 µs，見 [functional-tests.md R5](functional-tests.md)
-  - 實作限制：送出回呼不會指出是哪一筆，所以 master 一次只能有一筆在送（等上一筆的回呼回來才送下一筆，也是 Espressif 的建議），兩段式補送的時刻才對得上封包；盲目重送的副本也要照這個順序送，並定好用哪一份的發射時刻。驗證見 [functional-tests.md R5](functional-tests.md)。
+- [x] ESP-NOW 接收硬體時間戳（`rx_ctrl.timestamp`）的精度與時間基準：對發送回呼時刻的抖動約 4–8 µs，但不是 esp_timer 時基，見 [test-results/2026-12-06.md R5](test-results/2026-12-06.md)
+- [x] master 發射完成時刻能否取得到 µs 等級（兩段式修正的前提）：可以，同一測試中回呼時刻與硬體接收戳相差抖動 ≤ 42 µs，見 [test-results/2026-12-06.md R5](test-results/2026-12-06.md)
+  - 實作限制：送出回呼不會指出是哪一筆，所以 master 一次只能有一筆在送（等上一筆的回呼回來才送下一筆，也是 Espressif 的建議），兩段式補送的時刻才對得上封包；盲目重送的副本也要照這個順序送，並定好用哪一份的發射時刻。驗證見 [test-results/2026-12-06.md R5](test-results/2026-12-06.md)。
 - [ ] `rx_ctrl.timestamp` 和 esp_timer 的換算要持續更新並偵測偏移跳動（R5 看到階段之間跳約 1.5 ms，原因待查）
 - [ ] 電路：電源嗡聲（封包頻率 50 Hz 及諧波）、LTC 對 R 軌串音、兩級 RC 濾波後的底噪與準位；C3 PDM 能否雙聲道輸出
 - [ ] 選定編碼的「兩軌獨立」做法：SBC dual channel 模式、Opus multistream 是否可用

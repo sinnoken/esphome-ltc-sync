@@ -4,19 +4,19 @@ ESPHome external component（`components/ltc_gen`）：ESP32 產生 SMPTE LTC，
 
 ## 開始工作前
 
-1. 先讀 `PROGRESS.md`：目前版本、哪些已在實機驗證、功能測試清單、暫緩項目、設計決策。
-2. 不要推翻「設計決策紀錄」裡的決定，除非使用者明確要求；要改就在表格加一列新的決策與原因。
+1. 先讀 `PROGRESS.md`：目前版本、交接（下一步）、哪些已在實機驗證、功能測試清單、暫緩項目。
+2. 改到相關行為前查 `docs/decisions.md`（設計決策紀錄）。不要推翻裡面的決定，除非使用者明確要求；要改就在該表加一列新的決策與原因。
 
 ## 進度維護規則
 
-- 每次工作有結果（功能完成、測試通過或失敗、使用者回報實測數據、決策改變），就更新 `PROGRESS.md`：狀態表、測試清單打勾並附結果摘要、最後更新日期。
+- 每次工作有結果（功能完成、測試通過或失敗、使用者回報實測數據、決策改變），就更新 `PROGRESS.md`：狀態表、測試清單打勾並附一行結果摘要、最後更新日期。決策寫進 `docs/decisions.md`；實測原始數據寫進 `docs/test-results/<日期>.md`（一天一檔），不要堆在 PROGRESS.md。
 - 實機狀態只能依使用者提供的數據或 log 標 ✅；沒有就維持 ⬜。模擬或編譯通過不等於實機驗證。
 - 發版時同步更新 `CHANGELOG.md`、根目錄 `ltc-node.yaml` 的 `project_version`，以及 `firmware/idf/CMakeLists.txt` 的 `PROJECT_VER`。
 
 ## 結構
 
 - `components/ltc_gen/ltc_core.h`：不依賴 ESP-IDF 的核心（LTC 編碼、SyncClock、溫度模型、相位控制、ESP-NOW 封包），可在 PC 上測試
-- `components/ltc_gen/ltc_device.{h,cpp}`：只依賴 ESP-IDF 的裝置層（RMT、無線電、即時任務、對時排程、混合版電源管理、設定同步、溫度模型存檔）；ESPHome 版與原生版共用。需要外部提供的東西走 `Host`（Wi-Fi 元件開關、連線狀態、系統時間是否有效），儲存走 `ltc_params::Store`；log 經 `ltc_log.h`（在 ESPHome 裡用 ESPHome 的 log）
+- `components/ltc_gen/ltc_device.h` + `ltc_device*.cpp`：只依賴 ESP-IDF 的裝置層，按功能分檔：`ltc_device.cpp`（啟動、即時任務、RMT 輸出、loop）、`_radio`（無線電、beacon 擷取、ESP-NOW 收發、音訊接線）、`_sched`（對時視窗、電源管理、基地台）、`_settings`（設定同步）、`_status`（狀態、溫度模型存檔、LED、電池）；共用常數在 `ltc_device_priv.h`。新增 .cpp 要同步加進 `firmware/idf/main/CMakeLists.txt` 的 SRCS；ESPHome 版與原生版共用。需要外部提供的東西走 `Host`（Wi-Fi 元件開關、連線狀態、系統時間是否有效），儲存走 `ltc_params::Store`；log 經 `ltc_log.h`（在 ESPHome 裡用 ESPHome 的 log）
 - `components/ltc_gen/ltc_gen.{h,cpp}`：ESPHome 轉接層（YAML setter、HA 實體、wifi / time 元件、preferences 版 Store、lambda API 轉呼叫）
 - `components/ltc_gen/ltc_params.h`：參數定義、預設值、驗證、儲存 key 與 Store 介面（不依賴 ESPHome，供未來原生 ESP-IDF 韌體共用）
 - `components/ltc_gen/audio_core.h`：音訊參考軌的主機端核心（封包、時間軸、抖動緩衝、掉包補償、重新取樣、播放相位控制、測試訊號、DAC 時脈估計），不依賴 ESP-IDF，`test/test_audio.cpp` 測試
@@ -30,7 +30,7 @@ ESPHome external component（`components/ltc_gen`）：ESP32 產生 SMPTE LTC，
 - `tools/`：`ltc_compare.py`（兩顆 node 立體聲比對）、`serial_log.py`（同時錄多塊序列埠 log）、`setup_env.sh` / `env.sh`（在 repo 內 `.tools/` 建立並啟用本機 ESPHome 環境）、`draw_schematics.py`（產生 `docs/img` 的接線圖）
 - `boards/`：板子設定檔（只有腳位與板上功能，等於設定檔的 BOARD 範圍），原生版用 `import` 套用；`tools/check_boards.py` 檢查格式並確認 `ltc-node.yaml` 的腳位與載板設定檔一致。改 `ltc-node.yaml` 或 Kconfig 的預設腳位時要同步改 `boards/`
 - `hardware/`：底板 PCB（`pcb/`）與 3D 列印外殼（`enclosure/`）的產生腳本與輸出，說明見 `hardware/README.md`
-- `docs/`：`models.md`（型號與角色）、`hardware.md`、`functional-tests.md`、`verify.md`、`accuracy.md`、`audio-reference.md`、`jlcpcb.md`（JLCPCB 選料 MCP 參考與下單前料件檢查表）、`img/`
+- `docs/`：`models.md`（型號與角色）、`hardware.md`、`functional-tests.md`、`verify.md`、`accuracy.md`（含測試基準 LT-*）、`audio-reference.md`、`decisions.md`（設計決策紀錄）、`investigations.md`（調查紀錄）、`power.md`（省電估算）、`test-results/`（實測原始紀錄，一天一檔）、`jlcpcb.md`（JLCPCB 選料 MCP 參考與下單前料件檢查表）、`img/`
 
 ## 驗證
 
@@ -45,7 +45,7 @@ esphome -s ltc_source components config ltc-node.yaml   # 根目錄 YAML 用本�
 
 - CI 只在 `components/`、根目錄 YAML、`examples/`、`test/`、`tools/`、`firmware/`、`boards/`、`ci.yml` 有變動時才跑；文件更新不會觸發。
 - 把相關修改整理成一次推送，不要為了小改動連續推很多次（每次都會跑 2 個 ESPHome 韌體編譯、1 個原生 ESP-IDF 編譯（`idf-build`，`firmware/idf`）加 1 個主機測試 job）。
-- ESPHome 版本固定在 workflow 的 `ESPHOME_VERSION`；升級要刻意做，並在 PROGRESS.md 記錄。
+- ESPHome 版本固定在 workflow 的 `ESPHOME_VERSION`；升級要刻意做，並在 `docs/decisions.md` 記錄。
 
 ## Git
 

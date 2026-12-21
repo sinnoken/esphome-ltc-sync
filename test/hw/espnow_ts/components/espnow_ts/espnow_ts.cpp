@@ -1,4 +1,4 @@
-// ESP-NOW timestamp check (docs/functional-tests.md, test R5). Not product code.
+// ESP-NOW timestamp check (docs/test-results/2026-12-06.md, test R5). Not product code.
 //
 // TX sends one frame at a time (next one only after the send callback of the
 // previous one) and puts the esp_timer times of the previous frame into each

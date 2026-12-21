@@ -50,4 +50,4 @@ JLCPCB 代焊（`hardware/pcb/out/bom_jlcpcb.csv`，全部 0603）：
 | C131337 | JST B2B-PH-K-S 電池座 | 庫存、價格 |
 | （沒有 LCSC 料號） | C&K OS102011MS2QN1 電源開關 | 找 LCSC 上同腳位的替代料，一起在 LCSC 買 |
 
-查完把結果（日期、庫存、Basic / Extended、單價）記在這裡；有 Extended 的料，評估換成同規格的 Basic 料（改 `ltc_node_pcb.py` 的料號後重新產生 BOM），並記進 PROGRESS 的設計決策。
+查完把結果（日期、庫存、Basic / Extended、單價）記在這裡；有 Extended 的料，評估換成同規格的 Basic 料（改 `ltc_node_pcb.py` 的料號後重新產生 BOM），並記進 [decisions.md](decisions.md) 的設計決策。

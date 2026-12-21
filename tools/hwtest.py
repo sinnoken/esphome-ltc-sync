@@ -33,7 +33,7 @@ arrival: use it for "what happened when", not for board-to-board timing).
 
 Output (logs/hwtest-YYYYmmdd-HHMMSS/): log_<board>.txt (every line, host epoch
 first, same format as serial_log.py), runner.log and results.md (table ready to
-paste into docs/functional-tests.md). Wi-Fi credentials are never needed,
+paste into docs/test-results/<date>.md, one file per day). Wi-Fi credentials are never needed,
 printed or stored (the runner does not read them; the board logs do not print them).
 
 Requires pyserial (not needed with --simulate) and, for compare steps, numpy.
@@ -52,7 +52,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 # ---------------------------------------------------------------------------
-# log patterns (strings from components/ltc_gen/ltc_device.cpp, docs/verify.md)
+# log patterns (strings from components/ltc_gen/ltc_device*.cpp, docs/verify.md)
 # ---------------------------------------------------------------------------
 # ESPHome's first log lines after a (re)boot. Assumption: ESPHome 2026.10 prints
 # one of these; adjust here if the real boot log differs.
@@ -169,7 +169,7 @@ TESTS.append(T("smoke", "v0.4.0 boot smoke check (+ test 2 regression)", "fw", "
     X("A", r"Restored synced settings rev \d+", 60, soft=True, anyorder=True, label="A 讀回同步設定（有改過才有）"),
     ASK("LED 有亮嗎？（沒接 LED 就按 s 略過；LED 亮法屬電路測試 18）", soft=True),
     ASK("網頁 / HA 的 Battery Voltage 有數值嗎？（沒接分壓就按 s 略過；準確度屬電路測試）", soft=True),
-], doc="PROGRESS 設計決策 2026-12-07「重構類的變更只做開機冒煙確認」；第 2 項"))
+], doc="docs/decisions.md 2026-12-07「重構類的變更只做開機冒煙確認」；第 2 項"))
 
 TESTS.append(T("19", "沒人連線 5 分鐘進省電", "fw", "F1", 8, [
     NOTE("接續 smoke，同一次開機、沒有任何 HA / 網頁連線。"),
@@ -1043,7 +1043,7 @@ def write_results(r, args, results, outdir, started, aborted):
             for l in e[:2]:
                 lines.append(f"    - `{l}`")
     lines.append("")
-    lines.append("結果回填：到 docs/functional-tests.md 對應項目的「實測結果」與狀態表、PROGRESS.md 階段 1b / 1c 打勾；"
+    lines.append("結果回填：到 docs/test-results/<日期>.md（一天一檔，並在 docs/functional-tests.md 的實測紀錄加索引），並更新對應項目的「實測結果」與狀態表、PROGRESS.md 階段 1b / 1c 打勾；"
                  + ("模擬結果不可標 ✅。" if r.sim else "只有 ✅（PASS）且有證據的才標 ✅。"))
     with open(os.path.join(outdir, "results.md"), "w") as f:
         f.write("\n".join(lines) + "\n")

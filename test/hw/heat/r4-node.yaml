@@ -1,4 +1,4 @@
-# R4 test node (docs/functional-tests.md R4): examples/ltc-node-espnow.yaml with resync 2 min,
+# R4 test node (docs/test-results/2026-12-06.md R4): examples/ltc-node-espnow.yaml with resync 2 min,
 # logger.log lines and the gentle radio heater (heat.h). Not a product config.
 esphome:
   name: ltc-node-espnow-1

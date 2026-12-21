@@ -4,6 +4,7 @@
 
 - Audio reference track (step 1 + 2, not yet tested on hardware): host-tested audio core (`audio_core.h`: packets with redundancy, jitter buffer, loss concealment by repeat + crossfade, resampler, playout phase control; D = 60 ms) and the device side (`ltc_audio.*`): option `audio: off / on` — a base sends an SBC test signal (1 kHz / 440 Hz with a click every second) over ESP-NOW at 11 Mbps, a receiver decodes and plays it with I2S PDM on GPIO7 (`audio_pin`), optional `audio_click_pin`, statistics in the log. Off by default; LTC unaffected.
 - Native firmware: 1.5 MB app partition.
+- Internal: the device layer `ltc_device.cpp` is split by function into `ltc_device.cpp`, `ltc_device_radio.cpp`, `ltc_device_sched.cpp`, `ltc_device_settings.cpp`, `ltc_device_status.cpp` and `ltc_device_priv.h` (functions moved verbatim; no behavior change).
 - Fix: a base broadcasting audio without its hotspot no longer cuts the stream for ~2 s every minute. While audio is on it looks for the hotspot by listening on its own channel (0.5 s, no channel scan); a hotspot that came back on another channel is found once audio is off.
 - Low-battery protection (with `battery_pin`): `low_battery_warning` (3.5 V, "Low Battery" binary sensor) and `low_battery_cutoff` (3.3 V: three readings below it -> LTC off, deep sleep until reset). Not while USB or the charging input power the node, not without a battery.
 - Locked LED blinks by default (`led_mode: blink`, a 60 ms flash every 2 s; `steady` = always on).
