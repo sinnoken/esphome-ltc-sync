@@ -71,24 +71,25 @@ menu "LTC node"
 
     config LTC_INITIAL_WINDOW_MS
         int "First sync window (ms)"
-        range 9000 600000
+        range 9000 120000
         default 12000
         help
-            Longest listening window after boot. At least 9000.
+            Longest listening window after boot: 9000 .. 120000.
 
     config LTC_WINDOW_MS
         int "Regular sync window (ms)"
-        range 1000 600000
+        range 1000 60000
         default 3000
         help
-            Longest listening window of a regular resync. At least 1000.
+            Longest listening window of a regular resync: 1000 .. 60000.
 
     config LTC_RESYNC_INTERVAL_MS
         int "Resync interval (ms, 0 = only at boot)"
         range 0 86400000
         default 600000
         help
-            0 = calibrate after the first sync, then free-run.
+            0 = calibrate after the first sync, then free-run; otherwise
+            at least 60000 (1 min; shorter values are rejected at boot).
 
     config LTC_OUTPUT_OFFSET_US
         int "Output offset (us)"

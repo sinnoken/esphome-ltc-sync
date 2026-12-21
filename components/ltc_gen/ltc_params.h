@@ -269,16 +269,40 @@ inline uint32_t minutes_to_ms(float m) {
   return (uint32_t) (m * 60000.0f + 0.5f);
 }
 
+// Ranges of the numeric settings (#59). The same limits are in the
+// parameter table (ltc_settings.h), the YAML schema (__init__.py LIMITS) and,
+// for the SYNCED values, ltc_core::settings_valid() for received packets
+// (test/check_parity.py checks them against each other).
+namespace limits {
+constexpr uint32_t INITIAL_WINDOW_MIN_MS = 9000, INITIAL_WINDOW_MAX_MS = 120000;
+constexpr uint32_t WINDOW_MIN_MS = 1000, WINDOW_MAX_MS = 60000;
+// resync_interval: 0 (never again after the calibration) or MIN..MAX
+constexpr uint32_t RESYNC_MIN_MS = ltc_core::MIN_RESYNC_MS, DURATION_MAX_MS = ltc_core::MAX_DURATION_MS;
+constexpr int32_t OUTPUT_OFFSET_MAX_US = 100000;
+constexpr size_t SSID_MAX = 32, SYNC_GROUP_MAX = 32;
+}  // namespace limits
+
+inline bool resync_valid(uint32_t ms) {
+  return ms == 0 || (ms >= limits::RESYNC_MIN_MS && ms <= limits::DURATION_MAX_MS);
+}
+
 // Rules of the ESPHome schema that do not depend on the rest of the YAML.
 // nullptr = valid, otherwise the reason. (Rules about other components, such as
 // "source: ap without wifi needs ap_ssid", stay in each build's own configuration layer.)
 inline const char *validate(const Config &c) {
   if ((uint8_t) c.role > 1) return "role must be receiver or base";
   if (c.source != Source::AP && c.source != Source::AUTO) return "source must be auto or ap";
-  if (c.initial_window_ms < 9000) return "initial_window must be at least 9 s";
-  if (c.window_ms < 1000) return "window must be at least 1 s";
+  using namespace limits;
+  if (c.initial_window_ms < INITIAL_WINDOW_MIN_MS || c.initial_window_ms > INITIAL_WINDOW_MAX_MS)
+    return "initial_window must be 9 s .. 2 min";
+  if (c.window_ms < WINDOW_MIN_MS || c.window_ms > WINDOW_MAX_MS) return "window must be 1 s .. 1 min";
+  if (!resync_valid(c.resync_ms)) return "resync_interval must be 0 or 1 min .. 24 h";
+  if (c.online_timeout_ms > DURATION_MAX_MS) return "online_timeout must be at most 24 h";
+  if (c.after_change_ms > DURATION_MAX_MS) return "online_after_change must be at most 24 h";
+  if (c.online_idle_ms > DURATION_MAX_MS) return "online_idle_timeout must be at most 24 h";
+  if (c.log_stats_ms > DURATION_MAX_MS) return "log_stats must be at most 24 h";
   if (c.channel > 13) return "channel must be 1..13 (0 = not set)";
-  if (c.ap_ssid.size() > 32) return "ap_ssid is longer than 32 bytes";
+  if (c.ap_ssid.size() > SSID_MAX) return "ap_ssid is longer than 32 bytes";
   if (c.output_level > 1) return "output_level must be mic or line";
   if ((uint8_t) c.power_mode > 2) return "power_mode must be hybrid, low_power or always_online";
   if ((uint8_t) c.led_mode > 1) return "led_mode must be steady or blink";
@@ -292,8 +316,9 @@ inline const char *validate(const Config &c) {
   if ((uint8_t) c.rate > 3) return "fps must be 24, 25, 29.97df or 30";
   if (c.start_frames < 0 || (uint64_t) c.start_frames >= ltc_core::frames_per_day(c.rate))
     return "start_timecode out of range";
-  if (c.output_offset_us < -100000 || c.output_offset_us > 100000) return "output_offset_us must be within +-100000";
-  if (c.sync_group.empty()) return "sync_group must not be empty";
+  if (c.output_offset_us < -OUTPUT_OFFSET_MAX_US || c.output_offset_us > OUTPUT_OFFSET_MAX_US)
+    return "output_offset_us must be within +-100000";
+  if (c.sync_group.empty() || c.sync_group.size() > SYNC_GROUP_MAX) return "sync_group must be 1..32 characters";
   if (!ltc_core::utc_offset_valid(c.utc_offset_min) || c.utc_offset_min % 15 != 0)
     return "utc_offset must be -12:00 .. +14:00 in steps of 15 minutes";
   return nullptr;

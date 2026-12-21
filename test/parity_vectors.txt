@@ -1,0 +1,129 @@
+# Shared validation vectors (#59): the same input must give the same result in
+# the ESPHome schema (components/ltc_gen/__init__.py, run by check_parity.py)
+# and in ltc_params.h / ltc_settings.h (run by test_params.cpp).
+# One vector per line, fields separated by "|"; ERR = rejected.
+#
+# timecode|fps|text|frames      start_timecode at that fps (format, range, DF label rule)
+# utc_offset|text|minutes
+# fps|text|Rate enum value
+# role|text|receiver or base
+# source|text|ap, auto or ap+always_online
+# power_mode|text|PowerMode enum value
+# audio|text|off or on
+# duration|option|ms|OK         range of a duration option
+# length|option|characters|OK   length of a text option
+# pins|option=gpio,...|OK       no GPIO used twice
+
+timecode|30|01:02:03:04|111694
+timecode|30|1:02:03:04|111694
+timecode|30|01:02:03;04|111694
+timecode|30|01:02:03.04|111694
+timecode|30|00:00:00:29|29
+timecode|30|00:00:00:30|ERR
+timecode|30|24:00:00:00|ERR
+timecode|30|01:60:00:00|ERR
+timecode|30|01:02:03|ERR
+timecode|30|001:02:03:04|ERR
+timecode|30|01:02:03:4|ERR
+timecode|30|01;02:03:04|ERR
+timecode|30||ERR
+timecode|25|23:59:59:24|2159999
+timecode|25|00:00:00:25|ERR
+timecode|24|00:00:01:23|47
+timecode|24|00:00:00:24|ERR
+timecode|29.97df|00:00:00:00|0
+timecode|29.97df|00:01:00:00|ERR
+timecode|29.97df|00:01:00:01|ERR
+timecode|29.97df|00:01:00:02|1800
+timecode|29.97df|00:10:00:00|17982
+timecode|29.97df|00:10:00:01|17983
+timecode|29.97df|01:00:00:00|107892
+timecode|29.97df|23:59:59:29|2589407
+timecode|29.97|00:01:00:00|ERR
+
+utc_offset|+08:00|480
+utc_offset|08:00|480
+utc_offset|+8|480
+utc_offset|8|480
+utc_offset|-03:30|-210
+utc_offset|+05:45|345
+utc_offset|+14:00|840
+utc_offset|+14:15|ERR
+utc_offset|-12:00|-720
+utc_offset|-12:15|ERR
+utc_offset|+08:10|ERR
+utc_offset|+08:60|ERR
+utc_offset|8:0|ERR
+utc_offset|+123|ERR
+utc_offset||ERR
+utc_offset|+|ERR
+
+fps|24|0
+fps|25|1
+fps|29.97df|2
+fps|29.97|2
+fps|30|3
+fps|23.976|ERR
+fps|60|ERR
+
+role|receiver|receiver
+role|node|receiver
+role|base|base
+role|master|base
+role|ap|ERR
+
+source|ap|ap
+source|hotspot|ap
+source|auto|auto
+source|espnow|auto
+source|wifi|ap+always_online
+source|base|ERR
+
+power_mode|hybrid|0
+power_mode|low_power|1
+power_mode|always_online|2
+power_mode|online|ERR
+
+audio|off|off
+audio|false|off
+audio|on|on
+audio|true|on
+audio|receive|on
+audio|send|on
+audio|loud|ERR
+
+duration|resync_interval|0|OK
+duration|resync_interval|1|ERR
+duration|resync_interval|59999|ERR
+duration|resync_interval|60000|OK
+duration|resync_interval|86400000|OK
+duration|resync_interval|86400001|ERR
+duration|initial_window|8999|ERR
+duration|initial_window|9000|OK
+duration|initial_window|120000|OK
+duration|initial_window|120001|ERR
+duration|window|0|ERR
+duration|window|999|ERR
+duration|window|1000|OK
+duration|window|60000|OK
+duration|window|60001|ERR
+duration|online_timeout|0|OK
+duration|online_timeout|86400000|OK
+duration|online_timeout|86400001|ERR
+duration|online_after_change|0|OK
+duration|online_after_change|86400000|OK
+duration|online_after_change|86400001|ERR
+duration|log_stats|0|OK
+duration|log_stats|86400000|OK
+duration|log_stats|86400001|ERR
+
+length|sync_group|0|ERR
+length|sync_group|1|OK
+length|sync_group|32|OK
+length|sync_group|33|ERR
+
+pins|pin=2|OK
+pins|pin=2,line_pin=3,pps_pin=4,led_pin=5,battery_pin=6,audio_pin=7,audio_click_pin=8|OK
+pins|pin=2,line_pin=2|ERR
+pins|pin=2,led_pin=9,battery_pin=9|ERR
+pins|pin=2,audio_pin=7,audio_click_pin=7|ERR

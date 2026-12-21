@@ -75,7 +75,7 @@ void LtcDevice::go_online_(uint32_t until_ms) {
   radio_enter_(RadioState::ONLINE);  // window radio off (low-power path), host Wi-Fi on
   keep_bssid_ = false;
   online_timer_.start(now_ms_(), until_ms);
-  next_win_ms_ = (now_ms_() - boot_ms_) + 15000;  // resync once connected
+  next_win_ms_ = ltc_core::NodeSchedule::at((now_ms_() - boot_ms_) + 15000);  // resync once connected
 }
 
 void LtcDevice::enter_low_power() {

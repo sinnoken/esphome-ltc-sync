@@ -41,6 +41,7 @@ struct Scenario {
   bool diurnal;          // 10 °C day/night swing, else constant 25 °C
   bool preload_model;    // start with the temperature model learned in a previous run
   double hours = 24;
+  Rate rate = Rate::FPS_30;
 };
 
 struct Result {
@@ -65,9 +66,9 @@ static double crystal_ppm(double T) {
 static Result run(const Scenario &sc, const Result *preload) {
   Env env;
   Result res;
-  const double period_net = frame_period_us(Rate::FPS_30);
+  const double period_net = frame_period_us(sc.rate);
   Engine eng;
-  eng.set_timebase(Rate::FPS_30, 0);
+  eng.set_timebase(sc.rate, 0);
   eng.set_depth(4);
   SyncClock &clk = eng.clock();
   clk.set_reference(false);
@@ -165,7 +166,7 @@ static Result run(const Scenario &sc, const Result *preload) {
       Beacon b{};
       b.magic = BEACON_MAGIC;
       b.version = BEACON_VERSION;
-      b.rate = (uint8_t) Rate::FPS_30;
+      b.rate = (uint8_t) sc.rate;
       b.session = 42;
       b.seq = seq++;
       b.prev_tx_net = prev_tx_net;
@@ -223,6 +224,21 @@ int main() {
          r1.c1, r1.c2, r1.learned);
   if (r1.max_err_after_cal > 1000) fails++;
 
+  // #59: the same loop at the rates whose frame period is not a whole number
+  // of µs (29.97 DF: 33366.67 µs) or differs from 30 (24 fps: 41666.67 µs)
+  for (Rate rt : {Rate::FPS_2997_DF, Rate::FPS_24}) {
+    Scenario sr = s1;
+    sr.name = rt == Rate::FPS_2997_DF ? "A at 29.97 DF" : "A at 24 fps";
+    sr.rate = rt;
+    sr.hours = 6;
+    Result r = run(sr, nullptr);
+    printf("%s (6 h)\n  max |err| = %.0f us\n", sr.name, r.max_err_after_cal);
+    if (r.max_err_after_cal > 1000 || r.max_err_after_cal == 0) {
+      printf("  FAIL: above 1 ms (or no frames)\n");
+      fails++;
+    }
+  }
+
   // loose regression limits (ms): B1 shows the uncompensated drift and is only
   // reported; B2 must stay well inside the 7.5 ms per-node budget, B3 near 0
   const double limit_ms[] = {0, 7.5, 1.0};
@@ -240,6 +256,6 @@ int main() {
       fails++;
     }
   }
-  printf(fails ? "test_sim: %d FAILURES\n" : "test_sim: A within 1 ms, B2 within 7.5 ms, B3 within 1 ms\n", fails);
+  printf(fails ? "test_sim: %d FAILURES\n" : "test_sim: A (30, 29.97 DF, 24 fps) within 1 ms, B2 within 7.5 ms, B3 within 1 ms\n", fails);
   return fails ? 1 : 0;
 }

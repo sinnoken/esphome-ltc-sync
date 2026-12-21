@@ -92,7 +92,7 @@ struct ParamDef {
   Scope scope;
   Kind kind;
   const char *choices;  // CHOICE: "a|b|c"
-  int64_t min, max;     // INT (value), DURATION (ms)
+  int64_t min, max;     // INT, DURATION (ms), FLOAT, TEXT (length); 0, 0 = none; set_param() enforces them
   bool live;            // a running device can apply it without a restart
   const char *help;
   std::string (*get)(const Settings &);
@@ -120,18 +120,19 @@ inline const ParamDef PARAMS[] = {
      LTC_P_GET(num(s.cfg.channel)),
      LTC_P_SET(int64_t x; if (!parse_int(v, 0, 13, &x)) return "channel must be 0..13"; s.cfg.channel = (uint8_t) x;
                return nullptr;)},
-    {"initial_window", Scope::BUILD, Kind::DURATION, nullptr, 9000, 120000, false, "longest first sync window (>= 9 s)",
+    {"initial_window", Scope::BUILD, Kind::DURATION, nullptr, 9000, 120000, false, "longest first sync window (9 s .. 2 min)",
      LTC_P_GET(format_duration_ms(s.cfg.initial_window_ms)),
      LTC_P_SET(uint32_t x; if (!parse_duration_ms(v, &x)) return "initial_window: a duration like 12s";
                s.cfg.initial_window_ms = x; return nullptr;)},
-    {"window", Scope::BUILD, Kind::DURATION, nullptr, 1000, 60000, false, "longest regular sync window (>= 1 s)",
+    {"window", Scope::BUILD, Kind::DURATION, nullptr, 1000, 60000, false, "longest regular sync window (1 s .. 1 min)",
      LTC_P_GET(format_duration_ms(s.cfg.window_ms)),
      LTC_P_SET(uint32_t x; if (!parse_duration_ms(v, &x)) return "window: a duration like 3s"; s.cfg.window_ms = x;
                return nullptr;)},
     {"resync_interval", Scope::SYNCED, Kind::DURATION, nullptr, 0, 86400000, true,
-     "time between sync windows in low power; 0 = only after the first sync",
+     "time between sync windows in low power; 0 = only after the first sync, else 1min .. 24h",
      LTC_P_GET(format_duration_ms(s.cfg.resync_ms)),
-     LTC_P_SET(uint32_t x; if (!parse_duration_ms(v, &x) || x > 86400000) return "resync_interval: a duration up to 24h";
+     LTC_P_SET(uint32_t x; if (!parse_duration_ms(v, &x) || !resync_valid(x))
+               return "resync_interval: 0, or a duration from 1min to 24h";
                s.cfg.resync_ms = x; return nullptr;)},
     {"fps", Scope::SYNCED, Kind::CHOICE, "24|25|29.97df|30", 0, 0, true, "24, 25, 29.97df or 30",
      LTC_P_GET(fps_name(s.cfg.rate)),
@@ -156,7 +157,7 @@ inline const ParamDef PARAMS[] = {
      LTC_P_SET(bool b; if (!parse_bool(v, &b)) return "true or false"; s.cfg.invert = b; return nullptr;)},
     {"online_timeout", Scope::SYNCED, Kind::DURATION, nullptr, 0, 86400000, true, "hybrid: online this long after boot",
      LTC_P_GET(format_duration_ms(s.cfg.online_timeout_ms)),
-     LTC_P_SET(uint32_t x; if (!parse_duration_ms(v, &x) || x > 86400000) return "online_timeout: a duration up to 24h";
+     LTC_P_SET(uint32_t x; if (!parse_duration_ms(v, &x)) return "online_timeout: a duration up to 24h";
                s.cfg.online_timeout_ms = x; return nullptr;)},
     {"online_after_change", Scope::SYNCED, Kind::DURATION, nullptr, 0, 86400000, true,
      "hybrid: low power this long after a change", LTC_P_GET(format_duration_ms(s.cfg.after_change_ms)),
@@ -272,13 +273,49 @@ inline const ParamDef *find_param(const std::string &key) {
   return nullptr;
 }
 
+// The table's min / max (#59), for every kind that has them: a value that
+// parses but is out of range. nullptr = within range, or not parsable (the
+// setter reports the format).
+inline const char *check_range(const ParamDef &p, const std::string &v) {
+  if (p.min == 0 && p.max == 0) return nullptr;
+  double x;
+  switch (p.kind) {
+    case Kind::INT: {
+      int64_t i;
+      if (!parse_int(v, INT64_MIN, INT64_MAX, &i)) return nullptr;
+      x = (double) i;
+      break;
+    }
+    case Kind::DURATION: {
+      uint32_t ms;
+      if (!parse_duration_ms(v, &ms)) return nullptr;
+      x = ms;
+      break;
+    }
+    case Kind::FLOAT: {
+      char *end = nullptr;
+      x = strtod(v.c_str(), &end);
+      if (end == v.c_str()) return nullptr;
+      break;
+    }
+    case Kind::TEXT:
+      x = (double) v.size();
+      break;
+    default:
+      return nullptr;
+  }
+  if (x < (double) p.min || x > (double) p.max) return p.kind == Kind::TEXT ? "too long or empty" : "out of range";
+  return nullptr;
+}
+
 // Set one parameter from its text form. nullptr = ok (a retired key is
 // accepted and ignored: check find_retired() to warn).
 inline const char *set_param(Settings &s, const std::string &key, const std::string &value) {
   if (find_retired(key) != nullptr) return nullptr;
   const ParamDef *p = find_param(key);
   if (p == nullptr) return "unknown parameter";
-  return p->set(s, value);
+  const char *e = check_range(*p, value);
+  return e != nullptr ? e : p->set(s, value);
 }
 
 // Checks that need the whole set; fills cfg.start_frames and cfg.has_line_pin.

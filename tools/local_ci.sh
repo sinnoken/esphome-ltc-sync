@@ -46,7 +46,7 @@ if [ "$MODE" = "changed" ]; then
       case "$p" in
         test/hw/*) continue ;;   # hardware-test tools are not built in CI
         components/*|boards/*|test/*|firmware/*|"$CI_YML"|"$BUILD_YML") relevant=1 ;;
-        tools/check_boards.py|tools/esphome_target.py|tools/ltc_compare.py) relevant=1 ;;   # only the tools CI runs
+        tools/check_boards.py|tools/esphome_target.py|tools/ltc_compare.py|tools/hwtest.py|tools/hwtest_samples/*) relevant=1 ;;   # only the tools CI runs
         */*) ;;
         *.yaml) relevant=1 ;;
       esac

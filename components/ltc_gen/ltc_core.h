@@ -56,6 +56,13 @@ inline uint64_t frames_per_day(Rate r) {
   return i.drop ? 17982ULL * 144ULL : (uint64_t) i.nominal * 86400ULL;
 }
 
+// Length of one timecode day (00:00:00:00 to the next) in µs: 86400 s, except
+// 29.97 DF, whose 2589408 frames last 86399.9136 s (exact integer).
+inline int64_t timecode_day_us(Rate r) {
+  RateInfo i = rate_info(r);
+  return (int64_t) (frames_per_day(r) * 1000000ULL * i.den / i.num);
+}
+
 struct Timecode {
   uint8_t hours = 0, minutes = 0, seconds = 0, frames = 0;
   bool drop = false;
@@ -649,6 +656,7 @@ class BeaconPairer {
   // Returns true and fills (local, net) when a complete sample is available.
   bool on_beacon(const Beacon &b, int64_t rx_local, int64_t *local_out, int64_t *net_out) {
     if (b.magic != BEACON_MAGIC || b.version != BEACON_VERSION || b.group != group_) return false;
+    if (b.rate > (uint8_t) Rate::FPS_30) return false;  // not a frame rate: a broken or foreign packet
     if (!have_session_ || b.session != session_) {
       reset();
       session_ = b.session;
@@ -698,6 +706,7 @@ static const uint32_t SETTINGS_MAGIC = 0x5343544C;  // "LTCS"
 static const uint8_t SETTINGS_VERSION = 2;
 static const int64_t DAY_US = 86400000000LL;
 static const uint32_t MAX_DURATION_MS = 86400000;  // longest synced duration (24 h)
+static const uint32_t MIN_RESYNC_MS = 60000;       // resync_interval: 0 (never) or at least this
 
 #pragma pack(push, 1)
 struct SettingsPacket {
@@ -739,9 +748,16 @@ inline bool settings_newer(const SettingsPacket &a, const SettingsPacket &b) {
   return a.author > b.author;
 }
 
+inline bool tod_valid(uint16_t r);
+
+// Also the ranges of every synced value (#59): a buggy or foreign node must
+// not push e.g. resync_ms = 1 to the whole group. Same limits as
+// ltc_params::validate() and the YAML schema.
 inline bool settings_valid(const SettingsPacket &p, uint32_t group) {
   return p.magic == SETTINGS_MAGIC && p.version == SETTINGS_VERSION && p.group == group && p.rate <= 3 &&
-         p.start_us >= 0 && p.start_us < DAY_US && p.after_change_ms <= MAX_DURATION_MS;
+         p.start_us >= 0 && p.start_us < DAY_US && p.after_change_ms <= MAX_DURATION_MS &&
+         (p.resync_ms == 0 || (p.resync_ms >= MIN_RESYNC_MS && p.resync_ms <= MAX_DURATION_MS)) &&
+         p.online_ms <= MAX_DURATION_MS && tod_valid(p.tod);
 }
 
 // A v1 record (older firmware) as v2: the fields it does not have come from
@@ -811,6 +827,12 @@ inline bool tod_decode(uint16_t r, TodSettings *out) {
   return true;
 }
 
+// 0 (not set) or a decodable value
+inline bool tod_valid(uint16_t r) {
+  TodSettings t;
+  return r == 0 || tod_decode(r, &t);
+}
+
 // What a node uses after adopting a packet: the packet's values, else its own.
 inline TodSettings tod_adopt(uint16_t r, const TodSettings &local) {
   TodSettings t;
@@ -828,12 +850,16 @@ inline int64_t time_of_day_us(int64_t utc_sec, int32_t usec, int offset_min) {
 // network time `net` equal the time of day `tod`.
 inline int64_t tod_origin(int64_t net, int64_t tod) { return net - tod; }
 
-// How far the group's `origin` is from the time of day, folded into
-// (-12 h, +12 h] since the timecode wraps daily. true if it is off by more
-// than 2 frames: then *new_origin = origin + *diff re-anchors it.
+// How far the group's `origin` is from the time of day, folded into half a
+// timecode day either way since the timecode wraps daily. true if it is off
+// by more than 2 frames: then *new_origin = origin + *diff re-anchors it.
+// The fold is the timecode day (#59): a 29.97 DF day is 86.4 ms shorter than
+// a real one, so folding by 24 h never saw the daily 86 ms drift; now the
+// first check after midnight moves the origin by it (2.6 frames, once a day).
 inline bool tod_check(int64_t net, int64_t tod, int64_t origin, Rate r, int64_t *new_origin, int64_t *diff) {
-  int64_t d = ((net - tod - origin) % DAY_US + DAY_US) % DAY_US;
-  if (d > DAY_US / 2) d -= DAY_US;
+  const int64_t day = timecode_day_us(r);
+  int64_t d = ((net - tod - origin) % day + day) % day;
+  if (d > day / 2) d -= day;
   *diff = d;
   if (std::fabs((double) d) <= 2 * frame_period_us(r)) return false;
   *new_origin = origin + d;
@@ -957,11 +983,15 @@ inline int espnow_payload(const uint8_t *frame, int len, const uint8_t **body) {
 // ---------------------------------------------------------------------------
 // Node sync-window schedule (pure logic; the glue owns the radio)
 // ---------------------------------------------------------------------------
-// Times are ms since boot. After the first successful sync, three calibration
-// windows follow at +1, +5 and +15 min (they set the ppm on a long baseline),
-// then one window every resync interval (0 = never again).
+// Times are ms since boot (uint32: they wrap after 49.7 days, so they are
+// only compared modulo 2^32, see ltc_sched::window_due; NEVER is a reserved
+// value no planned time takes). After the first successful sync, three
+// calibration windows follow at +1, +5 and +15 min (they set the ppm on a long
+// baseline), then one window every resync interval (0 = never again).
 struct NodeSchedule {
   static const uint32_t NEVER = 0xFFFFFFFFu;
+  // a planned time: never NEVER (wraps to 0, 1 ms later)
+  static uint32_t at(uint32_t t) { return t == NEVER ? 0 : t; }
   static uint32_t cal_offset_ms(int i) {
     static const uint32_t k[3] = {60000, 300000, 900000};
     return k[i];
@@ -977,19 +1007,19 @@ struct NodeSchedule {
   uint32_t after_success(uint32_t t, uint32_t resync_ms, bool online) {
     if (cal_idx < 3) {
       if (cal_idx == 0) first_sync_ms = t;
-      return first_sync_ms + cal_offset_ms(cal_idx++);
+      return at(first_sync_ms + cal_offset_ms(cal_idx++));
     }
     uint32_t iv = resync_ms;
     if (online && (iv == 0 || iv > 60000)) iv = 60000;
-    return iv > 0 ? t + iv : NEVER;
+    return iv > 0 ? at(t + iv) : NEVER;
   }
 
   // Entering low power at t while `planned` is the next window: keep pending
   // calibration windows, keep trying when never synced.
   uint32_t on_low_power(uint32_t t, uint32_t resync_ms, uint32_t planned, bool ever_synced) const {
-    if (!ever_synced) return t + 5000;
+    if (!ever_synced) return at(t + 5000);
     if (cal_idx < 3) return planned;
-    return resync_ms > 0 ? t + resync_ms : NEVER;
+    return resync_ms > 0 ? at(t + resync_ms) : NEVER;
   }
 };
 

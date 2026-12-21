@@ -1,6 +1,6 @@
 # Development
 
-The core (`components/ltc_gen/ltc_core.h`) does not depend on ESP-IDF and can be tested on a PC. The type, range and scope (synced or per unit) of every option are gathered in `components/ltc_gen/ltc_settings.h` (key name = YAML option name; the native firmware's settings file uses it; `test/check_params.py` checks that it matches the YAML schema). Test commands:
+The core (`components/ltc_gen/ltc_core.h`) does not depend on ESP-IDF and can be tested on a PC. The type, range and scope (synced or per unit) of every option are gathered in `components/ltc_gen/ltc_settings.h` (key name = YAML option name; the native firmware's settings file uses it; `test/check_params.py` checks that it matches the YAML schema; `test/check_parity.py` and `test_params` run the shared vectors of `test/parity_vectors.txt` through the schema helpers and the C++ validation, and compare the duration limits). Test commands:
 
 ```bash
 cd test

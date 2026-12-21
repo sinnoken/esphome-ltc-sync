@@ -75,7 +75,7 @@ void LtcDevice::node_schedule_() {
           // AP not found: rescan on the next window
           win_radio_off_();
           forget_bssid_();
-          next_win_ms_ = t + ltc_sched::retry_ap_not_found_ms(ever_synced_);
+          next_win_ms_ = ltc_core::NodeSchedule::at(t + ltc_sched::retry_ap_not_found_ms(ever_synced_));
           break;
         case ltc_sched::WinClose::BASE_GIVE_UP:
           // base: the AP timeline could not be measured; go back to the own
@@ -123,7 +123,7 @@ void LtcDevice::node_schedule_() {
           ap_channel_known_ = false;  // the AP may have moved channel
           forget_bssid_();            // ... and a restarted phone hotspot has a new BSSID
           uint32_t retry = ltc_sched::retry_failed_ms(audio_rx_);
-          next_win_ms_ = t + retry;
+          next_win_ms_ = ltc_core::NodeSchedule::at(t + retry);
           ESP_LOGW(TAG, "Sync window failed, retrying in %u s", (unsigned) (retry / 1000));
           break;
         }

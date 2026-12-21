@@ -73,10 +73,15 @@ inline const char *radio_state_name(RadioState s) {
 // ---------------------------------------------------------------------------
 enum class WinState : uint8_t { IDLE, OPEN, CLOSING };
 
+// Times since boot wrap after 49.7 days: compared modulo 2^32 (#59), so a
+// planned time must be less than 24.8 days ahead (resync is at most 24 h).
+inline bool time_reached(uint32_t t, uint32_t at) { return (int32_t) (t - at) >= 0; }
+using ltc_core::NodeSchedule;
+
 // IDLE: open a window now? Not while a base's listen probe owns the capture.
 inline bool window_due(uint32_t t, bool sync_now, uint32_t next_win_ms, bool probe_listen) {
   if (probe_listen) return false;
-  return sync_now || (next_win_ms != ltc_core::NodeSchedule::NEVER && t >= next_win_ms);
+  return sync_now || (next_win_ms != NodeSchedule::NEVER && time_reached(t, next_win_ms));
 }
 
 // window length: regular after the first sync, else the long initial window
@@ -88,7 +93,7 @@ inline uint32_t window_length(bool ever_synced, uint32_t window_ms, uint32_t ini
 inline bool window_should_end(uint32_t t, uint32_t start_ms, uint32_t end_ms, int samples, int64_t span_us,
                               bool needs_rate_span) {
   bool early = ltc_core::window_can_end_early(samples, span_us, t - start_ms, needs_rate_span);
-  return t >= end_ms || early;
+  return time_reached(t, end_ms) || early;
 }
 
 // CLOSING: what the task's result leads to
@@ -129,7 +134,8 @@ inline bool rearm_rescan(bool source_auto, bool ssid_known, bool online, uint8_t
 // OK: next window after `planned` (from NodeSchedule::after_success); audio
 // keeps the clock fresh from the beacons (its radio is on anyway).
 inline uint32_t next_window_ok(uint32_t t, uint32_t planned, bool audio_rx) {
-  if (audio_rx && (planned == ltc_core::NodeSchedule::NEVER || planned - t > AUDIO_RESYNC_MS)) return t + AUDIO_RESYNC_MS;
+  if (audio_rx && (planned == NodeSchedule::NEVER || planned - t > AUDIO_RESYNC_MS))
+    return NodeSchedule::at(t + AUDIO_RESYNC_MS);
   return planned;
 }
 
@@ -204,14 +210,15 @@ inline ModeChange power_mode_change(ltc_params::PowerMode m, bool online) {
 // BOOT_WIFI_OFF_MS after boot; the first window not before a margin later.
 inline bool boot_wifi_off_due(uint32_t since_boot_ms) { return since_boot_ms >= BOOT_WIFI_OFF_MS; }
 inline uint32_t first_window_after_wifi_off(uint32_t t, uint32_t planned) {
-  uint32_t first = t + BOOT_WIFI_OFF_MARGIN_MS;
-  return planned < first ? first : planned;
+  uint32_t first = NodeSchedule::at(t + BOOT_WIFI_OFF_MARGIN_MS);
+  if (planned == NodeSchedule::NEVER) return planned;
+  return (int32_t) (planned - first) < 0 ? first : planned;
 }
 
 // Entering low power at t: the next window (NodeSchedule::on_low_power);
 // audio turns its own radio back on for the stream a second later.
 inline uint32_t low_power_next_window(uint32_t t, uint32_t planned, bool audio_rx) {
-  return audio_rx ? t + 1000 : planned;
+  return audio_rx ? NodeSchedule::at(t + 1000) : planned;
 }
 
 // ---------------------------------------------------------------------------

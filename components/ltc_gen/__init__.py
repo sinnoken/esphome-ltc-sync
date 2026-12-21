@@ -132,6 +132,40 @@ def _tc_to_frames(tc, rate):
     return frames
 
 
+# Ranges of the duration options in ms (ltc_params.h `limits`, the table in
+# ltc_settings.h; test/check_parity.py checks both). ZERO_OK: 0 is allowed too.
+DAY_MS = 86400000
+LIMITS_MS = {
+    CONF_INITIAL_WINDOW: (9000, 120000),
+    CONF_WINDOW: (1000, 60000),
+    CONF_RESYNC_INTERVAL: (60000, DAY_MS),
+    CONF_ONLINE_TIMEOUT: (0, DAY_MS),
+    CONF_ONLINE_AFTER_CHANGE: (0, DAY_MS),
+    CONF_LOG_STATS: (0, DAY_MS),
+    CONF_ONLINE_IDLE_TIMEOUT: (0, DAY_MS),
+}
+ZERO_OK = {CONF_RESYNC_INTERVAL}
+SYNC_GROUP_MAX = 32
+
+
+def _check_ms(key, ms):
+    """Raises cv.Invalid when `ms` is outside the range of option `key`."""
+    lo, hi = LIMITS_MS[key]
+    if (ms == 0 and key in ZERO_OK) or lo <= ms <= hi:
+        return ms
+    zero = "0 or " if key in ZERO_OK else ""
+    raise cv.Invalid(f"{key} must be {zero}{lo} ms .. {hi} ms")
+
+
+def _duration(key):
+    def validator(value):
+        value = cv.positive_time_period_milliseconds(value)
+        _check_ms(key, value.total_milliseconds)
+        return value
+
+    return validator
+
+
 def _utc_offset(value):
     """"+08:00" / "-03:30" / "+8" -> minutes; -12:00 .. +14:00 in 15-minute steps (ltc_params.h)."""
     if isinstance(value, int) and not isinstance(value, bool):
@@ -184,23 +218,36 @@ def _validate_config(config):
         config[CONF_POWER_MODE] = "always_online"
     if CONF_BATTERY_VOLTAGE in config and CONF_BATTERY_PIN not in config:
         raise cv.Invalid("battery_voltage needs battery_pin")
+    _check_pins({k: v["number"] for k, v in config.items() if k in PIN_KEYS})
+    if config[CONF_OUTPUT_LEVEL] == "line" and CONF_LINE_PIN not in config:
+        raise cv.Invalid("output_level: line needs line_pin (the line-level resistor tap)")
+    _start_frames(config[CONF_START_TIMECODE], config[CONF_FPS])
+    return config
+
+
+PIN_KEYS = (CONF_PIN, CONF_LINE_PIN, CONF_PPS_PIN, CONF_LED_PIN, CONF_BATTERY_PIN, CONF_AUDIO_PIN, CONF_AUDIO_CLICK_PIN)
+
+
+def _check_pins(pins_by_key):
+    """{option: GPIO number}: no GPIO used twice (ltc_settings.h finalize())."""
     used = {}
-    for key in (CONF_PIN, CONF_LINE_PIN, CONF_PPS_PIN, CONF_LED_PIN, CONF_BATTERY_PIN, CONF_AUDIO_PIN,
-                CONF_AUDIO_CLICK_PIN):
-        if key in config:
-            num = config[key]["number"]
+    for key in PIN_KEYS:
+        if key in pins_by_key:
+            num = pins_by_key[key]
             if num in used:
                 raise cv.Invalid(f"{key} and {used[num]} use the same GPIO{num}")
             used[num] = key
-    if config[CONF_OUTPUT_LEVEL] == "line" and CONF_LINE_PIN not in config:
-        raise cv.Invalid("output_level: line needs line_pin (the line-level resistor tap)")
-    rate = FPS[config[CONF_FPS]]
-    _h, m, s, f = config[CONF_START_TIMECODE]
+
+
+def _start_frames(tc, fps):
+    """[h, m, s, f] from _timecode at `fps` -> frames; the label must exist (ltc_params.h parse_timecode())."""
+    rate = FPS[fps]
+    _h, m, s, f = tc
     if f >= NOMINAL[rate]:
-        raise cv.Invalid(f"start_timecode frame {f:02d} does not exist at {config[CONF_FPS]} fps")
+        raise cv.Invalid(f"start_timecode frame {f:02d} does not exist at {fps} fps")
     if rate == 2 and s == 0 and f < 2 and m % 10 != 0:
         raise cv.Invalid("start_timecode uses a label skipped by drop-frame (frames 00/01 of most minutes)")
-    return config
+    return _tc_to_frames(tc, rate)
 
 
 def _drop_absent_pins(config):
@@ -247,9 +294,9 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_AP_SSID): cv.ssid,
             cv.Optional(CONF_HOTSPOT_SSID): cv.ssid,  # compat-alias: old name of ap_ssid
             # hybrid (source: ap + wifi: component): stay online this long after boot
-            cv.Optional(CONF_ONLINE_TIMEOUT, default="30min"): cv.positive_time_period_milliseconds,
+            cv.Optional(CONF_ONLINE_TIMEOUT, default="30min"): _duration(CONF_ONLINE_TIMEOUT),
             # ... and go to low power this long after the last setting change
-            cv.Optional(CONF_ONLINE_AFTER_CHANGE, default="2min"): cv.positive_time_period_milliseconds,
+            cv.Optional(CONF_ONLINE_AFTER_CHANGE, default="2min"): _duration(CONF_ONLINE_AFTER_CHANGE),
             # stay online while plugged into a computer (USB data connection)
             cv.Optional(CONF_USB_KEEPS_ONLINE, default=True): cv.boolean,
             # hybrid: never go to low power (first-boot default; HA switch saves per node)
@@ -259,23 +306,19 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_ALWAYS_ONLINE): cv.boolean,  # older: true = power_mode: always_online
             # nodes with the same sync_group share fps / jam / intervals over ESP-NOW
             cv.Optional(CONF_SETTINGS_SYNC): cv.boolean,  # retired: always on
-            cv.Optional(CONF_SYNC_GROUP, default="ltc"): cv.string_strict,
+            cv.Optional(CONF_SYNC_GROUP, default="ltc"): cv.All(
+                cv.string_strict, cv.Length(min=1, max=SYNC_GROUP_MAX)
+            ),
             # AP: optional (scanned when omitted); espnow: must match the base;
             # base without an AP name: set = stand-alone on this channel. 0 = not set
             cv.Optional(CONF_CHANNEL): cv.int_range(min=0, max=13),
-            cv.Optional(CONF_INITIAL_WINDOW, default="12s"): cv.All(
-                cv.positive_time_period_milliseconds,
-                cv.Range(min=cv.TimePeriod(seconds=9)),
-            ),
-            cv.Optional(CONF_WINDOW, default="3s"): cv.All(
-                cv.positive_time_period_milliseconds,
-                cv.Range(min=cv.TimePeriod(seconds=1)),
-            ),
+            cv.Optional(CONF_INITIAL_WINDOW, default="12s"): _duration(CONF_INITIAL_WINDOW),
+            cv.Optional(CONF_WINDOW, default="3s"): _duration(CONF_WINDOW),
             # one INFO line with the sensor values every N (serial log); 0s = off
-            cv.Optional(CONF_LOG_STATS, default="0s"): cv.positive_time_period_milliseconds,
+            cv.Optional(CONF_LOG_STATS, default="0s"): _duration(CONF_LOG_STATS),
             # 0s = calibrate at boot (+ 1, 5, 15 min) and then free-run forever
-            # (online, a receiver syncs every minute anyway)
-            cv.Optional(CONF_RESYNC_INTERVAL, default="10min"): cv.positive_time_period_milliseconds,
+            # (online, a receiver syncs every minute anyway); else 1min .. 24h
+            cv.Optional(CONF_RESYNC_INTERVAL, default="10min"): _duration(CONF_RESYNC_INTERVAL),
             cv.Optional(CONF_TEMPERATURE_COMPENSATION): cv.boolean,  # retired: automatic by chip
             cv.Optional(CONF_PERSIST_MODEL): cv.boolean,  # retired: always on
             # constant correction in µs (measure once with a scope, see docs)
@@ -307,7 +350,7 @@ CONFIG_SCHEMA = cv.All(
             # locked LED: blink (a short flash every 2 s, ~0.1 mA) or steady (~4 mA)
             cv.Optional(CONF_LED_MODE, default="blink"): cv.one_of("blink", "steady", lower=True),
             # hybrid: low power this long after power-on if no Home Assistant client connected; 0s = off
-            cv.Optional(CONF_ONLINE_IDLE_TIMEOUT, default="5min"): cv.positive_time_period_milliseconds,
+            cv.Optional(CONF_ONLINE_IDLE_TIMEOUT, default="5min"): _duration(CONF_ONLINE_IDLE_TIMEOUT),
             # timecode = time of day (group setting, first-boot default; "Time of Day" switch):
             # an online node or base with time_id sets the group's origin
             cv.Optional(CONF_TIME_OF_DAY, default=False): cv.boolean,

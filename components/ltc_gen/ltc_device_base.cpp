@@ -20,7 +20,7 @@ void LtcDevice::base_probe_(bool on) {
   base_fail_ = 0;
   if (on) {
     ever_synced_ = false;  // first windows: initial length, rate span
-    next_win_ms_ = 0;
+    next_win_ms_ = ltc_core::NodeSchedule::at(now_ms_() - boot_ms_);  // now (0 is not "now" after 24.8 days, #59)
   } else {
     last_probe_ms_ = now_ms_();
     if (own_wifi_ && channel_ != probe_channel_) {

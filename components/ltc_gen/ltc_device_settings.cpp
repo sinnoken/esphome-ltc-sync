@@ -272,6 +272,8 @@ void LtcDevice::espnow_online_stop_() {
 void LtcDevice::set_resync_minutes(float m) {
   ltc_core::SettingsPacket s = settings_;
   s.resync_ms = ltc_params::minutes_to_ms(m);
+  // 0 or at least 1 min: the group rejects anything shorter (settings_valid, #59)
+  if (s.resync_ms > 0 && s.resync_ms < ltc_params::limits::RESYNC_MIN_MS) s.resync_ms = ltc_params::limits::RESYNC_MIN_MS;
   if (s.resync_ms != settings_.resync_ms) local_change_(s);
   settings_changed_();
 }

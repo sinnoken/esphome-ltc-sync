@@ -124,7 +124,7 @@ void LtcDevice::base_start_tsf_(bool measured) {
   base_fail_ = 0;
   if (!measured) {
     ever_synced_ = false;
-    next_win_ms_ = 0;
+    next_win_ms_ = ltc_core::NodeSchedule::at(now_ms_() - boot_ms_);  // now (wrap-safe, #59)
   }
   set_origin_(OriginSource::AP_FOLLOW);
   ESP_LOGI(TAG, "Base: following the AP timeline (receivers jump once)");

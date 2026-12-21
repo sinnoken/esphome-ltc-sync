@@ -1,5 +1,6 @@
 // Unit tests for ltc_core.h, cross-checked against libltc (x42/libltc).
 #include "../components/ltc_gen/ltc_core.h"
+#include "../components/ltc_gen/ltc_sched.h"
 
 #include <cstddef>
 #include <cstdio>
@@ -23,6 +24,10 @@ static int failures = 0;
       printf("\n");                              \
     }                                            \
   } while (0)
+
+static const char *fps_name_for_test(Rate r) {
+  return r == Rate::FPS_24 ? "24" : r == Rate::FPS_25 ? "25" : r == Rate::FPS_2997_DF ? "29.97df" : "30";
+}
 
 static std::string tcs(const Timecode &tc) {
   char b[16];
@@ -232,12 +237,12 @@ static void test_settings() {
   v.version = 1;
   CHECK(!settings_valid(v, 77), "v1 over the air rejected");
   SettingsPacketV1 o = {};
-  o.magic = SETTINGS_MAGIC; o.version = 1; o.rate = 2; o.tod = 0x1234; o.group = 77; o.rev = 9; o.author = 5;
+  o.magic = SETTINGS_MAGIC; o.version = 1; o.rate = 2; o.tod = 0xC4B0; o.group = 77; o.rev = 9; o.author = 5;
   o.origin = -123456789; o.resync_ms = 300000; o.online_ms = 60000;
   SettingsPacket local = {};
   local.start_us = 3600000000LL; local.after_change_ms = 90000;
   SettingsPacket c = settings_from_v1(o, local);
-  CHECK(c.version == SETTINGS_VERSION && c.rate == 2 && c.tod == 0x1234 && c.rev == 9 && c.author == 5 &&
+  CHECK(c.version == SETTINGS_VERSION && c.rate == 2 && c.tod == 0xC4B0 && c.rev == 9 && c.author == 5 &&
             c.origin == -123456789 && c.resync_ms == 300000 && c.online_ms == 60000,
         "v1 fields kept");
   CHECK(c.start_us == 3600000000LL && c.after_change_ms == 90000 && settings_valid(c, 77), "new fields from local");
@@ -657,7 +662,205 @@ static void test_ap_restart() {
   CHECK(epoch_after(0, 0xFFFF) && !epoch_after(0xFFFF, 0), "epoch wraps");
 }
 
+// #59: received settings are range-checked, a beacon's rate too
+static void test_settings_ranges() {
+  SettingsPacket p = {};
+  p.magic = SETTINGS_MAGIC; p.version = SETTINGS_VERSION; p.group = 1; p.rate = 1;
+  p.resync_ms = 600000; p.online_ms = 1800000; p.after_change_ms = 120000;
+  CHECK(settings_valid(p, 1), "defaults valid");
+  p.resync_ms = 1;
+  CHECK(!settings_valid(p, 1), "resync 1 ms rejected");
+  p.resync_ms = MIN_RESYNC_MS - 1;
+  CHECK(!settings_valid(p, 1), "resync below 1 min rejected");
+  p.resync_ms = 0;
+  CHECK(settings_valid(p, 1), "resync 0 (never) ok");
+  p.resync_ms = MAX_DURATION_MS + 1;
+  CHECK(!settings_valid(p, 1), "resync above 24 h rejected");
+  p.resync_ms = 600000;
+  p.online_ms = MAX_DURATION_MS + 1;
+  CHECK(!settings_valid(p, 1), "online time above 24 h rejected");
+  p.online_ms = 0;
+  p.tod = 0x1234;  // no "set" bit but not 0: garbage
+  CHECK(!settings_valid(p, 1), "undecodable tod rejected");
+  p.tod = TOD_SET | 2000;  // offset out of range
+  CHECK(!settings_valid(p, 1), "tod offset out of range rejected");
+  TodSettings t;
+  t.on = true;
+  t.offset_min = 480;
+  p.tod = tod_encode(t);
+  CHECK(settings_valid(p, 1), "a valid tod");
+  BeaconPairer bp;
+  Beacon b = bcn(1, 0, 0);
+  b.rate = 4;
+  int64_t l, n;
+  bp.on_beacon(b, 1000, &l, &n);
+  CHECK(!bp.have_info(), "beacon with rate 4 ignored");
+}
+
+// #59: 29.97 DF + time_of_day over several days. The DF timecode day is 86.4 ms
+// shorter than 24 h; the fold by the timecode day moves the origin once a
+// day (just after midnight), so the label stays within ~3 frames of the
+// time of day instead of drifting 86 ms per day.
+static int64_t tod_label_err_us(int64_t net, int64_t origin, int64_t tod_us, Rate r) {
+  int64_t k = (int64_t) std::floor((double) (net - origin) / frame_period_us(r));
+  Timecode tc = frames_to_timecode(k, r);
+  RateInfo i = rate_info(r);
+  int64_t lab = ((int64_t) tc.hours * 3600 + tc.minutes * 60 + tc.seconds) * 1000000LL +
+                (int64_t) llround(tc.frames * 1e6 / i.nominal);
+  int64_t d = ((lab - tod_us) % DAY_US + DAY_US) % DAY_US;
+  if (d > DAY_US / 2) d -= DAY_US;
+  return d;
+}
+
+static void test_tod_multiday() {
+  CHECK(timecode_day_us(Rate::FPS_2997_DF) == 86399913600LL, "DF timecode day = 86399.9136 s");
+  CHECK(timecode_day_us(Rate::FPS_25) == DAY_US && timecode_day_us(Rate::FPS_24) == DAY_US &&
+            timecode_day_us(Rate::FPS_30) == DAY_US,
+        "other rates: 24 h");
+  const int64_t S = 1000000, M = 60 * S;
+  const int64_t utc0 = 1797811200LL * S + 12 * 3600 * S;  // noon UTC
+  for (Rate r : {Rate::FPS_2997_DF, Rate::FPS_25}) {
+    int64_t net0 = 123456789;
+    int64_t origin = tod_origin(net0, time_of_day_us(utc0 / S, 0, 0));
+    int anchors = 0;
+    int64_t worst = 0, day_worst[3] = {0, 0, 0};
+    for (int64_t m = 1; m <= 3 * 1440; m++) {
+      int64_t net = net0 + m * M, utc = utc0 + m * M;
+      int64_t tod = time_of_day_us(utc / S, (int32_t) (utc % S), 0);
+      int64_t no, d;
+      if (tod_check(net, tod, origin, r, &no, &d)) {
+        origin = no;
+        anchors++;
+      }
+      int64_t e = std::llabs(tod_label_err_us(net, origin, tod, r));
+      if (e > worst) worst = e;
+      int day = (int) ((m - 1) / 1440);
+      if (e > day_worst[day]) day_worst[day] = e;
+    }
+    if (r == Rate::FPS_2997_DF) {
+      // DF labels run up to 2 frames behind within a minute and 86 ms ahead by the end of a day
+      CHECK(anchors == 3, "DF: one re-anchor per day over 3 days (%d)", anchors);
+      CHECK(worst <= 200000, "DF: label near the time of day (worst %lld us)", (long long) worst);
+      CHECK(day_worst[2] - day_worst[0] <= 20000, "DF: no drift from day to day (%lld -> %lld us)",
+            (long long) day_worst[0], (long long) day_worst[2]);
+    } else {
+      CHECK(anchors == 0 && worst <= 40000, "25 fps: never re-anchored, within a frame (%d, %lld us)", anchors,
+            (long long) worst);
+    }
+  }
+}
+
+// #59: times since boot wrap after 49.7 days; the schedule keeps going
+static void test_sched_wrap() {
+  using namespace ltc_sched;
+  CHECK(NodeSchedule::at(NodeSchedule::NEVER) == 0 && NodeSchedule::at(5) == 5, "no planned time is NEVER");
+  NodeSchedule s;
+  s.cal_idx = 3;
+  uint32_t t = 0xFFFFF000u;  // 49.7 days after boot, 4 s before the wrap
+  uint32_t nxt = s.after_success(t, 600000, false);
+  CHECK(nxt == t + 600000u && nxt < t, "next window wraps past 2^32 (%u)", nxt);
+  CHECK(!window_due(t + 1000, false, nxt, false), "not due before it");
+  CHECK(!window_due(5000, false, nxt, false), "not due after the wrap but before it");
+  CHECK(window_due(nxt, false, nxt, false) && window_due(nxt + 1, false, nxt, false), "due at and after it");
+  CHECK(!window_due(nxt, false, NodeSchedule::NEVER, false), "NEVER stays never");
+  CHECK(window_due(0x80000005u, false, 0x80000000u, false), "due also past 24.8 days");
+  // a window open across the wrap ends on time
+  uint32_t st = 0xFFFFFF00u, end = st + 3000;
+  CHECK(!window_should_end(st + 100, st, end, 0, 0, false), "open across the wrap");
+  CHECK(window_should_end(end, st, end, 0, 0, false), "ends at its planned end after the wrap");
+  CHECK(first_window_after_wifi_off(0xFFFFFF00u, 0xFFFFFF10u) == 0xFFFFFF00u + BOOT_WIFI_OFF_MARGIN_MS,
+        "first window after the margin, across the wrap");
+  CHECK(first_window_after_wifi_off(10, NodeSchedule::NEVER) == NodeSchedule::NEVER, "NEVER kept");
+  CHECK(next_window_ok(0xFFFFFF00u, NodeSchedule::NEVER, true) == 0xFFFFFF00u + AUDIO_RESYNC_MS, "audio across the wrap");
+}
+
+// #59: Engine (frame scheduling) on a reference clock (net = local)
+static void test_engine() {
+  const double p30 = frame_period_us(Rate::FPS_30);
+  Engine e;
+  e.clock().set_reference(true);
+  e.set_depth(4);
+  e.set_timebase(Rate::FPS_30, 0);
+  int64_t start;
+  CHECK(e.plan_start(1000000, 5000, &start), "plan_start with a valid clock");
+  CHECK(std::fabs((double) start - std::ceil((1005000.0) / p30) * p30) < 1.0, "starts on a frame boundary");
+  QueuedFrame qf;
+  for (int i = 0; i < e.depth(); i++) e.next_frame(&qf);
+  CHECK(e.in_flight() == 4, "depth frames queued");
+  // frames finish exactly on time: locks after lock_frames
+  double t = (double) start;
+  for (int i = 0; i < e.lock_frames + 5; i++) {
+    t += p30;
+    e.on_frame_done((int64_t) llround(t));
+    e.next_frame(&qf);
+  }
+  CHECK(e.stats().locked && std::fabs(e.stats().last_err_us) < 1.0, "locked on time (err %.1f)", e.stats().last_err_us);
+  // origin step at the same rate: whole frames relabelled, no restart
+  int64_t idx_before = qf.index;
+  uint32_t jumps = e.stats().jumps;
+  e.set_timebase(Rate::FPS_30, (int64_t) llround(10 * p30));  // origin 10 frames later
+  CHECK(!e.restart_pending(), "same rate: no restart");
+  t += p30;
+  e.on_frame_done((int64_t) llround(t));
+  e.next_frame(&qf);
+  CHECK(e.stats().jumps == jumps + 1 && !e.stats().locked, "relabelled (jump counted, unlocked)");
+  CHECK(qf.index == idx_before + 1 - 10, "frame index moved back by 10 (%lld)", (long long) (qf.index - idx_before));
+  CHECK(std::fabs(e.stats().last_err_us) < 1.0, "remainder slewed: on time again");
+  // unlock on a large error, lock again only after lock_frames good frames
+  for (int i = 0; i < e.lock_frames; i++) {
+    t += p30;
+    e.on_frame_done((int64_t) llround(t));
+    e.next_frame(&qf);
+  }
+  CHECK(e.stats().locked, "locked again");
+  t += p30 + 3000;  // 3 ms late (> unlock_us, < half a frame)
+  e.on_frame_done((int64_t) llround(t));
+  e.next_frame(&qf);
+  CHECK(!e.stats().locked, "3 ms error unlocks");
+  // rate change: restart pending, the stream drains
+  e.set_timebase(Rate::FPS_25, 0);
+  CHECK(e.restart_pending(), "rate change -> restart_pending");
+  int fl = e.in_flight();
+  for (int i = 0; i < fl; i++) e.on_frame_done((int64_t) llround(t += p30));
+  CHECK(e.in_flight() == 0, "drained");
+  CHECK(e.plan_start((int64_t) t, 5000, &start) && !e.restart_pending(), "restarted at the new rate");
+  // underflow: nothing queued when a frame finishes -> unlocked
+  Engine u;
+  u.clock().set_reference(true);
+  u.set_timebase(Rate::FPS_25, 0);
+  u.plan_start(0, 5000, &start);
+  u.next_frame(&qf);
+  u.on_frame_done(start + 40000);
+  CHECK(u.in_flight() == 0 && !u.stats().locked, "underflow: not locked");
+  // segment widths: DF and 24 fps frames last their period, half bits 1/160 of it
+  for (Rate r : {Rate::FPS_2997_DF, Rate::FPS_24}) {
+    Engine g;
+    g.clock().set_reference(true);
+    g.set_timebase(r, 0);
+    g.plan_start(0, 5000, &start);
+    double per = frame_period_us(r), total = 0;
+    int bad = 0;
+    for (int f = 0; f < 300; f++) {
+      g.next_frame(&qf);
+      for (int i = 0; i < qf.nseg; i++) {
+        total += qf.seg[i].ticks;
+        double half = per * 10.0 / 160.0;
+        if (std::fabs(qf.seg[i].ticks - half) > 1.0 && std::fabs(qf.seg[i].ticks - 2 * half) > 1.0) bad++;
+      }
+      g.on_frame_done(start + (int64_t) llround((f + 1) * per));
+    }
+    CHECK(bad == 0, "%s: every segment a half or a whole bit (%d bad)", fps_name_for_test(r), bad);
+    CHECK(std::fabs(total - 300 * per * 10.0) <= 1.0, "%s: 300 frames = 300 periods (%.1f ticks off)",
+          fps_name_for_test(r), total - 300 * per * 10.0);
+    if (r == Rate::FPS_2997_DF) CHECK(qf.tc.drop, "DF frames carry the drop flag");
+  }
+}
+
 int main() {
+  test_settings_ranges();
+  test_tod_multiday();
+  test_sched_wrap();
+  test_engine();
   test_ap_restart();
   test_tod_encoding();
   test_tod_math();

@@ -73,6 +73,22 @@ static void test_validate() {
       {"offset > 100 ms", [](Config &c) { c.output_offset_us = 100001; }, false},
       {"offset < -100 ms", [](Config &c) { c.output_offset_us = -100001; }, false},
       {"empty group", [](Config &c) { c.sync_group.clear(); }, false},
+      // upper bounds too (#59)
+      {"group 32", [](Config &c) { c.sync_group = std::string(32, 'g'); }, true},
+      {"group 33", [](Config &c) { c.sync_group = std::string(33, 'g'); }, false},
+      {"initial window 2 min", [](Config &c) { c.initial_window_ms = 120000; }, true},
+      {"initial window > 2 min", [](Config &c) { c.initial_window_ms = 120001; }, false},
+      {"window 1 min", [](Config &c) { c.window_ms = 60000; }, true},
+      {"window > 1 min", [](Config &c) { c.window_ms = 60001; }, false},
+      {"resync 0", [](Config &c) { c.resync_ms = 0; }, true},
+      {"resync 1 ms", [](Config &c) { c.resync_ms = 1; }, false},
+      {"resync < 1 min", [](Config &c) { c.resync_ms = 59999; }, false},
+      {"resync 24 h", [](Config &c) { c.resync_ms = 86400000; }, true},
+      {"resync > 24 h", [](Config &c) { c.resync_ms = 86400001; }, false},
+      {"online > 24 h", [](Config &c) { c.online_timeout_ms = 86400001; }, false},
+      {"after change > 24 h", [](Config &c) { c.after_change_ms = 86400001; }, false},
+      {"idle > 24 h", [](Config &c) { c.online_idle_ms = 86400001; }, false},
+      {"log_stats > 24 h", [](Config &c) { c.log_stats_ms = 86400001; }, false},
   };
   for (const auto &k : cases) {
     Config c;
@@ -293,8 +309,120 @@ static void test_utc_offset() {
   CHECK(validate(c) != nullptr, "validate rejects a non-15-minute offset");
 }
 
+// #59: the table's min / max are enforced for every kind, before the setter
+static void test_table_ranges() {
+  Settings s;
+  CHECK(set_param(s, "window", "61s") != nullptr && s.cfg.window_ms == 3000, "window above the table max");
+  CHECK(set_param(s, "initial_window", "8s") != nullptr && s.cfg.initial_window_ms == 12000, "initial window below");
+  CHECK(set_param(s, "log_stats", "25h") != nullptr, "log_stats above 24 h");
+  CHECK(set_param(s, "online_after_change", "25h") != nullptr, "online_after_change above 24 h");
+  CHECK(set_param(s, "resync_interval", "30s") != nullptr && set_param(s, "resync_interval", "0") == nullptr &&
+            set_param(s, "resync_interval", "1min") == nullptr && s.cfg.resync_ms == 60000,
+        "resync: 0 or at least 1 min");
+  CHECK(set_param(s, "channel", "14") != nullptr && set_param(s, "output_offset_us", "-100001") != nullptr,
+        "INT limits");
+  CHECK(set_param(s, "sync_group", std::string(33, 'g')) != nullptr && set_param(s, "sync_group", "") != nullptr,
+        "TEXT length limits");
+  CHECK(set_param(s, "battery_divider", "11") != nullptr && set_param(s, "low_battery_warning", "6") != nullptr,
+        "FLOAT limits");
+  CHECK(set_param(s, "window", "abc") != nullptr, "the setter still reports a bad format");
+  // every table default is inside its own limits, and every limit passes validate()
+  for (const auto &p : PARAMS) {
+    Settings d;
+    if (strcmp(p.key, "pin") == 0) continue;  // required: -1 = not set yet
+    CHECK(check_range(p, p.get(d)) == nullptr, "%s: default %s outside %lld..%lld", p.key, p.get(d).c_str(),
+          (long long) p.min, (long long) p.max);
+  }
+}
+
+// #59: the shared vectors of parity_vectors.txt; check_parity.py runs them
+// through __init__.py. Run from test/ (make test).
+static std::vector<std::string> split(const std::string &l, char sep) {
+  std::vector<std::string> f;
+  size_t a = 0;
+  for (size_t b; (b = l.find(sep, a)) != std::string::npos; a = b + 1) f.push_back(l.substr(a, b - a));
+  f.push_back(l.substr(a));
+  return f;
+}
+
+static std::string parity_result(const std::vector<std::string> &f) {
+  const std::string &k = f[0];
+  if (k == "timecode") {
+    Rate r;
+    int64_t fr;
+    if (!parse_fps(f[1], &r)) return "BADFPS";
+    return parse_timecode(f[2].c_str(), r, &fr) == nullptr ? std::to_string((long long) fr) : "ERR";
+  }
+  if (k == "utc_offset") {
+    int m;
+    return parse_utc_offset(f[1], &m) ? std::to_string(m) : "ERR";
+  }
+  if (k == "fps") {
+    Rate r;
+    return parse_fps(f[1], &r) ? std::to_string((int) r) : "ERR";
+  }
+  if (k == "role") {
+    Role r;
+    return parse_role(f[1], &r) ? role_name(r) : "ERR";
+  }
+  if (k == "source") {
+    Source so;
+    bool ao;
+    if (!parse_source(f[1], &so, &ao)) return "ERR";
+    return std::string(source_name(so)) + (ao ? "+always_online" : "");
+  }
+  if (k == "power_mode") {
+    PowerMode m;
+    return parse_power_mode(f[1], &m) ? std::to_string((int) m) : "ERR";
+  }
+  if (k == "audio") {
+    Audio a;
+    return parse_audio(f[1], &a) ? audio_name(a) : "ERR";
+  }
+  Settings s;
+  s.board.pin = 2;  // required by finalize()
+  if (k == "duration") {
+    return set_param(s, f[1], f[2] + "ms") == nullptr && finalize(s) == nullptr ? "OK" : "ERR";
+  }
+  if (k == "length") {
+    return set_param(s, f[1], std::string((size_t) atoi(f[2].c_str()), 'x')) == nullptr && finalize(s) == nullptr
+               ? "OK"
+               : "ERR";
+  }
+  if (k == "pins") {
+    for (const auto &kv : split(f[1], ',')) {
+      auto p = split(kv, '=');
+      if (p.size() != 2 || set_param(s, p[0], p[1]) != nullptr) return "BADPIN";
+    }
+    return finalize(s) == nullptr ? "OK" : "ERR";
+  }
+  return "UNKNOWN";
+}
+
+static void test_parity_vectors() {
+  FILE *fp = fopen("parity_vectors.txt", "r");
+  CHECK(fp != nullptr, "parity_vectors.txt not found (run from test/)");
+  if (fp == nullptr) return;
+  char buf[512];
+  int n = 0, line = 0;
+  while (fgets(buf, sizeof buf, fp) != nullptr) {
+    line++;
+    std::string l(buf);
+    while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
+    if (l.empty() || l[0] == '#') continue;
+    auto f = split(l, '|');
+    std::string got = parity_result(f);
+    CHECK(got == f.back(), "parity_vectors.txt:%d %s: C++ gives %s", line, l.c_str(), got.c_str());
+    n++;
+  }
+  fclose(fp);
+  CHECK(n > 50, "only %d vectors", n);
+}
+
 int main() {
   test_defaults();
+  test_table_ranges();
+  test_parity_vectors();
   test_utc_offset();
   test_validate();
   test_names();
