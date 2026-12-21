@@ -18,12 +18,15 @@ Two separate tracks (see "unified hardware test phase" in docs/dev/functional-te
         --batch F1 --fw-version v0.4.0
     python3 tools/hwtest.py --port A=... --port B=... --test smoke,9,12
     python3 tools/hwtest.py --test 3 --wav 3=rec.wav --fw-version v0.4.0   # no ports needed
+    python3 tools/hwtest.py --batch F2 --rec --fw-version v0.4.0           # record the Mac's line-in itself
     python3 tools/hwtest.py --batch F1 --simulate A=a.log --simulate B=b.log # dry run, no hardware
 
 Steps are declarative (see TESTS below): prompt (do this, then press Enter),
 expect / expect_not (regex on a board's log with a timeout), ask (y/n/s for
 visual checks), input (a number, e.g. the bench-supply voltage), checks on the
-timecode printed in the `stats:` lines, and compare (ltc_compare.py on a WAV).
+timecode printed in the `stats:` lines, record (with --rec: ffmpeg records the Mac's
+stereo line-in, any USB audio interface or recorder in USB audio mode) and compare
+(ltc_compare.py on a WAV).
 
 Needs `log_stats: 10s` in the test firmware (the Sync State and timecode are
 read from the `stats:` line). Opening a serial port resets an ESP32-C3
@@ -37,7 +40,8 @@ first, same format as serial_log.py), runner.log and results.md (table ready to
 paste into local/test-results/<date>.md, one file per day). Wi-Fi credentials are never needed,
 printed or stored (the runner does not read them; the board logs do not print them).
 
-Requires pyserial (not needed with --simulate) and, for compare steps, numpy.
+Requires pyserial (not needed with --simulate), for compare steps numpy, and for --rec
+ffmpeg (avfoundation, macOS; the terminal needs microphone permission once).
 """
 import argparse
 import bisect
@@ -144,6 +148,13 @@ def CMP(key, label, fps=25, min_decoded=99.0, min_match=99.0, max_p2p=15000, war
     """Run tools/ltc_compare.py on the WAV given with --wav KEY=file (asked if missing)."""
     return dict(k="compare", key=key, label=label, fps=fps, min_decoded=min_decoded, min_match=min_match,
                 max_p2p=max_p2p, warn_p2p=warn_p2p, pair=pair)
+
+
+def REC(key, text, dur=None):
+    """Record the WAV for compare step `key`. With --rec: ffmpeg records the line-in to
+    <out>/rec_<key>.wav from now, the user does `text` meanwhile; stops after dur seconds,
+    else at Enter. Without --rec (or with --wav KEY=...): a plain prompt to record yourself."""
+    return dict(k="rec", key=key, text=text, dur=dur)
 
 
 def T(id, title, track, batch, est, steps, requires="", long=False, doc=""):
@@ -310,27 +321,31 @@ TESTS.append(T("9b", "Power Mode：low_power（最後做，沒有 USB 保持上�
 
 # ---- firmware track, batch F2: LTC recordings (recorder, no custom circuit) ----
 TESTS.append(T("1", "LTC 輸出（各 fps）", "fw", "F2", 15, [
-    P("單顆 node 同一個 LTC 腳接錄音機左右兩聲道（免元件接線，只接 line-in），Frame Rate 選 24，錄 1 分鐘；存成 WAV。"),
+    P("單顆 node 同一個 LTC 腳接 line-in 左右兩聲道（免元件接線），Frame Rate 選 24。"),
+    REC("1-24", "錄 1 分鐘。", dur=60),
     CMP("1-24", "fps 24", fps=24, pair=False),
-    P("Frame Rate 改 25，錄 1 分鐘。"),
+    P("Frame Rate 改 25。"),
+    REC("1-25", "錄 1 分鐘。", dur=60),
     CMP("1-25", "fps 25", fps=25, pair=False),
-    P("Frame Rate 改 29.97df，錄 1 分鐘。"),
+    P("Frame Rate 改 29.97df。"),
+    REC("1-29.97", "錄 1 分鐘。", dur=60),
     CMP("1-29.97", "fps 29.97 DF", fps=29.97, pair=False),
-    P("Frame Rate 改 30，錄 1 分鐘。"),
+    P("Frame Rate 改 30。"),
+    REC("1-30", "錄 1 分鐘。", dur=60),
     CMP("1-30", "fps 30", fps=30, pair=False),
-], requires="錄音介面或立體聲錄音機；不需要序列埠", doc="#1-ltc-output"))
+], requires="立體聲 line-in（任何錄音介面 / 錄音機；--rec 由腳本錄 Mac 的 line-in）；不需要序列埠", doc="#1-ltc-output"))
 
 TESTS.append(T("3", "兩顆同步 + 混合版切換（從開機錄 35 分鐘以上，最後插 USB）", "fw", "F2", 50, [
-    P("A 接左聲道、B 接右聲道，用同一台錄音機。板子用行動電源 / 電池供電（不接電腦 USB，省電模式才會生效），共地靠音訊線；"
-      "韌體用 usb_keeps_online: true（預設）。錄音機調成 line、增益讓 LTC 峰值約 -6 dBFS 不削波。"
-      "**先開始錄音再開機**，錄 >= 35 分鐘：開機後上線 30 分鐘會自動轉省電（上線 -> 省電的切換就在錄音裡），對時視窗也會反覆開關無線電。"
-      "最後在錄音中把 B 插上電腦 USB 資料線，再錄 1 分鐘後停止，存成 WAV。"),
+    P("A 接左聲道、B 接右聲道，同一個 line-in。板子用行動電源 / 電池供電（不接電腦 USB，省電模式才會生效），共地靠音訊線；"
+      "韌體用 usb_keeps_online: true（預設）。輸入調成 line、增益讓 LTC 峰值約 -6 dBFS 不削波。兩顆先不要開機。"),
+    REC("3", "**錄音已開始，現在開機**，錄 >= 35 分鐘：開機後上線 30 分鐘會自動轉省電（上線 -> 省電的切換就在錄音裡），"
+             "對時視窗也會反覆開關無線電。最後在錄音中把 B 插上電腦 USB 資料線，再錄 1 分鐘後按 Enter 停止。"),
     CMP("3", "兩顆同步，切換前後 LTC 不中斷", fps=25, min_decoded=99.9, min_match=99.0, max_p2p=15000, warn_p2p=1000),
     CONN("B", 120),
     X("B", r"Going online \(Wi-Fi, API, OTA\)", 60, soft=True,
       label="插 USB 後回到上線（開序列埠會重設板子，看到的也可能是開機 log）"),
     ASK("對照 serial log 的「Saved temperature model」時間點，offset 沒有尖峰或掉幀？（沒有 log 就略過）", soft=True),
-], requires="錄音機；LT-3 / LT-5；usb_keeps_online: true 的韌體（預設）", long=True, doc="#3-two-nodes-in-sync"))
+], requires="立體聲 line-in；LT-3 / LT-5；usb_keeps_online: true 的韌體（預設）", long=True, doc="#3-two-nodes-in-sync"))
 
 # ---- firmware track, batch F3: audio reference track step 2 (bare XIAO, no analog circuit) ----
 TESTS.append(T("AU1", "音訊：基地台送測試訊號、接收器開始播放", "fw", "F3", 6, [
@@ -918,6 +933,51 @@ class Runner:
         ok = abs(d) <= s["tol"]
         return self.report(PASS if ok else FAIL, f"{b.tag} {label} (差 {d:+.2f} s)", [self.ev(b.tag, ep, text)])
 
+    def s_rec(self, s):
+        key, dur = s["key"], s["dur"]
+        if not self.args.rec or self.sim or key in self.args.wav:
+            if self.args.rec and not self.sim:
+                self.say(f"  (--wav {key} given: not recording)")
+                return None
+            what = s["text"].replace("**錄音已開始，現在開機**", "**先開始錄音，再開機**")
+            return self.s_prompt(dict(text=what + f" 存成 WAV（--wav {key}=file）。", mark=True))
+        path = os.path.join(self.outdir, f"rec_{key}.wav")
+        # timed: no stdin (stops by itself); open-ended: stdin stays open for the 'q' that stops it
+        cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error"] + (["-nostdin"] if dur else []) + \
+              ["-f", "avfoundation", "-i", ":" + self.args.rec_device, "-ac", "2", "-c:a", "pcm_s16le"] + \
+              (["-t", str(dur)] if dur else []) + ["-y", path]
+        try:
+            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        except FileNotFoundError:
+            raise Abort("ffmpeg not found (brew install ffmpeg), or record yourself and give --wav")
+        time.sleep(1.0)
+        if proc.poll() is not None:
+            raise Abort(f"ffmpeg could not record from '{self.args.rec_device}': {proc.stderr.read().strip()[:200]}")
+        self.say("")
+        self.say(f"  ● 錄音中（{self.args.rec_device}）→ {path}")
+        self.say(f"  >> {s['text']}")
+        self.mark()
+        if dur:
+            try:
+                proc.wait(timeout=dur + 15)
+            except subprocess.TimeoutExpired:
+                proc.terminate()
+        else:
+            try:
+                input("     [Enter] 停止錄音 ")
+            except EOFError:
+                pass
+            try:
+                proc.communicate("q", timeout=15)  # ffmpeg stops cleanly on 'q' and finishes the WAV header
+            except subprocess.TimeoutExpired:
+                proc.terminate()
+        proc.wait()
+        if not os.path.exists(path) or os.path.getsize(path) < 1000:
+            raise Abort(f"recording failed: {path} missing or empty")
+        self.args.wav[key] = path
+        self.say(f"  ■ 錄音完成：{path}（{os.path.getsize(path) / 1e6:.1f} MB）")
+        return None
+
     def s_compare(self, s):
         path = self.args.wav.get(s["key"])
         if not path and not self.sim:
@@ -1019,6 +1079,23 @@ def write_results(r, args, results, outdir, started, aborted):
 
 
 # ---------------------------------------------------------------------------
+def pick_line_in(want):
+    """Name of the avfoundation input to record: `want`, or with 'auto' the default input if it
+    has 2+ channels, else the first input that has (macOS system_profiler)."""
+    if want != "auto":
+        return want
+    try:
+        out = subprocess.run(["system_profiler", "SPAudioDataType", "-json"], capture_output=True, text=True).stdout
+        import json
+        devs = [d for d in json.loads(out)["SPAudioDataType"][0]["_items"] if d.get("coreaudio_device_input", 0) >= 2]
+    except Exception as e:  # not macOS, or no audio devices
+        sys.exit(f"--rec: cannot list audio inputs ({e}); give the device name: --rec \"Name\"")
+    if not devs:
+        sys.exit("--rec: no stereo input found (a built-in mic is mono); connect a line-in or record yourself (--wav)")
+    devs.sort(key=lambda d: d.get("coreaudio_default_audio_input_device") != "spaudio_yes")
+    return devs[0]["_name"]
+
+
 def kv(items, what):
     d = {}
     for it in items or []:
@@ -1052,6 +1129,8 @@ def main():
     ap.add_argument("--phone", default="", help="phone model, recorded in results.md")
     ap.add_argument("--note", default="", help="free text for results.md")
     ap.add_argument("--wav", action="append", help="KEY=file.wav for compare steps (1-24, 1-25, 1-29.97, 1-30, 3, 4, 7)")
+    ap.add_argument("--rec", nargs="?", const="auto", default=None, metavar="DEVICE",
+                    help="record the WAVs with ffmpeg from a stereo line-in (default: the first input with 2+ channels)")
     ap.add_argument("--compare", metavar="WAV", help="just run ltc_compare.py on a WAV and print the summary")
     ap.add_argument("--set", action="append", help="NAME=value: preset an input step (also in --simulate)")
     ap.add_argument("--skip-long", action="store_true", help="skip tests marked long")
@@ -1062,6 +1141,9 @@ def main():
     args = ap.parse_args()
     args.wav = kv(args.wav, "--wav")
     args.set = kv(args.set, "--set")
+    if args.rec and not args.simulate:
+        args.rec_device = pick_line_in(args.rec)
+        print(f"line-in: {args.rec_device}")
 
     if args.list:
         list_tests()
