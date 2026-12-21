@@ -5,7 +5,7 @@ ESPHome external component (`components/ltc_gen`): an ESP32 generates SMPTE LTC,
 ## Language
 
 - Reply to the user in Traditional Chinese.
-- Everything written into the repo is English: code comments, all Markdown files, commit messages. **Exception: the root `README.md` stays Traditional Chinese.**
+- Everything written into the repo is English: code comments, all Markdown files, commit messages. **Exception: `README.zh-TW.md` is the Traditional Chinese version of the root `README.md` (which is English); keep the two in sync when either changes.**
 - Runtime strings shown to the user (e.g. prompts and reports printed by `tools/hwtest.py`) may stay Chinese; do not change them unless asked.
 
 ## Terminology
