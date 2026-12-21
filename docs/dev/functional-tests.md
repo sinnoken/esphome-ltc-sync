@@ -398,7 +398,7 @@ Not tested separately (2026-12-21): observed in use.
 - Setup: same as item 15 after step 3, with the base on the hotspot timeline ("base, hotspot timeline").
 - Steps: turn off the phone hotspot and keep recording the log and Sync State for tens of minutes (including the switch to its own radio after 30 seconds and the hotspot search every 60 seconds); then turn the hotspot on again and see whether the base returns to the hotspot.
 - Expected: Sync State becomes "base, hotspot lost, free-run", the timecode does not jump, the ESP-NOW broadcast is not interrupted, and receivers following the base are unaffected; after the hotspot returns, the base re-calibrates to the hotspot.
-- Pass: the timecode on both the base and the receivers has no jump while the hotspot disappears and returns.
+- Pass: the timecode on both the base and the receivers has no jump while the hotspot is gone. When a phone hotspot comes back its TSF restarts from zero, so one jump on its return is expected today (continuity across a restart is #11, Backlog).
 - Test result: (not tested)
 
 ### 17. Low battery protection
