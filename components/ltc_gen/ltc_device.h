@@ -311,6 +311,9 @@ class LtcDevice : private ltc_audio::Link {
   double model_spread_{0};
   bool model_learned_{false};
   int window_result_{0};  // 0 pending, 1 ok, -1 failed
+  // a window on the AP timeline succeeded (task) and the step of its clock (#11)
+  bool tsf_win_pending_{false};
+  int64_t tsf_jump_us_{0};
   ltc_core::Rate shared_rate_{ltc_core::Rate::FPS_30};
   int64_t shared_origin_{0};  // written only by set_origin_() (#48)
   // origin from start_timecode (= -settings_.start_us, group setting since #2),
@@ -431,6 +434,11 @@ class LtcDevice : private ltc_audio::Link {
   void set_tod_(const ltc_core::TodSettings &t);
   void tod_changed_(const ltc_core::TodSettings &t);
   ltc_core::SettingsPacket settings_{};
+  // AP restart (#11): which AP timeline this clock is on (loop-owned); copy of
+  // ahead() for the task (the task then leaves the engine's origin to the loop)
+  ltc_core::OriginEpoch epoch_;
+  std::atomic<bool> origin_ahead_{false};
+  void tsf_window_();  // a window on the AP timeline: re-anchor on a TSF step
   ltc_core::SettingsPacket inbox_{};
   bool inbox_flag_{false};
   bool jam_pending_{false};

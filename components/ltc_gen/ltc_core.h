@@ -420,6 +420,7 @@ class SyncClock {
   // Close the current window. Returns true if a new anchor was taken.
   bool end_window() {
     if (reference_) return true;
+    last_jump_ = 0;
     if (n_ < min_samples) return false;
     int64_t span = loc_[n_ - 1] - loc_[0];
     bool first = !have_anchor_ || rate_uncertain_;
@@ -442,9 +443,11 @@ class SyncClock {
     if (have_anchor_) {
       resid = nc - to_net(lc);
       if (std::fabs(resid) > jump_us) {
-        // Base restarted or another base took over.
+        // Base restarted or another base took over, or the AP restarted (its
+        // TSF starts again at 0): the reference stepped by resid (#11).
         rate_uncertain_ = true;
         windows_ok_ = 0;
+        last_jump_ = resid;
       } else {
         double dl = (double) (lc - c_local_);
         if (dl >= min_rate_span_us) {
@@ -492,6 +495,9 @@ class SyncClock {
   double rate() const { return reference_ ? 1.0 : 1.0 + cur_ppm_ * 1e-6; }
   double ppm() const { return reference_ ? 0.0 : cur_ppm_; }
   double last_residual_us() const { return last_residual_; }
+  // The step of the reference seen by the last end_window() (net µs; 0 = none):
+  // net time after the window minus what the clock predicted for it.
+  double last_jump_us() const { return last_jump_; }
   int64_t last_anchor_local() const { return last_anchor_local_; }
   double temperature() const { return temp_now_; }
 
@@ -592,6 +598,7 @@ class SyncClock {
   double c_net_ = 0;
   int windows_ok_ = 0;
   double last_residual_ = 0;
+  double last_jump_ = 0;
   int64_t last_anchor_local_ = 0;
   double t_sum_ = 0;
   int t_cnt_ = 0;
@@ -707,7 +714,8 @@ struct SettingsPacket {
   // --- version 2 ---
   int64_t start_us;          // start_timecode as µs after 00:00:00:00 (Jam target, base boot timecode)
   uint32_t after_change_ms;  // online_after_change
-  uint32_t reserved;         // 0
+  uint16_t epoch;            // AP timeline the origin belongs to (OriginEpoch, #11)
+  uint16_t reserved;         // 0
 };
 
 // Version 1 (36 bytes): flash records saved by older firmware.
@@ -847,6 +855,90 @@ inline uint32_t espnow_magic(const uint8_t *body) {
   memcpy(&m, body, 4);
   return m;
 }
+
+// ---------------------------------------------------------------------------
+// AP restart: keep the timecode continuous (#11)
+// ---------------------------------------------------------------------------
+// An AP restart resets its TSF, so every node's net time steps by J at its
+// next sync window (SyncClock::last_jump_us). The group's origin is moved by
+// the same J, so the timecode continues; the move is an ordinary settings
+// change and one winning origin spreads through settings sync. The error is
+// the free-run drift of the node that measured J (< 1 ms), not accumulated.
+//
+// SettingsPacket::epoch numbers the AP timelines: the origin of a packet
+// belongs to its epoch. Each node keeps the epoch its own clock is on:
+//   - a window on the AP timeline without a step: the clock is on the group's
+//     timeline (clock epoch = the group's);
+//   - with a step J: if the group's epoch is already newer than the clock's
+//     (another node moved the origin first) nothing more; otherwise origin +
+//     J, epoch + 1, as a local change;
+//   - adopting a packet of a newer epoch: the origin is ahead of this clock
+//     until its next window (the node syncs at once, and does not Jam or
+//     anchor the time of day meanwhile); of an older epoch (a node that missed
+//     the restart but has a newer revision): its origin is moved by the last
+//     J (one epoch back; older: the current origin stays) and re-issued with
+//     a higher revision.
+inline bool epoch_after(uint16_t a, uint16_t b) { return (int16_t) (uint16_t) (a - b) > 0; }
+
+class OriginEpoch {
+ public:
+  void reset(uint16_t e) {
+    clock_ = e;
+    ahead_ = false;
+    have_jump_ = false;
+    jump_ = 0;
+    jump_epoch_ = e;
+  }
+  uint16_t clock_epoch() const { return clock_; }
+  // the group's origin is on a newer AP timeline than this node's clock
+  bool ahead() const { return ahead_; }
+
+  enum class Window : uint8_t { NONE, CAUGHT_UP, REANCHOR };
+  // A window on the AP timeline succeeded; jump_us = its step (0 = none).
+  // REANCHOR: *out = cur with the origin moved, the next epoch: make it a local change.
+  Window on_window(const SettingsPacket &cur, int64_t jump_us, SettingsPacket *out) {
+    ahead_ = false;
+    if (jump_us == 0) {
+      clock_ = cur.epoch;
+      return Window::NONE;
+    }
+    have_jump_ = true;
+    jump_ = jump_us;
+    if (epoch_after(cur.epoch, clock_)) {  // already moved by another node
+      clock_ = jump_epoch_ = cur.epoch;
+      return Window::CAUGHT_UP;
+    }
+    *out = cur;
+    out->origin = cur.origin + jump_us;
+    out->epoch = (uint16_t) (cur.epoch + 1);
+    clock_ = jump_epoch_ = out->epoch;
+    return Window::REANCHOR;
+  }
+
+  enum class Adopt : uint8_t { PLAIN, AHEAD, CONVERT };
+  // A newer packet `in` (settings_newer) is about to be adopted. PLAIN / AHEAD:
+  // adopt it (AHEAD: sync soon). CONVERT: *in was moved to this clock's
+  // timeline: make it a local change with a revision above in->rev.
+  Adopt on_adopt(SettingsPacket *in, const SettingsPacket &cur) {
+    if (epoch_after(in->epoch, clock_)) {
+      ahead_ = true;
+      return Adopt::AHEAD;
+    }
+    ahead_ = false;
+    if (in->epoch == clock_) return Adopt::PLAIN;
+    if (have_jump_ && jump_epoch_ == clock_ && (uint16_t) (in->epoch + 1) == clock_)
+      in->origin += jump_;
+    else
+      in->origin = cur.origin;
+    in->epoch = clock_;
+    return Adopt::CONVERT;
+  }
+
+ private:
+  uint16_t clock_ = 0, jump_epoch_ = 0;
+  bool ahead_ = false, have_jump_ = false;
+  int64_t jump_ = 0;
+};
 
 // Extract an ESP-NOW payload from a raw 802.11 action frame (promiscuous
 // capture). Layout: 24 B MAC header, category 127, OUI 18:fe:34, 4 random

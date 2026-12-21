@@ -335,7 +335,7 @@ When the timecode jumps (all visible on every node that follows):
 | Base starts / stops following | stream stopped and restarted on the other timeline; new `session_` so ESP-NOW receivers re-pair. A hosted base switches only after a successful background measurement: one jump, none on failure | `dev.cpp:316-348` |
 | Origin change at the same fps | `Engine::set_timebase()` changes `origin_` only; `on_frame_done()` sees an error over half a frame and relabels whole frames (`stats_.jumps++`) | `core.h:948-952`, `core.h:1026-1037` |
 | fps change | `restart_pending_`, stream drains and restarts | `core.h:949`, `dev.cpp:344-347` |
-| Reference stepped (new base, AP TSF reset) | `SyncClock::end_window()` residual over `jump_us` (50 ms): re-anchor, `windows_ok_ = 0` | `core.h:443-447`, `core.h:509` |
+| Reference stepped (new base, AP TSF reset) | `SyncClock::end_window()` residual over `jump_us` (50 ms): re-anchor, `windows_ok_ = 0`, the step in `last_jump_us()`. On the AP timeline (receiver `ap`, `auto` following the AP before and after the window, base on the AP; not a probe) **the timecode continues** (#11): the task moves the engine's origin by the step at once (unless `origin_ahead_`), reports it (`tsf_win_pending_` / `tsf_jump_us_`, same `lock_` section as `window_result_`), and `tsf_window_()` moves the group's origin (below) | `end_window()`, task `WINDOW_END` |
 | Base beacon carries a new origin / rate | `BEACON` handler re-sets the timebase | `dev.cpp:250-254` |
 
 A session change only resets the pairing ring (the unused `take_session_changed()` was removed in #58).
@@ -357,6 +357,19 @@ Since #48 there is one writer: `set_origin_(OriginSource src, int64_t origin)` (
 | ~~W7~~ | — | ~~`tod_check_()`~~ | — | **Removed (#56).** a base on the AP timeline always goes through the settings (W6) | | |
 
 `grep 'shared_origin_ =' components/ltc_gen/ltc_device*.cpp` finds only the line in `set_origin_()`.
+
+**AP restart (#11).** An AP restart resets its TSF; every node's clock steps by J at its next window. The group's origin moves by J through W6 (a local change), so the timecode continues. `SettingsPacket::epoch` numbers the AP timelines an origin belongs to; `ltc_core::OriginEpoch` (loop-owned `epoch_`) keeps the epoch of this node's clock and decides:
+
+| Event | `OriginEpoch` | Device |
+|---|---|---|
+| Good window on the AP timeline, no step | clock epoch = group's | — |
+| ... with a step J, group epoch not newer than the clock's | `REANCHOR`: origin + J, epoch + 1 | `tsf_window_()` → `local_change_()` (rev + 1); the engine already moved in the task, so the `TIMEBASE` is a no-op |
+| ... with a step J, group epoch already newer | `CAUGHT_UP` (another node moved it first) | nothing: the engine already has the adopted origin (`origin_ahead_` kept the task from moving it) |
+| Adopting a packet of the same epoch | `PLAIN` | `apply_settings_()` |
+| ... of a newer epoch | `AHEAD`: origin ahead of this clock | `apply_settings_()`, `sync_now_` (when idle); `origin_ahead_` set; `jam()` and `tod_check_()` wait for the next window |
+| ... of an older epoch (a node that missed the restart, higher rev) | `CONVERT`: its origin + the last J (one epoch back; older: keep ours), our epoch | `local_change_(in, in.rev + 1)` re-issues it |
+
+Two nodes that move the origin at the same revision converge like any change (tie → author). With `time_of_day` on, `tod_check_()` still anchors (revision = UNIX minutes), but the continued timecode is already within 2 frames of the time of day, so it does not fire.
 
 Precedence (who may replace whom); the guards that decide whether a source runs stay with the callers (`role`, `base_on_ap_`, `settings_enabled_()`, `time_anchored_`, `settings_newer()`):
 

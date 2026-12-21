@@ -540,7 +540,125 @@ static void test_tod_converge() {
   CHECK(c.tod == on8 && c.s.tod == tod_encode(on8), "older firmware: local values kept and re-sent");
 }
 
+// A small model of the device's AP-restart handling (#11: ltc_device_settings.cpp
+// tsf_window_ / settings_loop_ with OriginEpoch): nodes measure the TSF step at
+// their own windows and hear each other's packets in between.
+struct EpNode {
+  uint32_t id;
+  SettingsPacket s{};
+  OriginEpoch ep;
+  int64_t err = 0;     // this node's free-run error against the AP (µs)
+  bool stepped = false;  // its clock has seen the new TSF
+  int reanchors = 0;
+  void local_change(SettingsPacket p, uint32_t min_rev = 0) {
+    p.rev = s.rev + 1;
+    if (p.rev < min_rev) p.rev = min_rev;
+    p.author = id;
+    s = p;
+  }
+  void adopt(SettingsPacket p) {
+    if (p.author == id || !settings_newer(p, s)) return;
+    switch (ep.on_adopt(&p, s)) {
+      case OriginEpoch::Adopt::PLAIN:
+      case OriginEpoch::Adopt::AHEAD: s = p; break;
+      case OriginEpoch::Adopt::CONVERT: local_change(p, p.rev + 1); break;
+    }
+  }
+  // a window: before the restart no step; the first one after it measures J
+  void window(bool restarted, int64_t true_jump) {
+    int64_t j = 0;
+    if (restarted && !stepped) {
+      j = true_jump - err;
+      stepped = true;
+    }
+    SettingsPacket out;
+    if (ep.on_window(s, j, &out) == OriginEpoch::Window::REANCHOR) {
+      local_change(out);
+      reanchors++;
+    }
+  }
+  // timecode (µs since 00:00:00:00) at true time t; old TSF = t + T0 (free-run
+  // error err), new TSF = t - tr (just synced, no error)
+  int64_t tc(int64_t t, int64_t T0, int64_t tr) const {
+    int64_t net = stepped ? t - tr : t + T0 + err;
+    return net - s.origin;
+  }
+};
+
+static void test_ap_restart() {
+  const int64_t S = 1000000, T0 = 7200 * S, tr = 9000 * S;
+  const int64_t J = -(tr + T0);  // the TSF goes back to 0 at tr
+  EpNode a, b, c;
+  a.id = 1; b.id = 2; c.id = 3;
+  a.err = 300; b.err = -200; c.err = 800;
+  for (EpNode *n : {&a, &b, &c}) {
+    n->s.origin = -3600 * S;
+    n->s.rev = 4;
+    n->s.author = 9;
+    n->ep.reset(0);
+  }
+  int64_t t = tr + 60 * S;
+  int64_t before[3] = {a.tc(t, T0, tr), b.tc(t, T0, tr), c.tc(t, T0, tr)};
+  // A measures first and broadcasts; B hears it before its own window (ahead), C measures on its own
+  a.window(true, J);
+  CHECK(a.s.epoch == 1 && a.s.rev == 5 && a.reanchors == 1, "A re-anchors: epoch 1, rev + 1");
+  CHECK(std::llabs(a.tc(t, T0, tr) - before[0]) == 0, "A's timecode continues exactly");
+  b.adopt(a.s);
+  CHECK(b.ep.ahead() && b.s.origin == a.s.origin, "B adopts A's origin ahead of its clock");
+  b.window(true, J);
+  CHECK(!b.ep.ahead() && b.reanchors == 0 && b.s.origin == a.s.origin, "B's step: already moved, not again");
+  c.window(true, J);
+  CHECK(c.reanchors == 1 && c.s.rev == 5, "C re-anchors on its own (same rev as A)");
+  for (int round = 0; round < 3; round++)
+    for (EpNode *x : {&a, &b, &c})
+      for (EpNode *y : {&a, &b, &c}) y->adopt(x->s);
+  CHECK(a.s.origin == b.s.origin && b.s.origin == c.s.origin && a.s.rev == c.s.rev, "one winning origin (author C)");
+  CHECK(a.s.author == 3 && a.ep.clock_epoch() == 1 && c.ep.clock_epoch() == 1, "tie broken by author, epoch 1");
+  for (int i = 0; i < 3; i++) {
+    EpNode *n = i == 0 ? &a : i == 1 ? &b : &c;
+    CHECK(std::llabs(n->tc(t, T0, tr) - before[i]) <= 1000, "node %d timecode continues within its drift (%lld us)", i,
+          (long long) (n->tc(t, T0, tr) - before[i]));
+  }
+  // the nodes still agree with each other within the drift of the winner
+  CHECK(std::llabs(a.tc(t, T0, tr) - b.tc(t, T0, tr)) <= 1100, "A and B together");
+
+  // D missed the restart but made changes since (higher revision, old epoch)
+  EpNode d;
+  d.id = 4;
+  d.s = c.s;
+  d.s.epoch = 0;
+  d.s.origin = -3600 * S;  // the old timeline's origin
+  d.s.rev = 20;
+  d.s.rate = 1;  // a change D made
+  d.ep.reset(0);
+  a.adopt(d.s);
+  CHECK(a.s.rev == 21 && a.s.author == 1 && a.s.epoch == 1 && a.s.rate == 1, "A takes D's change, re-issued above it");
+  CHECK(a.s.origin == -3600 * S + (J - a.err), "D's origin moved by A's step");
+  d.adopt(a.s);
+  CHECK(d.ep.ahead(), "D is behind the group's timeline");
+  d.window(true, J);
+  CHECK(d.reanchors == 0 && d.s.origin == a.s.origin && d.ep.clock_epoch() == 1, "D catches up without moving it again");
+
+  // E boots after the restart (restored epoch 0, clock already on the new TSF): no step, takes the epoch
+  EpNode e;
+  e.id = 5;
+  e.s = d.s;
+  e.s.epoch = 0;
+  e.s.rev = 1;
+  e.ep.reset(0);
+  e.stepped = true;
+  e.adopt(a.s);
+  e.window(true, J);
+  CHECK(e.reanchors == 0 && e.ep.clock_epoch() == 1 && !e.ep.ahead(), "late boot: epoch taken, nothing moved");
+  // a second restart later: E moves the origin itself (epoch 2)
+  e.stepped = false;
+  e.window(true, -5 * S);
+  CHECK(e.reanchors == 1 && e.s.epoch == 2, "next restart: epoch 2");
+  CHECK(epoch_after(0, 0xFFFF) && !epoch_after(0xFFFF, 0), "epoch wraps");
+}
+
 int main() {
+  test_ap_restart();
   test_tod_encoding();
   test_tod_math();
   test_tod_converge();

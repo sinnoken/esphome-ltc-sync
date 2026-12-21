@@ -304,9 +304,22 @@ void LtcDevice::task_() {
         }
         case Event::WINDOW_END: {
           bool ok = probing_ ? probe_clock_->end_window() : engine_.clock().end_window();
+          // a window that stays on the AP timeline (not a probe, not a switch
+          // between base and AP): its clock step is an AP restart (#11)
+          bool ap_win = ok && !probing_ &&
+                        (cfg_.role == Role::BASE || cfg_.source == Source::AP || (win_tsf_ && following_ == Follow::AP));
+          int64_t jump = ap_win ? (int64_t) llround(engine_.clock().last_jump_us()) : 0;
+          // move the output's origin with the step at once, so the timecode
+          // continues; the loop moves the group's origin the same way (unless it
+          // already moved: then the engine has that origin, origin_ahead_)
+          if (jump != 0 && !origin_ahead_) engine_.set_timebase(engine_.rate(), engine_.origin() + jump);
           if (ok && cfg_.source == Source::AUTO) follow_(win_tsf_ ? Follow::AP : Follow::BASE);
           portENTER_CRITICAL(&lock_);
           window_result_ = ok ? 1 : -1;
+          if (ap_win) {
+            tsf_win_pending_ = true;
+            tsf_jump_us_ = jump;
+          }
           portEXIT_CRITICAL(&lock_);
           break;
         }

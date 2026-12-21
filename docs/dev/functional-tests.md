@@ -361,6 +361,7 @@ Not tested separately (2026-12-21): observed in use.
 ### 16. Base: keep the timeline after the AP disappears
 
 - Not a hardware test (2026-12-21): switching is logic, verified by code review and the pure decision functions (#49).
+- An AP that comes back **restarted** (a phone hotspot always does) has a new TSF: since #11 the group's origin moves by the measured step, so the timecode continues (host test `test_ap_restart` in `test/test_core.cpp`; on hardware it shows as LT-9).
 
 ### 17. Low battery protection
 

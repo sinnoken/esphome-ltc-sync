@@ -22,8 +22,8 @@ Notes for mode 1:
 
 - Connect the phone to a power bank. Keeping the AP on all day clearly increases the phone's own power use.
 - **The AP must not turn itself off or hide because nobody is connected**: on Android turn off "auto turn off AP"; an iPhone may hide the AP when no device is connected, so keep the phone on the Personal Hotspot screen, or set one node's Power Mode to `always_online` (preferably the one with external power); it stays connected to the AP and the phone will not hide it.
-- Do not restart the AP during a shoot (the TSF resets to zero and the timecode jumps).
-- When the AP disappears for a while, the node keeps running on temperature compensation and retries every 60 seconds; as long as the AP was not restarted, it rejoins seamlessly when the AP returns.
+- An AP restart during a shoot is handled (#11, not yet tested on hardware): the TSF starts again at zero, and each node moves the group's start by the same step at its next sync window, so the timecode continues. Until a node has synced after the restart it is off by at most its own drift; avoid restarting the AP right before a take anyway.
+- When the AP disappears for a while, the node keeps running on temperature compensation and retries every 60 seconds; it rejoins seamlessly when the AP returns, also when the AP was restarted meanwhile (#11).
 
 The 24 h simulation results behind these numbers are in [accuracy.md](../dev/accuracy.md#24-hour-simulation-testtest_simcpp). The 15 ms per day target is met most reliably by mode 1 (periodic sync), because the error does not accumulate; the real effect of temperature compensation depends on the crystal and the temperature sensor, so measure it with `ltc_compare.py` (see [verify.md](../dev/verify.md)).
 
@@ -50,7 +50,7 @@ Each receiver computes the timecode itself:
   - **Jam Timecode** (button): "now = `start_timecode`", e.g. start at 01:00:00:00 before a shoot. Do it before recording; receivers in low power apply it at their next sync window (up to one sync interval). `start_timecode` is a group setting ("Start Timecode" in HA): set it on any online node, then press Jam.
   - **Time of day** (`time_of_day`, "Time of Day" switch): the timecode follows the time of day, UTC + the group's UTC offset (needs an online receiver or a base with SNTP; not yet tested on hardware). See [Time of day as timecode](#time-of-day-as-timecode-time_of_day).
   - Both are group settings, shared by [settings sync](#settings-sync-change-one-all-follow): the newest revision wins.
-- **AP restart:** the TSF starts again from 0, so the timecode jumps back to the start (all receivers together, each at its next sync). Continuity across a restart is planned (#11).
+- **AP restart** (#11, not yet tested on hardware): the TSF starts again from 0. Each node sees the step at its next sync window and moves the group's start (origin) by the same amount, so the timecode **continues** instead of jumping back; the move is an ordinary synced change (log "AP restarted (TSF stepped -N ms): origin moved, timecode continues"), and one winning origin spreads to the group like any setting. A node that hears the moved origin before its own clock has seen the restart syncs at once (and its timecode is off until then, at most one window); it does not move it a second time ("the group's origin has already moved"). With `time_of_day` on, the time-of-day check still decides (the continued timecode is already the time of day, so it does not fire). Error per node: its free-run drift at that moment (< 1 ms), not accumulated.
 - **Other access points** nearby are ignored: a receiver uses only the beacons of its own AP (by name). The TSF does not run out (64 bits of microseconds: about 580,000 years); the timecode itself wraps from 23:59:59 to 00:00:00 like any SMPTE timecode, on all receivers at once.
 - **Base mode** (no phone): the base is the reference instead of the AP; see [Where the time comes from](#where-the-time-comes-from-auto-and-the-base).
 
@@ -84,7 +84,7 @@ The old `ltc-node-lowpower.yaml` (low-power-only) and `ltc-node-online.yaml` (on
 
 - **Time zone = the group's UTC offset** (`utc_offset`, default `+08:00`; "UTC Offset" select in HA; native `set utc_offset +08:00`): time of day = UTC from SNTP + this offset, computed by the component itself (ESPHome's `time: timezone` is not used for it). It is one value for the whole sync group (synced like the frame rate), so two anchoring nodes never disagree about the time zone. A fixed offset only: **no automatic daylight saving time**; change the offset by hand when the clocks change. 15-minute steps from `-12:00` to `+14:00`.
 - How: on the AP timeline, **a receiver that is online (Wi-Fi connected) and has a valid system time (SNTP or HA)**, or a base, compares "the start of this group" with the time of day every minute; if the deviation is more than 2 frames it changes the start to the correct value and sends it to the whole group as a sync setting, so the group moves together and stays aligned. The version number is "minutes since 1970", so it wins over the group's existing counter. A node in low power catches up in its next sync window.
-- When it triggers: first boot, turning it on, a new UTC offset (at the next check, right away on the nodes that anchor), AP restart (TSF reset to zero), crystal drift (about ±20 ppm, about 1.7 seconds per day). Log: "Timecode anchored to time of day (was off by N ms)".
+- When it triggers: first boot, turning it on, a new UTC offset (at the next check, right away on the nodes that anchor), an AP restart that was not carried over (#11 keeps the timecode continuous, which is already the time of day), crystal drift (about ±20 ppm, about 1.7 seconds per day). Log: "Timecode anchored to time of day (was off by N ms)".
 - **It overrides `start_timecode` and Jam**: while it is on, a Jam (or `start_timecode`) is replaced by the time of day again at the next check, within a minute.
 - **Turning it off** stops the anchoring on every node; the timecode keeps running from the last origin (no jump). Jam then restarts at `start_timecode` as usual.
 - Expected behavior: because of drift there will be a few small jumps of more than 2 frames per day, and the whole group jumps at the same time.
@@ -187,7 +187,7 @@ Without a phone, use ESP-NOW: on the receivers, select "Time Source" `auto` in H
 
 ## Known limitations
 
-- All nodes must use the same 2.4 GHz AP; restarting the AP makes the timecode jump (whether to avoid it is open, #11).
+- All nodes must use the same 2.4 GHz AP. An AP restart keeps the timecode continuous (#11), but a node is off until its first sync after the restart (at most one sync interval; it syncs at once when it hears the group's moved origin).
 - Rebooting the base also makes the timecode jump (the base restarts from `start_timecode`).
 - Synced settings (fps, sync interval, online time) take priority over each node's YAML values (see [Settings sync](#settings-sync-change-one-all-follow)).
 - An iPhone hotspot may hide itself when no device is connected; on Android, turn off auto-off for the AP.

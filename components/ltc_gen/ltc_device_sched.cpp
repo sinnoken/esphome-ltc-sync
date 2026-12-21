@@ -57,6 +57,12 @@ void LtcDevice::jam() {
     return;
   }
   if (settings_enabled_()) {
+    // the group's origin is on an AP timeline this clock has not measured yet (#11)
+    if (epoch_.ahead()) {
+      ESP_LOGW(TAG, "Jam: the AP restarted and this node has not synced since; syncing first, press Jam again");
+      sync_now();
+      return;
+    }
     // timecode restarts at start_timecode now, on every node (synced)
     Event e = {};
     e.type = Event::JAM;

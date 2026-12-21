@@ -39,6 +39,7 @@ void LtcDevice::load_settings_() {
     apply_settings_(p, false);
     ESP_LOGI(TAG, "Restored synced settings rev %" PRIu32 " (fps %s)", p.rev, ltc_params::fps_name((Rate) p.rate));
   }
+  epoch_.reset(settings_.epoch);  // assume the clock will be on the group's AP timeline
 }
 
 void LtcDevice::apply_settings_(const ltc_core::SettingsPacket &s, bool save) {
@@ -156,7 +157,33 @@ void LtcDevice::receive_settings_(const uint8_t *body) {
   portEXIT_CRITICAL(&lock_);
 }
 
+// AP restart (#11): the task reports every good window on the AP timeline
+// with the step of its clock; a step moves the group's origin with it (see
+// ltc_core::OriginEpoch), through the settings like any change.
+void LtcDevice::tsf_window_() {
+  portENTER_CRITICAL(&lock_);
+  bool w = tsf_win_pending_;
+  int64_t jump = tsf_jump_us_;
+  tsf_win_pending_ = false;
+  portEXIT_CRITICAL(&lock_);
+  if (!w) return;
+  ltc_core::SettingsPacket s;
+  switch (epoch_.on_window(settings_, jump, &s)) {
+    case ltc_core::OriginEpoch::Window::NONE:
+      break;
+    case ltc_core::OriginEpoch::Window::CAUGHT_UP:
+      ESP_LOGI(TAG, "AP restarted (TSF stepped %+.0f ms): the group's origin has already moved", (double) jump / 1000.0);
+      break;
+    case ltc_core::OriginEpoch::Window::REANCHOR:
+      ESP_LOGI(TAG, "AP restarted (TSF stepped %+.0f ms): origin moved, timecode continues", (double) jump / 1000.0);
+      local_change_(s);
+      break;
+  }
+  origin_ahead_ = epoch_.ahead();
+}
+
 void LtcDevice::settings_loop_() {
+  tsf_window_();
   // incoming
   portENTER_CRITICAL(&lock_);
   bool have = inbox_flag_;
@@ -169,7 +196,23 @@ void LtcDevice::settings_loop_() {
   if (have && ltc_core::settings_valid(in, group_hash_) && in.author != my_id_ && ltc_core::settings_newer(in, settings_)) {
     ESP_LOGI(TAG, "Adopting settings rev %" PRIu32 " from %08" PRIX32 " (fps %s)", in.rev, in.author,
              ltc_params::fps_name((Rate) in.rate));
-    apply_settings_(in, true);
+    switch (epoch_.on_adopt(&in, settings_)) {
+      case ltc_core::OriginEpoch::Adopt::PLAIN:
+        apply_settings_(in, true);
+        break;
+      case ltc_core::OriginEpoch::Adopt::AHEAD:
+        // the group moved its origin after an AP restart this clock has not seen yet
+        ESP_LOGI(TAG, "Origin is on a newer AP timeline: syncing now");
+        apply_settings_(in, true);
+        if (win_state_ == WinState::IDLE) sync_now_ = true;
+        break;
+      case ltc_core::OriginEpoch::Adopt::CONVERT:
+        // from a node that missed the AP restart: its origin moved to this timeline
+        ESP_LOGI(TAG, "Settings rev %" PRIu32 " are from before the AP restart: origin moved", in.rev);
+        local_change_(in, in.rev + 1);
+        break;
+    }
+    origin_ahead_ = epoch_.ahead();
   }
   if (jam) {
     ltc_core::SettingsPacket s = settings_;

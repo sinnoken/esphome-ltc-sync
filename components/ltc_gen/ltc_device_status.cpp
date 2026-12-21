@@ -221,6 +221,7 @@ void LtcDevice::tod_check_() {
   bool recv = cfg_.role == Role::RECEIVER &&
               !(cfg_.source == Source::AUTO && following_shared_ == Follow::BASE) && host_->wifi_connected();
   if (!base && !recv) return;
+  if (epoch_.ahead()) return;  // the group's origin is on an AP timeline this clock has not measured (#11)
   uint32_t now_ms = now_ms_();
   if (last_tod_ms_ != 0 && now_ms - last_tod_ms_ < TOD_CHECK_MS) return;
   if (!host_->time_valid()) return;
