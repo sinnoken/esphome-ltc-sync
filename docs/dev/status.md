@@ -6,6 +6,7 @@ Rules: ✅ only from data or logs the user provides; simulation or a passing bui
 
 ## Current version
 
+- **v0.5.0-rc1**: pre-release for the bare-XIAO hardware tests (#4), 2026-12-21. Contains the device-layer refactor (#50), mode reductions (#56), packet format v2 (#2), timecode continuity across an AP restart (#11), the review fixes (#59), channel search (#17) and `source: auto` as default (#10). Nothing in it has been on hardware yet; v0.5.0 follows once #4 passes.
 - **v0.4.0**: released (2026-12-07 02:53 UTC, stable, Latest; the Release workflow ran successfully for the first time with the new layout, with four C3 firmware files (ESPHome factory / ota, native merged / app) and two manifests). The refactoring in this version has not had a boot smoke check yet, and the new features (auto, base auto-switch) have not been measured. Previous version v0.3.0 (2026-12-06).
 - GitHub CI: all passing (host tests + full build of all YAMLs, ESP-IDF 5.5.6 / ESPHome 2026.10.2, versions pinned). CI runs only when code or YAML changes.
 - On hardware: functional tests 2 and 5, R1–R5, and A1–A4 passed (see `local/test-results/2026-12-06.md` (local only, not in the repo)); 1, 3, 4 (need a recorder) and 7, 8 (need analog circuit) are pending.
