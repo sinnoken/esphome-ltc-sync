@@ -26,9 +26,16 @@ namespace ltc_params {
 // group's clock over ESP-NOW). "receiver" / "base" in settings and UIs;
 // "node" / "master" are accepted as older names.
 enum class Role : uint8_t { RECEIVER = 0, BASE = 1 };
-// AUTO (receiver): listens to the AP and to a base in the same window;
-// the AP wins, the base is used when no AP is heard.
-enum class Source : uint8_t { AP = 0, ESPNOW = 1, WIFI = 2, AUTO = 3 };
+// Receiver's time source (a base has none: it is the clock, or follows the AP).
+//   AP    beacon TSF of the AP
+//   AUTO  listens to the AP and to a base in the same window; the AP wins,
+//         the base is used when no AP is heard
+// The values are stored in flash. Retired values (#56): 1 = "espnow" (now
+// AUTO) and 2 = "wifi" (now AP with power_mode always_online); see
+// migrate_source().
+enum class Source : uint8_t { AP = 0, AUTO = 3 };
+constexpr uint8_t SOURCE_RETIRED_ESPNOW = 1;
+constexpr uint8_t SOURCE_RETIRED_WIFI = 2;
 // Hybrid node (AP source with Wi-Fi): when it is online (HA, OTA, web).
 //   HYBRID        online after boot for online_timeout, then low power
 //   LOW_POWER     no online phase (only to learn an unknown AP name, or
@@ -54,8 +61,8 @@ struct Config {
   uint32_t initial_window_ms = 12000;
   uint32_t window_ms = 3000;
   uint32_t resync_ms = 600000;        // SYNCED; 0 = calibrate after the first sync, then free-run
-  bool temperature_compensation = true;
-  bool persist_model = true;
+  // Temperature compensation is automatic (on when the chip has a temperature
+  // sensor) and the learned model is always saved (#56).
   // timecode
   ltc_core::Rate rate = ltc_core::Rate::FPS_30;  // SYNCED
   int64_t start_frames = 0;           // timecode at network time 0 (node) / at boot (base)
@@ -69,11 +76,11 @@ struct Config {
   uint32_t after_change_ms = 120000;
   bool usb_keeps_online = true;
   PowerMode power_mode = PowerMode::HYBRID;  // NODE (first-boot default)
-  // settings sync
-  bool settings_sync = true;
+  // settings sync (always on; only devices of the same group take part)
   std::string sync_group = "ltc";
   // hybrid: online after boot, but low power after this long if no client
-  // (Home Assistant API) connected; 0 = stay online for online_timeout
+  // (Home Assistant API) connected; 0 = stay online for online_timeout.
+  // ESPHome only: the native build has no client and sets it to 0.
   uint32_t online_idle_ms = 300000;
   // timecode = time of day: an online receiver (or a base) with a valid clock
   // (SNTP / HA) sets the group's origin to it (re-anchored when off by > 2
@@ -114,9 +121,6 @@ inline uint32_t fnv1_hash(const char *s) {
 }
 inline uint32_t fnv1_hash(const std::string &s) { return fnv1_hash(s.c_str()); }
 
-// Default resync interval when none is configured: wifi keeps the radio on anyway.
-inline uint32_t default_resync_ms(Source s) { return s == Source::WIFI ? 60000 : 600000; }
-
 // --- names used by YAML, lambdas and a future UI ---
 inline bool parse_fps(const std::string &s, ltc_core::Rate *out) {
   using ltc_core::Rate;
@@ -145,16 +149,32 @@ inline bool parse_role(const std::string &s, Role *r) {
   return true;
 }
 inline const char *role_name(Role r) { return r == Role::BASE ? "base" : "receiver"; }
-inline bool parse_source(const std::string &s, Source *src) {
+// "ap" / "auto". Retired values stay accepted (#56): "espnow" = auto,
+// "wifi" = ap with power_mode always_online (*always_online set, if given).
+inline bool parse_source(const std::string &s, Source *src, bool *always_online = nullptr) {
+  if (always_online != nullptr) *always_online = false;
   if (s == "ap" || s == "hotspot") *src = Source::AP;  // compat-alias: "hotspot" is the old name
-  else if (s == "espnow") *src = Source::ESPNOW;
-  else if (s == "wifi") *src = Source::WIFI;
-  else if (s == "auto") *src = Source::AUTO;
-  else return false;
+  else if (s == "auto" || s == "espnow") *src = Source::AUTO;  // compat-alias: espnow
+  else if (s == "wifi") {  // compat-alias: wifi = ap + always_online
+    *src = Source::AP;
+    if (always_online != nullptr) *always_online = true;
+  } else return false;
   return true;
 }
-inline const char *source_name(Source s) {
-  return s == Source::ESPNOW ? "espnow" : s == Source::WIFI ? "wifi" : s == Source::AUTO ? "auto" : "ap";
+inline const char *source_name(Source s) { return s == Source::AUTO ? "auto" : "ap"; }
+// A source value read from flash (keys::SOURCE): retired values become their
+// replacement. false: not a source value. *always_online: was "wifi".
+inline bool migrate_source(uint8_t raw, Source *src, bool *always_online) {
+  *always_online = false;
+  if (raw == (uint8_t) Source::AP || raw == SOURCE_RETIRED_WIFI) {
+    *src = Source::AP;
+    *always_online = raw == SOURCE_RETIRED_WIFI;
+  } else if (raw == (uint8_t) Source::AUTO || raw == SOURCE_RETIRED_ESPNOW) {
+    *src = Source::AUTO;
+  } else {
+    return false;
+  }
+  return true;
 }
 inline bool parse_power_mode(const std::string &s, PowerMode *m) {
   if (s == "hybrid") *m = PowerMode::HYBRID;
@@ -214,10 +234,10 @@ inline uint32_t minutes_to_ms(float m) {
 
 // Rules of the ESPHome schema that do not depend on the rest of the YAML.
 // nullptr = valid, otherwise the reason. (Rules about other components, such as
-// "source: wifi needs wifi:", stay in each build's own configuration layer.)
+// "source: ap without wifi needs ap_ssid", stay in each build's own configuration layer.)
 inline const char *validate(const Config &c) {
   if ((uint8_t) c.role > 1) return "role must be receiver or base";
-  if ((uint8_t) c.source > 3) return "source must be auto, ap, espnow or wifi";
+  if (c.source != Source::AP && c.source != Source::AUTO) return "source must be auto or ap";
   if (c.initial_window_ms < 9000) return "initial_window must be at least 9 s";
   if (c.window_ms < 1000) return "window must be at least 1 s";
   if (c.channel > 13) return "channel must be 1..13 (0 = not set)";

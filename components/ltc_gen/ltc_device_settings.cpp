@@ -115,7 +115,7 @@ void LtcDevice::settings_loop_() {
   }
   bool online = wifi_phase_() && host_->wifi_connected();
   if (!online) {
-    // a window's radio_on_() may use it too (source espnow, auto, audio):
+    // a window's radio_on_() may use it too (source auto, audio):
     // radio_off_() / go_low_power_() end it then
     if (!radio_on_flag_) espnow_online_stop_();
     return;
@@ -147,13 +147,9 @@ void LtcDevice::espnow_online_stop_() {
   espnow_online_ = false;
 }
 
-// Group settings: a member records them in settings_ (a base on its own clock
-// too, so it broadcasts them once it follows the AP); others keep them local.
+// Group settings: recorded in settings_ (a base on its own clock too, so it
+// broadcasts them once it follows the AP).
 void LtcDevice::set_resync_minutes(float m) {
-  if (!settings_member_()) {
-    resync_ms_ = ltc_params::minutes_to_ms(m);
-    return;
-  }
   ltc_core::SettingsPacket s = settings_;
   s.resync_ms = ltc_params::minutes_to_ms(m);
   if (s.resync_ms != settings_.resync_ms) local_change_(s);
@@ -161,10 +157,6 @@ void LtcDevice::set_resync_minutes(float m) {
 }
 
 void LtcDevice::set_online_minutes(float m) {
-  if (!settings_member_()) {
-    online_timeout_ms_ = ltc_params::minutes_to_ms(m);
-    return;
-  }
   ltc_core::SettingsPacket s = settings_;
   s.online_ms = ltc_params::minutes_to_ms(m);
   if (s.online_ms != settings_.online_ms) local_change_(s);
@@ -180,14 +172,9 @@ void LtcDevice::tod_changed_(const ltc_core::TodSettings &t) {
 }
 
 void LtcDevice::set_tod_(const ltc_core::TodSettings &t) {
-  if (settings_member_()) {
-    ltc_core::SettingsPacket s = settings_;
-    s.reserved = ltc_core::tod_encode(t);
-    if (t != tod_) local_change_(s);  // apply_settings_ takes it over
-  } else {
-    settings_.reserved = ltc_core::tod_encode(t);  // sent with the next change once synced
-    tod_changed_(t);
-  }
+  ltc_core::SettingsPacket s = settings_;
+  s.reserved = ltc_core::tod_encode(t);
+  if (t != tod_) local_change_(s);  // apply_settings_ takes it over
   settings_changed_();
 }
 
@@ -207,7 +194,6 @@ bool LtcDevice::set_utc_offset(const std::string &offset) {
 }
 
 void LtcDevice::reset_settings() {
-  if (!settings_member_()) return;
   ltc_core::SettingsPacket s = settings_;
   s.rev = 0;
   if (store_->save(ltc_params::keys::SETTINGS, s)) store_->flush();

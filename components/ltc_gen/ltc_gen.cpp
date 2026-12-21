@@ -89,6 +89,10 @@ void LtcGen::setup() {
   hw.audio_pin = audio_pin_ != nullptr ? audio_pin_->get_pin() : -1;
   hw.audio_click_pin = audio_click_pin_ != nullptr ? audio_click_pin_->get_pin() : -1;
   if (!dev_.start(cfg_, hw, store_, &host_)) this->mark_failed();
+  // a base has no time source: no "Time Source" select in Home Assistant
+  // (decided once per boot, before the API lists the entities; a role
+  // change restarts the node)
+  if (source_select_ != nullptr && dev_.config().role == Role::BASE) source_select_->set_internal(true);
 }
 
 void LtcGen::loop() {
@@ -164,15 +168,9 @@ void LtcGen::dump_config() {
     ESP_LOGCONFIG(TAG, "  Battery divider: %.2f", battery_divider_);
   }
   ESP_LOGCONFIG(TAG, "  Role: %s", dev_.get_role().c_str());
-  if (c.role == Role::RECEIVER) {
-    if (c.source == Source::AP) {
-      ESP_LOGCONFIG(TAG, "  Source: AP '%s'", dev_.ap_ssid().c_str());
-    } else if (c.source == Source::WIFI) {
-      ESP_LOGCONFIG(TAG, "  Source: beacons of the connected access point");
-    } else {
-      ESP_LOGCONFIG(TAG, "  Source: ESP-NOW base");
-    }
-  }
+  if (c.role == Role::RECEIVER)
+    ESP_LOGCONFIG(TAG, "  Source: %s, AP '%s'", c.source == Source::AUTO ? "auto (AP, else a base)" : "ap",
+                  dev_.ap_ssid().c_str());
   ESP_LOGCONFIG(TAG, "  Frame rate: %s", dev_.get_fps().c_str());
   ESP_LOGCONFIG(TAG, "  Time of day: %s (UTC offset %s)", ONOFF(dev_.get_time_of_day()), dev_.get_utc_offset().c_str());
   ESP_LOGCONFIG(TAG, "  Audio reference track: %s%s", dev_.get_audio().c_str(),
@@ -184,7 +182,6 @@ void LtcGen::dump_config() {
     ESP_LOGCONFIG(TAG, "  Initial window: %" PRIu32 " ms, window: %" PRIu32 " ms, resync: %" PRIu32 " ms",
                   c.initial_window_ms, c.window_ms, dev_.resync_ms());
     if (c.log_stats_ms > 0) ESP_LOGCONFIG(TAG, "  Stats log: every %u s", (unsigned) (c.log_stats_ms / 1000));
-    ESP_LOGCONFIG(TAG, "  Temperature compensation: %s", YESNO(c.temperature_compensation));
   }
   ESP_LOGCONFIG(TAG, "  Output offset: %" PRId32 " us", c.output_offset_us);
   if (dev_.hybrid()) {

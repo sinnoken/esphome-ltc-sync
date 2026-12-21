@@ -105,20 +105,12 @@ void LtcDevice::node_schedule_() {
         win_end_ms_ = t + cfg_.initial_window_ms;
         win_start_ms_ = t;
         win_state_ = WinState::OPEN;
-        if (cfg_.source == Source::AP) {
-          ap_channel_known_ = false;
+        ap_channel_known_ = false;
+        if (cfg_.source == Source::AP)
           ESP_LOGW(TAG, "No beacons from AP '%s' yet", ap_ssid_.c_str());
-        } else if (cfg_.source == Source::AUTO) {
-          ap_channel_known_ = false;
+        else
           ESP_LOGW(TAG, "No beacons from AP '%s' or a base yet (channel %u)", ap_ssid_.c_str(), channel_);
-        } else {
-          ESP_LOGW(TAG, "No base beacons received yet (channel %u)", channel_);
-        }
         break;
-      } else if (audio_rx_ && !hears_ap_()) {
-        // audio from a base: stay on its channel, it may come back any moment
-        next_win_ms_ = t + AUDIO_RESYNC_MS;
-        ESP_LOGW(TAG, "Sync window failed, retrying in %u s (audio: radio stays on)", (unsigned) (AUDIO_RESYNC_MS / 1000));
       } else {
         win_radio_off_();
         ap_channel_known_ = false;  // the AP may have moved channel
@@ -182,7 +174,7 @@ void LtcDevice::power_manager_() {
 
 void LtcDevice::go_low_power_() {
   if (!hybrid_) return;
-  if (hears_ap_() && !ssid_configured_ && !learned_ssid_.empty() && learned_ssid_ != ap_ssid_) {
+  if (!ssid_configured_ && !learned_ssid_.empty() && learned_ssid_ != ap_ssid_) {
     ap_ssid_ = learned_ssid_;
     publish_ssid_();
     ltc_params::SsidRecord sp{};
@@ -239,12 +231,15 @@ bool LtcDevice::set_role(const std::string &role) {
 
 bool LtcDevice::set_source(const std::string &source) {
   Source x;
-  if (!ltc_params::parse_source(source, &x)) return false;
-  if (x == Source::WIFI && own_wifi_) return false;  // needs the host's Wi-Fi
+  bool always_online;  // the old value "wifi" = ap + always_online
+  if (!ltc_params::parse_source(source, &x, &always_online)) return false;
+  if (cfg_.role == Role::BASE) ESP_LOGW(TAG, "A base has no time source: '%s' only applies as a receiver", source.c_str());
   uint8_t b = (uint8_t) x;
   if (!store_->save(ltc_params::keys::SOURCE, b)) return false;
+  if (always_online && hybrid_) set_power_mode("always_online");  // flushes too
   store_->flush();
-  ESP_LOGI(TAG, "Time source: %s (applied after restart)", ltc_params::source_name(x));
+  ESP_LOGI(TAG, "Time source: %s%s (applied after restart)", ltc_params::source_name(x),
+           always_online ? ", power mode always_online" : "");
   return true;
 }
 
@@ -322,14 +317,10 @@ void LtcDevice::jam() {
     settings_changed_();
     return;
   }
-  if (cfg_.role != Role::BASE) {
-    sync_now();
-    return;
-  }
+  // base on its own clock (W3): restart its own timeline
   time_anchored_ = false;
   if (tod_.on && host_->time_valid()) return;  // loop() re-anchors to time of day
-  int64_t net = esp_timer_get_time();
-  if (base_on_ap_ && !net_now_(&net)) return;  // AP timeline not measured yet
+  int64_t net = esp_timer_get_time();  // own clock: net = local time
   portENTER_CRITICAL(&lock_);
   shared_origin_ = net + base_origin_;
   session_ = esp_random();
@@ -346,32 +337,13 @@ void LtcDevice::jam() {
 bool LtcDevice::set_fps(const std::string &fps) {
   Rate r;
   if (!ltc_params::parse_fps(fps, &r)) return false;
-  // members record it in the group settings; a base on its own clock too, so
-  // it broadcasts the same fps once it follows the AP (apply_settings_
-  // keeps its own origin)
-  if (settings_member_()) {
-    if ((uint8_t) r != settings_.rate) {
-      ltc_core::SettingsPacket s = settings_;
-      s.rate = (uint8_t) r;
-      local_change_(s);
-    }
-    settings_changed_();
-    return true;
-  }
-  rate_ = r;
-  // source espnow: the rate comes with the base's beacons
-  if (cfg_.role == Role::BASE || cfg_.source != Source::ESPNOW) {
-    portENTER_CRITICAL(&lock_);
-    // the origin is a point in time, independent of the rate, so every node
-    // that switches to the same fps ends up with the same labels
-    shared_rate_ = r;
-    int64_t o = shared_origin_;
-    portEXIT_CRITICAL(&lock_);
-    Event e = {};
-    e.type = Event::TIMEBASE;
-    e.local_us = o + cfg_.output_offset_us;
-    e.value = (double) (int) r;
-    post_(e);
+  // recorded in the group settings (every device is a member); a base on its
+  // own clock too, so it broadcasts the same fps once it follows the AP
+  // (apply_settings_ keeps its own origin)
+  if ((uint8_t) r != settings_.rate) {
+    ltc_core::SettingsPacket s = settings_;
+    s.rate = (uint8_t) r;
+    local_change_(s);
   }
   settings_changed_();
   return true;

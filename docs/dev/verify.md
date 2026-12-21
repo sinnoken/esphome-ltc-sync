@@ -70,14 +70,13 @@ If you do not want to edit the YAML to add `logger.log`, set `log_stats: 30s` in
 
 | String | Meaning |
 |---|---|
-| `waiting for AP` / `waiting for wifi` / `waiting for base` (when the time source is `espnow`, waiting for the base) / `waiting for AP or base` (time source `auto`) | not synced yet |
+| `waiting for AP` / `waiting for AP or base` (time source `auto`) | not synced yet (`waiting for wifi` / `waiting for base` were removed with the `wifi` / `espnow` sources, #56) |
 | `syncing` | a sync window is in progress |
 | `free-run (N min since sync)` | in low power, free-running, N minutes since the last sync. When the time source is `auto` and it is currently following the base, ", base" is appended |
 | `online, low power in N min` | hybrid unit online, enters low power in N minutes |
 | `online (always)` | `power_mode: always_online`, online and already synced (does not enter low power) |
 | `online, waiting for sync` | hybrid unit online, not synced yet. It stays out of low power only when "the AP name is unknown and it has never synced successfully"; if the name is known or it has synced once, it enters low power as usual |
-| `online (beacon sync)` | a node that stays connected to an AP (`source: wifi`) is working normally |
-| `wifi lost, free-run` | a node that stays connected to an AP lost the AP and is free-running |
+| ~~`online (beacon sync)`~~, ~~`wifi lost, free-run`~~ | removed with `source: wifi` (#56); such a node is now `source: ap` + `always_online` and shows `online (always)` |
 | `base, own clock` | base (`role: base`) acting as its own clock (never saw an AP, or has no AP name) |
 | `base, AP timeline` | base whose clock is disciplined to the AP timeline, broadcasting with the AP time |
 | `base, AP lost, free-run` | base, AP gone, free-running along the AP timeline (no timecode jump) |

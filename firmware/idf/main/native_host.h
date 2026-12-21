@@ -7,7 +7,7 @@
 // device drives the radio itself (beacon capture / ESP-NOW only), as before.
 // With one:
 //   owns_wifi()      true: the device runs in the same modes as under ESPHome (hybrid
-//                    receiver, hosted base, wifi source). begin() creates the Wi-Fi
+//                    receiver, hosted base). begin() creates the Wi-Fi
 //                    driver (the device then does not) and starts connecting, like
 //                    ESPHome's wifi component at boot.
 //   wifi_enable()    station mode, start, connect; reconnects every 2 s while enabled.

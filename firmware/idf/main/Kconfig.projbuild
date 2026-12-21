@@ -16,17 +16,20 @@ menu "LTC node"
     endchoice
 
     choice LTC_SOURCE
-        prompt "Time source (node)"
+        prompt "Time source (receiver)"
+        depends on LTC_ROLE_RECEIVER
         default LTC_SOURCE_AP
         help
             ap: passively capture the beacons of an AP, e.g. a phone hotspot (no password needed).
-            espnow: follow an ESP-NOW base. The Wi-Fi source of the ESPHome build is not
-            supported natively.
+            auto: the AP when it is heard, otherwise an ESP-NOW base (same window).
+            A base has no time source.
 
         config LTC_SOURCE_AP
             bool "ap"
+        config LTC_SOURCE_AUTO
+            bool "auto"
         config LTC_SOURCE_ESPNOW
-            bool "espnow"
+            bool "espnow (old name of auto)"
     endchoice
 
     config LTC_AP_SSID
@@ -87,26 +90,12 @@ menu "LTC node"
         help
             0 = calibrate after the first sync, then free-run.
 
-    config LTC_TEMPERATURE_COMPENSATION
-        bool "Temperature compensation"
-        default y
-        help
-            Use the chip temperature sensor to correct the crystal drift.
-
-    config LTC_PERSIST_MODEL
-        bool "Save the learned temperature model in NVS"
-        default y
-
     config LTC_OUTPUT_OFFSET_US
         int "Output offset (us)"
         range -100000 100000
         default 0
         help
             Constant output delay correction.
-
-    config LTC_SETTINGS_SYNC
-        bool "Take part in ESP-NOW settings sync"
-        default y
 
     config LTC_SYNC_GROUP
         string "Sync group"
@@ -143,8 +132,7 @@ menu "LTC node"
             help
                 Network to join, usually the phone hotspot (max 32 bytes). With a network the
                 firmware works like the ESPHome build (ltc-node.yaml): hybrid online / low-power
-                mode, AP name learned while online, SNTP time of day, wifi source, a base
-                on the network. Empty: beacon capture / ESP-NOW only on the device's own radio.
+                mode, AP name learned while online, SNTP time of day, a base on the network. Empty: beacon capture / ESP-NOW only on the device's own radio.
                 Console keys: wifi_ssid, wifi_password, timezone.
 
         config LTC_WIFI_PASSWORD

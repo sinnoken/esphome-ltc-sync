@@ -30,9 +30,7 @@ namespace esphome {
 namespace ltc_gen {
 
 using Role = ltc_params::Role;
-// Where a node gets its time from.
-// WIFI: the node stays associated through ESPHome's wifi component and reads
-// the AP's TSF directly (normal ESPHome device: API, OTA, entities).
+// Where a receiver gets its time from: ap or auto (ltc_params.h).
 using Source = ltc_params::Source;
 
 // ltc_params::Store on ESPHome preferences (NVS on ESP32). Same ids as
@@ -105,12 +103,9 @@ class LtcGen : public Component {
   void set_window(uint32_t ms) { cfg_.window_ms = ms; }
   void set_log_stats(uint32_t ms) { cfg_.log_stats_ms = ms; }
   void set_resync_interval(uint32_t ms) { cfg_.resync_ms = ms; }
-  void set_temperature_compensation(bool v) { cfg_.temperature_compensation = v; }
-  void set_persist_model(bool v) { cfg_.persist_model = v; }
   void set_output_offset(int32_t us) { cfg_.output_offset_us = us; }
   void set_start_timecode_frames(int64_t f) { cfg_.start_frames = f; }
   void set_sync_group(const std::string &g) { cfg_.sync_group = g; }
-  void set_settings_sync(bool v) { cfg_.settings_sync = v; }
   void set_online_timeout(uint32_t ms) { cfg_.online_timeout_ms = ms; }
   void set_after_change(uint32_t ms) { cfg_.after_change_ms = ms; }
   void set_usb_keeps_online(bool v) { cfg_.usb_keeps_online = v; }
@@ -124,6 +119,9 @@ class LtcGen : public Component {
   void set_time_of_day_default(bool v) { cfg_.time_of_day = v; }
   void set_utc_offset_default(int minutes) { cfg_.utc_offset_min = (int16_t) minutes; }
   void set_power_mode_default(uint8_t m) { cfg_.power_mode = (ltc_params::PowerMode) m; }
+  // the "Time Source" select (time_source_select:): hidden from Home
+  // Assistant on a base, which has no time source
+  void set_source_select(EntityBase *e) { source_select_ = e; }
 #ifdef LTC_GEN_USE_TIME
   void set_time(time::RealTimeClock *t) { host_.time = t; }
 #endif
@@ -158,7 +156,7 @@ class LtcGen : public Component {
   void set_charging(bool c) { dev_.set_charging(c); }  // e.g. from a VBUS sense pin: stay online while true
   void set_ota_active(bool a) { dev_.set_ota_active(a); }
   bool is_online() const { return dev_.is_online(); }
-  // Synced settings (AP / wifi nodes): change on one node, all follow.
+  // Synced settings: change on one node, the whole group follows.
   float get_resync_minutes() const { return dev_.get_resync_minutes(); }
   void set_resync_minutes(float m) { dev_.set_resync_minutes(m); }
   float get_online_minutes() const { return dev_.get_online_minutes(); }
@@ -175,8 +173,9 @@ class LtcGen : public Component {
   // "low_power" (no online phase) or "always_online" (keeps an iPhone hotspot
   // from hiding, as the phone sees a connected device; ~2x power).
   bool set_power_mode(const std::string &m) { return dev_.set_power_mode(m); }
-  // Role "receiver" / "base" and time source "ap" / "espnow" / "wifi"
-  // (per node, saved): the node restarts 1 s later to apply them.
+  // Role "receiver" / "base" and time source "ap" / "auto" (old values
+  // "espnow" = auto, "wifi" = ap + always_online; per node, saved): the node
+  // restarts 1 s later to apply them.
   bool set_role(const std::string &role);
   std::string get_role() const { return dev_.get_role(); }
   bool set_source(const std::string &source);
@@ -212,6 +211,7 @@ class LtcGen : public Component {
   float battery_divider_{2.0f};
   uint32_t last_publish_ms_{0};
   uint32_t battery_published_{0};
+  EntityBase *source_select_{nullptr};
 
 #ifdef USE_SENSOR
   sensor::Sensor *ppm_sensor_{nullptr};

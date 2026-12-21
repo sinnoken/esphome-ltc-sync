@@ -35,13 +35,22 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   own_wifi_ = !host_->owns_wifi();
   // role and time source changed at run time (saved per node, applied at boot)
   uint8_t rec;
+  bool was_wifi = false;  // saved source "wifi" (retired, #56): ap + always_online
+  bool migrated = false;
   if (store_->load(ltc_params::keys::ROLE, &rec) && rec <= 1) cfg_.role = (Role) rec;
-  if (store_->load(ltc_params::keys::SOURCE, &rec) && rec <= 3) cfg_.source = (Source) rec;
-  if (store_->load(ltc_params::keys::AUDIO, &rec) && rec <= 1) cfg_.audio = (ltc_params::Audio) rec;
-  if (cfg_.role == Role::RECEIVER && cfg_.source == Source::WIFI && own_wifi_) {
-    ESP_LOGE(TAG, "source wifi needs a Wi-Fi connection (not available here): using the AP source");
-    cfg_.source = Source::AP;
+  if (store_->load(ltc_params::keys::SOURCE, &rec)) {
+    Source src;
+    if (ltc_params::migrate_source(rec, &src, &was_wifi)) {
+      cfg_.source = src;
+      if (rec != (uint8_t) src) {  // retired value: store the new one, once
+        uint8_t b = (uint8_t) src;
+        migrated = store_->save(ltc_params::keys::SOURCE, b);
+        ESP_LOGI(TAG, "Saved time source '%s' is now '%s'%s", rec == ltc_params::SOURCE_RETIRED_WIFI ? "wifi" : "espnow",
+                 ltc_params::source_name(src), was_wifi ? " with power mode always_online" : "");
+      }
+    }
   }
+  if (store_->load(ltc_params::keys::AUDIO, &rec) && rec <= 1) cfg_.audio = (ltc_params::Audio) rec;
   const char *err = ltc_params::validate(cfg_);
   if (err == nullptr && hw_.pin < 0) err = "no LTC output pin";
   if (err != nullptr) {
@@ -61,15 +70,15 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   shared_origin_ = base_origin_;
   tod_.on = cfg_.time_of_day;
   tod_.offset_min = cfg_.utc_offset_min;
-  if (settings_member_()) load_settings_();
+  load_settings_();
 
   // Hybrid: a receiver whose host has Wi-Fi is online (HA, OTA) for a while
   // and syncs on its own radio in low power (AP beacons or base beacons).
-  hybrid_ = !own_wifi_ && cfg_.role == Role::RECEIVER && cfg_.source != Source::WIFI;
+  hybrid_ = !own_wifi_ && cfg_.role == Role::RECEIVER;
   if (hybrid_) {
     // AP name: YAML wins; otherwise the one learned while online (kept in flash)
     ssid_configured_ = !ap_ssid_.empty();
-    if (!ssid_configured_ && hears_ap_()) {
+    if (!ssid_configured_) {
       ltc_params::SsidRecord sp{};
       if (store_->load(ltc_params::keys::AP_SSID, &sp)) {
         sp.ssid[32] = 0;
@@ -82,6 +91,11 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
     } else if (store_->load(ltc_params::keys::ALWAYS_ONLINE, &ao) && ao == 1) {
       power_mode_ = ltc_params::PowerMode::ALWAYS_ONLINE;  // saved by an older version
     }
+    if (was_wifi && power_mode_ != ltc_params::PowerMode::ALWAYS_ONLINE) {
+      power_mode_ = ltc_params::PowerMode::ALWAYS_ONLINE;
+      uint8_t b = (uint8_t) power_mode_;
+      store_->save(ltc_params::keys::POWER_MODE, b);
+    }
     // without a known AP name we must go online once to learn it,
     // even with online_timeout 0 (otherwise the node could never sync)
     uint32_t first_online = low_power_mode_() ? 0 : online_timeout_ms_;
@@ -91,6 +105,7 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
     // straight to low power: the host's Wi-Fi may already have started (switched off in loop())
     wifi_off_pending_ = !online_;
   }
+  if (migrated) store_->flush();
 
   if (cfg_.role == Role::BASE) {
     // AP name to look for: configured, else learned while connected
@@ -139,7 +154,7 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   engine_.set_depth(5);
   engine_.set_idle_level(false);
   engine_.clock().set_reference(cfg_.role == Role::BASE);
-  if (cfg_.role == Role::RECEIVER && cfg_.persist_model) {
+  if (cfg_.role == Role::RECEIVER) {
     ltc_params::TempModelRecord p;
     if (store_->load(ltc_params::keys::TEMP_MODEL, &p) && p.magic == ltc_params::TEMP_MODEL_MAGIC) {
       engine_.clock().model().set_coeffs(p.c0, p.c1, p.c2, p.lo, p.hi);
@@ -150,8 +165,9 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
 
   // --- base timebase ---
   session_ = esp_random();
-  if (cfg_.role == Role::BASE || cfg_.source != Source::ESPNOW) {
-    // base: its own clock; AP / wifi node: timecode = AP TSF + start_timecode
+  {
+    // base: its own clock; receiver: timecode = AP TSF + start_timecode (an
+    // auto receiver following a base takes the base's timebase instead)
     Event e = {};
     e.type = Event::TIMEBASE;
     e.local_us = shared_origin_ + cfg_.output_offset_us;
@@ -171,7 +187,7 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
 #endif
 
   // --- radio ---
-  if (!(cfg_.role == Role::RECEIVER && cfg_.source == Source::WIFI)) radio_init_();
+  radio_init_();
   if (cfg_.role == Role::BASE) {
     probe_clock_ = new (std::nothrow) ltc_core::SyncClock;  // ~13 kB, base only (#55)
     radio_on_();
@@ -248,7 +264,7 @@ void LtcDevice::task_() {
             engine_.clock().add_sample(lo, ne);
             note_window_progress_();
           }
-          bool base_tb = cfg_.source == Source::ESPNOW || (cfg_.source == Source::AUTO && following_ == Follow::BASE);
+          bool base_tb = cfg_.source == Source::AUTO && following_ == Follow::BASE;
           if (base_tb && pairer_.have_info()) {
             int64_t o = pairer_.origin() + cfg_.output_offset_us;
             if (pairer_.rate() != engine_.rate() || o != engine_.origin()) engine_.set_timebase(pairer_.rate(), o);
@@ -369,8 +385,7 @@ void LtcDevice::task_() {
       streaming_ = false;
       engine_.stop();
     }
-    bool have_timebase = cfg_.role == Role::BASE || cfg_.source != Source::ESPNOW || pairer_.have_info();
-    if (!streaming_ && have_timebase && engine_.clock().valid()) start_stream_();
+    if (!streaming_ && engine_.clock().valid()) start_stream_();
     if (streaming_ && !engine_.restart_pending() && pending_level_ < 0) {
       while (engine_.in_flight() < engine_.depth()) queue_frame_();
     }
@@ -544,7 +559,7 @@ void LtcDevice::loop() {
     portEXIT_CRITICAL(&lock_);
     log_stats_(st, synced, anchor);
   }
-  if (cfg_.role == Role::RECEIVER && cfg_.persist_model && now - last_save_ms_ >= 1800000) {
+  if (cfg_.role == Role::RECEIVER && now - last_save_ms_ >= 1800000) {
     last_save_ms_ = now;
     save_model_();
   }

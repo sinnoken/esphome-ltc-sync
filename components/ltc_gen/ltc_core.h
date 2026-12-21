@@ -7,9 +7,9 @@
 //
 // Time domains:
 //   local : esp_timer_get_time() of this chip (µs, free running crystal)
-//   net   : the shared reference: the AP's beacon TSF (default; a phone hotspot is one),
-//           an AP's TSF (source: wifi) or the base's esp_timer broadcast over
-//           ESP-NOW (source: espnow). Nodes learn offset + rate (+ temperature)
+//   net   : the shared reference: the AP's beacon TSF (default; a phone hotspot is one)
+//           or the base's esp_timer broadcast over ESP-NOW (source: auto
+//           without an AP). Nodes learn offset + rate (+ temperature)
 //           during short sync windows and free-run on that model with the
 //           radio switched off in between (see docs/dev/accuracy.md).
 #pragma once

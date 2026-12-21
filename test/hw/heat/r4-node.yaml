@@ -28,14 +28,12 @@ ltc_gen:
   role: node
   pin: GPIO5
   line_pin: GPIO6
-  source: espnow
+  source: auto                  # was espnow (merged into auto, #56)
   channel: 1
   fps: "25"
   initial_window: 12s
   window: 3s
   resync_interval: 2min
-  temperature_compensation: true
-  persist_temperature_model: true
   output_offset_us: 0
   sync_state:
     name: "sync state"

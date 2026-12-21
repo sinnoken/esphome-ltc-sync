@@ -16,7 +16,7 @@
 
 ## 特色
 
-- **三種時間來源**：`source: ap`（預設，AP（例如手機熱點）beacon 的 TSF，不需要基地台）、`source: espnow`（基地台 `role: base` 每 100 ms 廣播 ESP-NOW 信標）、`source: auto`（選用，尚未實機測試：聽得到 AP 就用 AP，沒有才用基地台）。角色與時間來源都是每台各自的執行時設定，可在 HA 改。
+- **兩種時間來源**：`source: ap`（預設，AP（例如手機熱點）beacon 的 TSF，不需要基地台）、`source: auto`（選用，尚未實機測試：聽得到 AP 就用 AP，沒有才用基地台 `role: base` 每 100 ms 廣播的 ESP-NOW 信標；舊值 `espnow` 等同 `auto`）。角色與時間來源都是每台各自的執行時設定，可在 HA 改；基地台沒有時間來源。
 - **省電的對時排程**：開機聽 12 秒 → 第 1、5、15 分鐘各再對一次（學 ppm）→ 之後每 `resync_interval` 醒來對一次（視窗最長 3 秒；可設 `0s` 只校正一次）。
 - **軟體 TCXO**：C3/S3/C6 內建溫度感測器，每次對時記錄「溫度 ↔ ppm」，學出曲線後自己跑時依溫度修正；曲線存在 flash，隔天開機直接沿用。
 - **RMT 硬體輸出**：LTC 雙相波形由 RMT 產生，不吃 CPU 時序；相位控制器帶傳輸延遲補償，速度修正限制在 ±2 %。
@@ -30,8 +30,8 @@
 |---|---|---|---|
 | **1（首選）** | 手機熱點整天開著 + 定期對時 | `source: ap`、`resync_interval: 10min`（預設） | 約 0.14 ms |
 | 2 | 只校正一次 + 溫度補償 | `resync_interval: 0s` | 約 4 ms |
-| 3 | ESP-NOW 基地台 | 接收器 `source: espnow`，另一顆 `role: base` | 約 0.14 ms |
-| 4 | 一直連著 AP | `source: wifi` | 未模擬 |
+| 3 | ESP-NOW 基地台 | 接收器 `source: auto`（舊值 `espnow`），另一顆 `role: base` | 約 0.14 ms |
+| 4 | 一直連著 AP | `power_mode: always_online`（舊值 `source: wifi`） | 未模擬 |
 
 模式 1 要注意：手機接行動電源、熱點不能自己關掉或隱藏（iPhone 可讓一台 node 設成 `always_online`）、拍攝中不要重開熱點。各模式的細節見 [docs/manual/usage.md](docs/manual/usage.md#recommended-modes)。
 

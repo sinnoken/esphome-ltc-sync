@@ -12,8 +12,8 @@ const char *settings_from_kconfig(ltc_params::Settings *out) {
 #else
   c.role = Role::RECEIVER;
 #endif
-#if defined(CONFIG_LTC_SOURCE_ESPNOW)
-  c.source = Source::ESPNOW;
+#if defined(CONFIG_LTC_SOURCE_AUTO) || defined(CONFIG_LTC_SOURCE_ESPNOW)  // espnow: old name of auto (#56)
+  c.source = Source::AUTO;
 #else
   c.source = Source::AP;
 #endif
@@ -22,16 +22,8 @@ const char *settings_from_kconfig(ltc_params::Settings *out) {
   c.initial_window_ms = (uint32_t) CONFIG_LTC_INITIAL_WINDOW_MS;
   c.window_ms = (uint32_t) CONFIG_LTC_WINDOW_MS;
   c.resync_ms = (uint32_t) CONFIG_LTC_RESYNC_INTERVAL_MS;
-#ifdef CONFIG_LTC_TEMPERATURE_COMPENSATION
-  c.temperature_compensation = true;
-#else
-  c.temperature_compensation = false;
-#endif
-#ifdef CONFIG_LTC_PERSIST_MODEL
-  c.persist_model = true;
-#else
-  c.persist_model = false;
-#endif
+  // temperature compensation (automatic by chip), saving the temperature model
+  // and settings sync are always on (#56)
 #if defined(CONFIG_LTC_FPS_24)
   c.rate = ltc_core::Rate::FPS_24;
 #elif defined(CONFIG_LTC_FPS_25)
@@ -53,13 +45,9 @@ const char *settings_from_kconfig(ltc_params::Settings *out) {
 #else
   c.invert = false;
 #endif
-#ifdef CONFIG_LTC_SETTINGS_SYNC
-  c.settings_sync = true;
-#else
-  c.settings_sync = false;
-#endif
   c.sync_group = CONFIG_LTC_SYNC_GROUP;
   c.log_stats_ms = (uint32_t) CONFIG_LTC_LOG_STATS_MS;
+  c.online_idle_ms = 0;  // no Home Assistant client natively: online for online_timeout (#56)
 #ifdef CONFIG_LTC_TIME_OF_DAY
   c.time_of_day = true;
 #else
