@@ -1,59 +1,61 @@
+English | [繁體中文](README.zh-TW.md)
+
 # esphome-ltc-sync
 
-用 ESP32 + ESPHome 做的**無線同步 SMPTE LTC timecode 產生器**。每台相機（和錄音機）各掛一顆，用 AP（手機熱點或路由器）或一顆 ESP32 base 當時間基準，校正後**關掉無線電自己跑**，靠電池就能撐一整天以上。
+A **wireless synchronized SMPTE LTC timecode generator** built on ESP32 + ESPHome. Attach one unit to each camera (and audio recorder). They use an AP (a phone hotspot or a router) or one ESP32 base as the time reference, correct themselves, then **turn the radio off and free-run**, so a battery lasts a full day or more.
 
-> ⚠️ 狀態：所有 YAML 都在 GitHub CI 完整編譯；核心演算法有主機端測試與 24 小時閉迴路模擬。2026-12-06 起在兩塊 XIAO ESP32C3 上做功能測試，AP 與 ESP-NOW 對時等已通過，**LTC 錄音比對（多台實際同步誤差）還沒做**。XIAO ESP32C3 一定要接 U.FL 天線。正式拍攝前請先照 [docs/dev/functional-tests.md](docs/dev/functional-tests.md) 做功能測試；進度見 [docs/dev/status.md](docs/dev/status.md) 與 [GitHub issues](https://github.com/sinnoken/esphome-ltc-sync/milestones)。
+> ⚠️ Status: all YAML files are fully compiled in GitHub CI; the core algorithm has host tests and a 24-hour closed-loop simulation. Functional tests have been running on two XIAO ESP32C3 boards since 2026-12-06; AP and ESP-NOW sync and others have passed, but **the LTC recording comparison (the actual sync error between several units) has not been done**. The XIAO ESP32C3 must have the U.FL antenna attached. Before a real shoot, run the functional tests in [docs/dev/functional-tests.md](docs/dev/functional-tests.md); for progress see [docs/dev/status.md](docs/dev/status.md) and the [GitHub issues](https://github.com/sinnoken/esphome-ltc-sync/milestones).
 
-![LTC 同步架構：手機熱點 beacon → 各 node（RMT 產生 LTC）→ 相機 mic in / 錄音機空軌 → 後製用 LTC 自動對齊](docs/img/architecture.png)
+![LTC sync architecture: phone hotspot beacon → each node (RMT generates LTC) → camera mic in / recorder spare track → LTC auto-align in post](docs/img/architecture.png)
 
-## 快速開始
+## Quick start
 
-1. **準備**：XIAO ESP32C3（建議 3 塊：兩塊當 node 互相比對、一塊備用；**一定要接隨附的 U.FL 天線**，板上沒有天線）、LiPo 電池；開發期功能測試不用任何電阻電容，見 [docs/dev/verify.md 的免元件接線](docs/dev/verify.md#component-free-wiring-for-development-functional-tests-only)。正式接相機時再照 [docs/manual/hardware.md](docs/manual/hardware.md) 加電阻分壓與隔直電容（220 kΩ、4.7 kΩ、1 kΩ、22 nF、1 µF、3.5 mm 插座）。
-2. **燒錄**：到 [GitHub Releases](https://github.com/sinnoken/esphome-ltc-sync/releases) 下載 `ltc-node-esphome-esp32c3-<版本>.factory.bin`，用 [web.esphome.io](https://web.esphome.io) 燒進去；或自己編譯（見下方「燒錄」）。Release 只附 `ltc-node.yaml` 的韌體；要改預設的電源模式（`power_mode`）或其他 substitutions 就自己編，或燒錄後在 HA 改。
-3. **設定 Wi-Fi（混合版第一次）**：用 [web.esphome.io](https://web.esphome.io) 的 improv（USB），或連 node 自己開的備援熱點（ESPHome 預設名稱，含裝置名稱），把 Wi-Fi 設成你的手機熱點；node 上線時會學到 AP 名稱，之後 `power_mode: low_power` 也不用再上線。
-4. **開熱點**：手機熱點設成 2.4 GHz，node 開機後約 30 秒鎖定（LED 亮，實測 26–29 秒：初始視窗 12 秒加 Wi-Fi 連線）。
-5. **功能測試**：照 [docs/dev/functional-tests.md](docs/dev/functional-tests.md) 逐項確認（進度見 [GitHub issue](https://github.com/sinnoken/esphome-ltc-sync/milestones) 與 [docs/dev/status.md](docs/dev/status.md)）。
+1. **Prepare**: XIAO ESP32C3 (3 boards recommended: two nodes to compare against each other, one spare; **always attach the supplied U.FL antenna**, the board has no antenna of its own) and a LiPo battery. Functional tests during development need no resistors or capacitors; see [component-free wiring in docs/dev/verify.md](docs/dev/verify.md#component-free-wiring-for-development-functional-tests-only). When you connect to a camera, add the resistor divider and DC-blocking capacitor as in [docs/manual/hardware.md](docs/manual/hardware.md) (220 kΩ, 4.7 kΩ, 1 kΩ, 22 nF, 1 µF, 3.5 mm jack).
+2. **Flash**: download `ltc-node-esphome-esp32c3-<version>.factory.bin` from [GitHub Releases](https://github.com/sinnoken/esphome-ltc-sync/releases) and flash it with [web.esphome.io](https://web.esphome.io), or build it yourself (see "Flashing" below). Releases carry only the `ltc-node.yaml` firmware; to change the default power mode (`power_mode`) or other substitutions, build it yourself, or change them in HA after flashing.
+3. **Set up Wi-Fi (hybrid, first time)**: use improv (USB) at [web.esphome.io](https://web.esphome.io), or connect to the fallback hotspot the node opens itself (the ESPHome default name, including the device name), and set Wi-Fi to your phone hotspot. While online the node learns the AP name, so afterwards `power_mode: low_power` does not need to go online again.
+4. **Turn on the hotspot**: set the phone hotspot to 2.4 GHz. After boot the node locks in about 30 seconds (LED on; measured 26–29 seconds: 12 s initial window plus the Wi-Fi connection).
+5. **Functional tests**: check each item in [docs/dev/functional-tests.md](docs/dev/functional-tests.md) (progress in the [GitHub issues](https://github.com/sinnoken/esphome-ltc-sync/milestones) and [docs/dev/status.md](docs/dev/status.md)).
 
-## 特色
+## Features
 
-- **兩種時間來源**：`source: ap`（預設，AP（例如手機熱點）beacon 的 TSF，不需要基地台）、`source: auto`（選用，尚未實機測試：聽得到 AP 就用 AP，沒有才用基地台 `role: base` 每 100 ms 廣播的 ESP-NOW 信標；舊值 `espnow` 等同 `auto`）。角色與時間來源都是每台各自的執行時設定，可在 HA 改；基地台沒有時間來源。
-- **省電的對時排程**：開機聽 12 秒 → 第 1、5、15 分鐘各再對一次（學 ppm）→ 之後每 `resync_interval` 醒來對一次（視窗最長 3 秒；可設 `0s` 只校正一次）。
-- **軟體 TCXO**：C3/S3/C6 內建溫度感測器，每次對時記錄「溫度 ↔ ppm」，學出曲線後自己跑時依溫度修正；曲線存在 flash，隔天開機直接沿用。
-- **RMT 硬體輸出**：LTC 雙相波形由 RMT 產生，不吃 CPU 時序；相位控制器帶傳輸延遲補償，速度修正限制在 ±2 %。
-- 支援 24 / 25 / 29.97 DF / 30 fps；LTC 編碼與 libltc **逐位元比對一致**，並經 libltc 解碼驗證。
-- 附 `tools/ltc_compare.py`：兩顆 node 錄進同一個立體聲檔，直接量出彼此的偏移與飄移，不需示波器。
-- 其他行為（電源模式、設定同步、時刻當 timecode、電池保護、基地台備援）見 [docs/manual/usage.md](docs/manual/usage.md)；24 小時模擬結果見 [docs/dev/accuracy.md](docs/dev/accuracy.md)。
+- **Two time sources**: `source: ap` (default; the TSF of an AP's beacon, for example a phone hotspot; no base needed) and `source: auto` (optional, not yet tested on hardware: use the AP if one is heard, otherwise the ESP-NOW beacon that a base with `role: base` broadcasts every 100 ms; the old value `espnow` means the same as `auto`). Role and time source are per-unit runtime settings that can be changed in HA; a base has no time source.
+- **Low-power sync schedule**: listen for 12 seconds after boot → sync again at minutes 1, 5 and 15 (to learn ppm) → after that, wake every `resync_interval` to sync (window up to 3 seconds; set `0s` to correct only once).
+- **Software TCXO**: the C3/S3/C6 built-in temperature sensor records "temperature ↔ ppm" at every sync; after a curve is learned, the unit corrects for temperature while free-running. The curve is stored in flash and reused at the next boot.
+- **RMT hardware output**: the LTC biphase waveform is generated by the RMT, so it does not depend on CPU timing; the phase controller compensates for transmission delay, and speed correction is limited to ±2 %.
+- Supports 24 / 25 / 29.97 DF / 30 fps; the LTC encoding is **bit-for-bit identical** to libltc and verified by libltc decoding.
+- Includes `tools/ltc_compare.py`: record two nodes into one stereo file and measure their offset and drift directly, no oscilloscope needed.
+- Other behavior (power modes, settings sync, time of day as timecode, battery protection, base backup) is in [docs/manual/usage.md](docs/manual/usage.md); the 24-hour simulation results are in [docs/dev/accuracy.md](docs/dev/accuracy.md).
 
-## 推薦用法
+## Recommended usage
 
-| 優先 | 模式 | 設定 | 一天誤差（模擬） |
+| Priority | Mode | Setting | Error per day (simulated) |
 |---|---|---|---|
-| **1（首選）** | 手機熱點整天開著 + 定期對時 | `source: ap`、`resync_interval: 10min`（預設） | 約 0.14 ms |
-| 2 | 只校正一次 + 溫度補償 | `resync_interval: 0s` | 約 4 ms |
-| 3 | ESP-NOW 基地台 | 接收器 `source: auto`（舊值 `espnow`），另一顆 `role: base` | 約 0.14 ms |
-| 4 | 一直連著 AP | `power_mode: always_online`（舊值 `source: wifi`） | 未模擬 |
+| **1 (first choice)** | Phone hotspot on all day + periodic sync | `source: ap`, `resync_interval: 10min` (default) | about 0.14 ms |
+| 2 | Correct only once + temperature compensation | `resync_interval: 0s` | about 4 ms |
+| 3 | ESP-NOW base | receivers `source: auto` (old value `espnow`), another unit `role: base` | about 0.14 ms |
+| 4 | Stay connected to the AP | `power_mode: always_online` (old value `source: wifi`) | not simulated |
 
-模式 1 要注意：手機接行動電源、熱點不能自己關掉或隱藏（iPhone 可讓一台 node 設成 `always_online`）、拍攝中不要重開熱點。各模式的細節見 [docs/manual/usage.md](docs/manual/usage.md#recommended-modes)。
+Notes for mode 1: keep the phone on a power bank, the hotspot must not turn itself off or hide (on an iPhone, one node can be set to `always_online`), and do not restart the hotspot during shooting. Details of each mode are in [docs/manual/usage.md](docs/manual/usage.md#recommended-modes).
 
-## 燒錄
+## Flashing
 
-1. 改 `ltc-node.yaml` 最上面的 `substitutions`（元件會從 `github://sinnoken/esphome-ltc-sync` 下載）。
-2. 第一次用 USB：ESPHome Dashboard *Install → Manual download → Factory format*，到 [web.esphome.io](https://web.esphome.io) 每顆燒同一個 `.bin`；或 `esphome run ltc-node.yaml`。
-3. 之後混合版可以在上線期間 OTA；`power_mode: low_power` 的 node 沒有上線期間，要 OTA 請插電腦 USB（會保持上線）。
+1. Edit the `substitutions` at the top of `ltc-node.yaml` (the component is downloaded from `github://sinnoken/esphome-ltc-sync`).
+2. First time over USB: ESPHome Dashboard *Install → Manual download → Factory format*, then flash the same `.bin` to each unit at [web.esphome.io](https://web.esphome.io); or `esphome run ltc-node.yaml`.
+3. After that, the hybrid version can be updated over the air (OTA) during its online period; a `power_mode: low_power` node has no online period, so for OTA plug it into a computer's USB (it stays online).
 
-發版檔案、網頁燒錄、完整安裝與增量更新的差別：見 [docs/manual/flashing.md](docs/manual/flashing.md)。
+For the differences between release files, web flashing, full install and incremental update, see [docs/manual/flashing.md](docs/manual/flashing.md).
 
-## 拍攝現場
+## On set
 
-1. 手機熱點設成 **2.4 GHz**（iPhone：「最大化相容性」；Android：選 2.4 GHz 頻段、關閉「自動關閉熱點」）。
-2. 接線：見 [docs/manual/hardware.md](docs/manual/hardware.md)（GPIO → 電阻分壓 + 隔直電容 → 相機 mic 輸入）。
-3. 開熱點（iPhone 保持在「個人熱點」設定頁，或讓一台裝置連著），node 開機，約 30 秒後鎖定（LED 亮）。之後 15 分鐘內完成 ppm 校正。
-4. 相機關閉 AGC，把 LTC 錄在一個聲道，電平約 -20 dBFS；錄音機那台把 Output Level 切到 line。
-5. 後製：DaVinci Resolve 選片段 → *Clip Attributes / Update Timecode from Audio Track*，或用 Tentacle Sync Studio 等工具依 LTC 對齊。
+1. Set the phone hotspot to **2.4 GHz** (iPhone: "Maximize Compatibility"; Android: choose the 2.4 GHz band and turn off "turn off hotspot automatically").
+2. Wiring: see [docs/manual/hardware.md](docs/manual/hardware.md) (GPIO → resistor divider + DC-blocking capacitor → camera mic input).
+3. Turn on the hotspot (on an iPhone, stay on the "Personal Hotspot" settings page, or keep one device connected) and boot the node; it locks after about 30 seconds (LED on). The ppm correction completes within the next 15 minutes.
+4. Turn off AGC on the camera, record the LTC on one channel at about -20 dBFS; on the recorder, set Output Level to line.
+5. Post: in DaVinci Resolve select the clips → *Clip Attributes / Update Timecode from Audio Track*, or align by LTC with a tool such as Tentacle Sync Studio.
 
-沒有手機時改用 ESP-NOW 基地台：見 [docs/manual/usage.md](docs/manual/usage.md#on-set-using-esp-now)。
+Without a phone, use an ESP-NOW base instead: see [docs/manual/usage.md](docs/manual/usage.md#on-set-using-esp-now).
 
-## 在你自己的 YAML 裡使用
+## Using it in your own YAML
 
 ```yaml
 external_components:
@@ -73,35 +75,35 @@ ltc_gen:
   fps: "25"
 ```
 
-## 設定與行為
+## Configuration and behavior
 
-- 選項、預設值、lambda API 與限制：[docs/manual/config-reference.md](docs/manual/config-reference.md)
-- 電源模式、角色與時間來源、混合版狀態切換、時刻當 timecode、電池保護、設定同步：[docs/manual/usage.md](docs/manual/usage.md)
-- `source: auto`、基地台備援、兩種使用方式：[docs/manual/usage.md](docs/manual/usage.md#where-the-time-comes-from-auto-and-the-base)
-- 開發、主機測試與本機 CI：[docs/dev/development.md](docs/dev/development.md)
+- Options, defaults, the lambda API and limits: [docs/manual/config-reference.md](docs/manual/config-reference.md)
+- Power modes, role and time source, hybrid state switching, time of day as timecode, battery protection, settings sync: [docs/manual/usage.md](docs/manual/usage.md)
+- `source: auto`, base backup, the two ways of use: [docs/manual/usage.md](docs/manual/usage.md#where-the-time-comes-from-auto-and-the-base)
+- Development, host tests and local CI: [docs/dev/development.md](docs/dev/development.md)
 
-## 文件
+## Documentation
 
-**使用說明**（`docs/manual/`，英文）
+**User manual** (`docs/manual/`, English)
 
-- [usage.md](docs/manual/usage.md)：timecode 從哪裡來（不用設起點）、推薦模式、角色與時間來源、電源模式、狀態切換、時刻當 timecode、電池保護、設定同步
-- [config-reference.md](docs/manual/config-reference.md)：所有 YAML 選項、lambda API 與限制
-- [hardware.md](docs/manual/hardware.md)：接線（裸 XIAO 與載板）、電池、輸出電平、腳位
-- [flashing.md](docs/manual/flashing.md)：燒錄檔、燒錄方式、更新與設定保留
+- [usage.md](docs/manual/usage.md): where the timecode comes from (no start point to set), recommended modes, role and time source, power modes, state switching, time of day as timecode, battery protection, settings sync
+- [config-reference.md](docs/manual/config-reference.md): all YAML options, the lambda API and limits
+- [hardware.md](docs/manual/hardware.md): wiring (bare XIAO and carrier board), battery, output level, pins
+- [flashing.md](docs/manual/flashing.md): firmware files, flashing methods, updates and keeping settings
 
-**開發文件**（`docs/dev/`、各資料夾的 README，英文）
+**Developer docs** (`docs/dev/` and the README in each folder, English)
 
-- [status.md](docs/dev/status.md)：各功能的實機驗證狀態；任務與進度在 [GitHub issue](https://github.com/sinnoken/esphome-ltc-sync/milestones)（依 milestone 分組）
-- [architecture.md](docs/dev/architecture.md)：裝置層的任務、狀態圖（電源／時間來源／起點）與待查問題
-- [models.md](docs/dev/models.md)：型號與角色的設計、發版方式、實作狀態
-- [functional-tests.md](docs/dev/functional-tests.md)：實機測試的步驟；結果摘要在 GitHub issue，原始紀錄只存在本機 `local/test-results/`（不進 repo）
-- [verify.md](docs/dev/verify.md)、[accuracy.md](docs/dev/accuracy.md)：量測方法、誤差來源與模擬
-- [audio-reference.md](docs/dev/audio-reference.md)：音訊參考軌的設計
-- [decisions.md](docs/dev/decisions.md)、[investigations.md](docs/dev/investigations.md)：設計決策與調查紀錄
-- [development.md](docs/dev/development.md)：主機測試與本機 CI
-- [boards/README.md](boards/README.md)、[hardware/README.md](hardware/README.md)：板子設定檔、載板 PCB 與外殼
-- 版本紀錄：[GitHub Releases](https://github.com/sinnoken/esphome-ltc-sync/releases)（由各版 milestone 已完成的 issue 自動產生）
+- [status.md](docs/dev/status.md): hardware verification status of each feature; tasks and progress are in [GitHub issues](https://github.com/sinnoken/esphome-ltc-sync/milestones) (grouped by milestone)
+- [architecture.md](docs/dev/architecture.md): device-layer tasks, state diagrams (power / time source / start point) and open questions
+- [models.md](docs/dev/models.md): design of models and roles, how releases are made, implementation status
+- [functional-tests.md](docs/dev/functional-tests.md): steps of the hardware tests; result summaries are in GitHub issues, raw logs exist only locally in `local/test-results/` (not in the repo)
+- [verify.md](docs/dev/verify.md), [accuracy.md](docs/dev/accuracy.md): measurement methods, error sources and simulation
+- [audio-reference.md](docs/dev/audio-reference.md): design of the audio reference track
+- [decisions.md](docs/dev/decisions.md), [investigations.md](docs/dev/investigations.md): design decisions and investigations
+- [development.md](docs/dev/development.md): host tests and local CI
+- [boards/README.md](boards/README.md), [hardware/README.md](hardware/README.md): board profiles, carrier PCB and enclosure
+- Version history: [GitHub Releases](https://github.com/sinnoken/esphome-ltc-sync/releases) (generated automatically from the issues completed in each version's milestone)
 
-## 授權
+## License
 
-MIT。測試時使用的 [libltc](https://github.com/x42/libltc)（LGPL-3.0）只在主機端測試中編譯，不包含在韌體內。
+MIT. [libltc](https://github.com/x42/libltc) (LGPL-3.0), used in testing, is compiled only in the host tests and is not included in the firmware.
