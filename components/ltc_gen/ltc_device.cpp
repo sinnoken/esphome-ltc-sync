@@ -100,8 +100,8 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
     // even with online_timeout 0 (otherwise the node could never sync)
     uint32_t first_online = low_power_mode_() ? 0 : online_timeout_ms_;
     online_ = always_online_() || ltc_core::hybrid_starts_online(first_online, source_ready_());
-    online_until_ms_ = boot_ms_ + first_online;
-    online_since_ms_ = boot_ms_;
+    online_timer_.until_ms = boot_ms_ + first_online;
+    online_timer_.since_ms = boot_ms_;
     // straight to low power: the host's Wi-Fi may already have started (switched off in loop())
     wifi_off_pending_ = !online_;
   }
@@ -517,14 +517,13 @@ void LtcDevice::loop() {
     portEXIT_CRITICAL(&lock_);
     ESP_LOGI(TAG, "Time source: following the %s", f == Follow::BASE ? "base (ESP-NOW)" : "AP");
   }
-  if (wifi_off_pending_ && now - boot_ms_ >= 100) {
+  if (wifi_off_pending_ && ltc_sched::boot_wifi_off_due(now - boot_ms_)) {
     wifi_off_pending_ = false;
     if (!online_) {
       host_->wifi_disable();
       // the first window starts our own radio: not before the host's Wi-Fi
       // (started at boot) is switched off, plus a margin for its stop events
-      uint32_t first = now - boot_ms_ + 500;
-      if (next_win_ms_ < first) next_win_ms_ = first;
+      next_win_ms_ = ltc_sched::first_window_after_wifi_off(now - boot_ms_, next_win_ms_);
     }
   }
   if ((cfg_.role == Role::RECEIVER || base_on_ap_ || base_probing_) && !wifi_off_pending_) node_schedule_();

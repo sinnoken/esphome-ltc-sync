@@ -25,7 +25,7 @@ namespace ltc_device {
 
 static const char *const TAG = "ltc_gen";
 static const uint8_t BROADCAST[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
-static const uint32_t AUDIO_RESYNC_MS = 10000;    // receiver with audio: radio stays on, a window every 10 s
+using ltc_sched::AUDIO_RESYNC_MS;  // receiver with audio: radio stays on, a window every 10 s
 
 using ltc_core::Rate;
 

@@ -2,23 +2,23 @@
 
 namespace ltc_device {
 
-static const uint32_t OFFLINE_GRACE_MS = 120000;
-static const uint32_t BASE_NO_WIFI_MS = 30000;    // hosted base: run the radio itself after this long without Wi-Fi
-static const uint32_t BASE_PROBE_MS = 60000;      // base on its own radio: look for the AP this often
-static const uint32_t PROBE_LISTEN_MS = 500;      // audio base: listen this long on its channel (~5 beacons)
+using ltc_sched::BASE_NO_WIFI_MS;
+using ltc_sched::BASE_PROBE_MS;
+using ltc_sched::OFFLINE_GRACE_MS;
+using ltc_sched::PROBE_LISTEN_MS;
 
+// Sync windows: the decisions are in ltc_sched.h, this performs them.
 void LtcDevice::node_schedule_() {
   uint32_t t = now_ms_() - boot_ms_;
   switch (win_state_) {
     case WinState::IDLE:
-      if (probe_listen_) break;  // base listen probe owns the capture until it ends
-      if (sync_now_ || (next_win_ms_ != UINT32_MAX && t >= next_win_ms_)) {
+      if (ltc_sched::window_due(t, sync_now_, next_win_ms_, probe_listen_)) {
         sync_now_ = false;
         win_radio_on_();
         Event e = {};
         e.type = Event::WINDOW_BEGIN;
         post_(e);
-        win_end_ms_ = t + (ever_synced_ ? cfg_.window_ms : cfg_.initial_window_ms);
+        win_end_ms_ = t + ltc_sched::window_length(ever_synced_, cfg_.window_ms, cfg_.initial_window_ms);
         win_start_ms_ = t;
         win_state_ = WinState::OPEN;
       }
@@ -29,8 +29,7 @@ void LtcDevice::node_schedule_() {
       int64_t span = win_span_us_;
       bool need = win_needs_span_;
       portEXIT_CRITICAL(&lock_);
-      bool early = ltc_core::window_can_end_early(n, span, t - win_start_ms_, need);
-      if (t >= win_end_ms_ || early) {
+      if (ltc_sched::window_should_end(t, win_start_ms_, win_end_ms_, n, span, need)) {
         portENTER_CRITICAL(&lock_);
         window_result_ = 0;
         portEXIT_CRITICAL(&lock_);
@@ -46,78 +45,89 @@ void LtcDevice::node_schedule_() {
       int r = window_result_;
       int wn = win_samples_;
       portEXIT_CRITICAL(&lock_);
-      if (r == 0) break;
+      ltc_sched::WinCloseIn in;
+      in.result = r;
+      in.base = cfg_.role == Role::BASE;
+      in.source_ap = cfg_.source == Source::AP;
+      in.ap_channel_known = ap_channel_known_;
+      in.ever_synced = ever_synced_;
+      ltc_sched::WinClose c = ltc_sched::window_close(in, &base_fail_);
+      if (c == ltc_sched::WinClose::PENDING) break;
       ESP_LOGD(TAG, "Sync window closed after %u ms: %d samples, %s", (unsigned) (t - win_start_ms_), wn,
                r > 0 ? "ok" : "failed");
-      if (r > 0) {
-        if (!audio_rx_) win_radio_off_();  // audio: the radio stays on for the stream
-        if (base_probing_) {
-          base_probing_ = false;
-          base_start_tsf_(true);  // measured in the background: switch now (one jump)
-        }
-        if (!ever_synced_) {
-          ever_synced_ = true;
-          sched_.restart();
-          ESP_LOGI(TAG, "Initial sync done, free-running");
-        }
-        next_win_ms_ = sched_.after_success(t, resync_ms_, wifi_phase_() || cfg_.role == Role::BASE);
-        // audio: keep the clock fresh from the beacons (the radio is on anyway)
-        if (audio_rx_ && (next_win_ms_ == ltc_core::NodeSchedule::NEVER || next_win_ms_ - t > AUDIO_RESYNC_MS))
-          next_win_ms_ = t + AUDIO_RESYNC_MS;
-      } else if (cfg_.role == Role::RECEIVER && cfg_.source == Source::AP && !ap_channel_known_) {
-        // AP not found: rescan on the next window
-        win_radio_off_();
-        forget_bssid_();
-        next_win_ms_ = t + (ever_synced_ ? 60000 : 5000);
-        win_state_ = WinState::IDLE;
-        break;
-      } else if (!ever_synced_ && cfg_.role == Role::BASE) {
-        // base: the AP timeline could not be measured; after 3 tries go
-        // back to the own clock so output and broadcast continue (measured in
-        // the background: still on it, just stop measuring)
-        if (++base_fail_ >= 3) {
+      switch (c) {
+        case ltc_sched::WinClose::PENDING:
+          break;
+        case ltc_sched::WinClose::OK:
+          if (!audio_rx_) win_radio_off_();  // audio: the radio stays on for the stream
+          if (base_probing_) {
+            base_probing_ = false;
+            base_start_tsf_(true);  // measured in the background: switch now (one jump)
+          }
+          if (!ever_synced_) {
+            ever_synced_ = true;
+            sched_.restart();
+            ESP_LOGI(TAG, "Initial sync done, free-running");
+          }
+          next_win_ms_ = ltc_sched::next_window_ok(
+              t, sched_.after_success(t, resync_ms_, wifi_phase_() || cfg_.role == Role::BASE), audio_rx_);
+          break;
+        case ltc_sched::WinClose::AP_NOT_FOUND:
+          // AP not found: rescan on the next window
+          win_radio_off_();
+          forget_bssid_();
+          next_win_ms_ = t + ltc_sched::retry_ap_not_found_ms(ever_synced_);
+          break;
+        case ltc_sched::WinClose::BASE_GIVE_UP:
+          // base: the AP timeline could not be measured; go back to the own
+          // clock so output and broadcast continue (measured in the
+          // background: still on it, just stop measuring)
           win_radio_off_();
           win_state_ = WinState::IDLE;
           if (base_probing_)
             base_probe_(false);
           else
             base_own_clock_();
+          return;
+        case ltc_sched::WinClose::BASE_RETRY: {
+          Event e = {};
+          e.type = Event::WINDOW_BEGIN;
+          post_(e);
+          win_end_ms_ = t + cfg_.initial_window_ms;
+          win_start_ms_ = t;
+          win_state_ = WinState::OPEN;
+          ESP_LOGW(TAG, "Base: no AP beacons yet (try %u of %u)", (unsigned) base_fail_, (unsigned) ltc_sched::BASE_TRIES);
+          return;
+        }
+        case ltc_sched::WinClose::REARM: {
+          // nothing heard yet: keep listening (re-arm, e.g. wifi just connected)
+          if (ltc_sched::rearm_rescan(cfg_.source == Source::AUTO, !ap_ssid_.empty(), wifi_phase_(), &rearm_)) {
+            radio_off_();  // AUTO: the AP may have come up since: scan again
+            ap_channel_known_ = false;
+          }
+          if (!win_radio_active_()) win_radio_on_();
+          Event e = {};
+          e.type = Event::WINDOW_BEGIN;
+          post_(e);
+          win_end_ms_ = t + cfg_.initial_window_ms;
+          win_start_ms_ = t;
+          win_state_ = WinState::OPEN;
+          ap_channel_known_ = false;
+          if (cfg_.source == Source::AP)
+            ESP_LOGW(TAG, "No beacons from AP '%s' yet", ap_ssid_.c_str());
+          else
+            ESP_LOGW(TAG, "No beacons from AP '%s' or a base yet (channel %u)", ap_ssid_.c_str(), channel_);
+          return;
+        }
+        case ltc_sched::WinClose::FAILED: {
+          win_radio_off_();
+          ap_channel_known_ = false;  // the AP may have moved channel
+          forget_bssid_();            // ... and a restarted phone hotspot has a new BSSID
+          uint32_t retry = ltc_sched::retry_failed_ms(audio_rx_);
+          next_win_ms_ = t + retry;
+          ESP_LOGW(TAG, "Sync window failed, retrying in %u s", (unsigned) (retry / 1000));
           break;
         }
-        Event e = {};
-        e.type = Event::WINDOW_BEGIN;
-        post_(e);
-        win_end_ms_ = t + cfg_.initial_window_ms;
-        win_start_ms_ = t;
-        win_state_ = WinState::OPEN;
-        ESP_LOGW(TAG, "Base: no AP beacons yet (try %u of 3)", (unsigned) base_fail_);
-        break;
-      } else if (!ever_synced_) {
-        // nothing heard yet: keep listening (re-arm, e.g. wifi just connected)
-        if (cfg_.source == Source::AUTO && !ap_ssid_.empty() && !wifi_phase_() && ++rearm_ % 3 == 0) {
-          radio_off_();  // AUTO: the AP may have come up since: scan again
-          ap_channel_known_ = false;
-        }
-        if (!win_radio_active_()) win_radio_on_();
-        Event e = {};
-        e.type = Event::WINDOW_BEGIN;
-        post_(e);
-        win_end_ms_ = t + cfg_.initial_window_ms;
-        win_start_ms_ = t;
-        win_state_ = WinState::OPEN;
-        ap_channel_known_ = false;
-        if (cfg_.source == Source::AP)
-          ESP_LOGW(TAG, "No beacons from AP '%s' yet", ap_ssid_.c_str());
-        else
-          ESP_LOGW(TAG, "No beacons from AP '%s' or a base yet (channel %u)", ap_ssid_.c_str(), channel_);
-        break;
-      } else {
-        win_radio_off_();
-        ap_channel_known_ = false;  // the AP may have moved channel
-        forget_bssid_();            // ... and a restarted phone hotspot has a new BSSID
-        uint32_t retry = audio_rx_ ? AUDIO_RESYNC_MS : 60000;  // retry in a minute (audio: sooner)
-        next_win_ms_ = t + retry;
-        ESP_LOGW(TAG, "Sync window failed, retrying in %u s", (unsigned) (retry / 1000));
       }
       win_state_ = WinState::IDLE;
       break;
@@ -139,34 +149,34 @@ bool LtcDevice::usb_host_connected_() {
 void LtcDevice::power_manager_() {
   uint32_t now = now_ms_();
   bool hold = charging_ || ota_active_ || always_online_() || usb_host_connected_();
+  bool win_idle = win_state_ == WinState::IDLE;
   if (online_) {
     if (hold) {
-      if ((int32_t) (online_until_ms_ - (now + 60000)) < 0) online_until_ms_ = now + 60000;
+      online_timer_.hold(now);
       return;
     }
     bool can_sleep = ever_synced_ || source_ready_();
-    if (host_->wifi_connected()) last_connected_ms_ = now;
-    if (host_->client_connected()) client_seen_ = true;
-    // nobody (Home Assistant) came to use the online time: save it
-    if (cfg_.online_idle_ms > 0 && !client_seen_ && now - online_since_ms_ >= cfg_.online_idle_ms &&
-        (int32_t) (now - online_until_ms_) < 0 && win_state_ == WinState::IDLE && can_sleep) {
-      ESP_LOGI(TAG, "No client connected for %u s", (unsigned) (cfg_.online_idle_ms / 1000));
-      go_low_power_();
-      return;
+    bool connected = host_->wifi_connected();
+    bool client = host_->client_connected();
+    switch (ltc_sched::online_step(online_timer_, now, connected, client, cfg_.online_idle_ms, win_idle, can_sleep)) {
+      case ltc_sched::OnlineStep::STAY:
+        break;
+      case ltc_sched::OnlineStep::NO_CLIENT:
+        // nobody (Home Assistant) came to use the online time: save it
+        ESP_LOGI(TAG, "No client connected for %u s", (unsigned) (cfg_.online_idle_ms / 1000));
+        go_low_power_();
+        break;
+      case ltc_sched::OnlineStep::NO_NETWORK:
+        // online without a network (AP off / out of range) only costs power
+        ESP_LOGI(TAG, "No Wi-Fi connection for %u s", (unsigned) (OFFLINE_GRACE_MS / 1000));
+        go_low_power_();
+        break;
+      case ltc_sched::OnlineStep::TIME_UP:
+        go_low_power_();
+        break;
     }
-    // Online without a network (AP off / out of range) only costs power:
-    // after OFFLINE_GRACE_MS without a connection, sync in low power instead.
-    uint32_t since = (int32_t) (last_connected_ms_ - online_since_ms_) > 0 ? last_connected_ms_ : online_since_ms_;
-    bool no_network = now - since >= OFFLINE_GRACE_MS;
-    if (((int32_t) (now - online_until_ms_) >= 0 || no_network) && win_state_ == WinState::IDLE && can_sleep) {
-      if (no_network && (int32_t) (now - online_until_ms_) < 0) ESP_LOGI(TAG, "No Wi-Fi connection for %u s", (unsigned) (OFFLINE_GRACE_MS / 1000));
-      go_low_power_();
-    }
-  } else if ((hold || want_online_) && win_state_ == WinState::IDLE) {
-    // asked to go online (Go Online, power mode): the regular online time (at
-    // least a minute); only held (USB, charging, OTA): a minute, which the
-    // hold above keeps extending while it lasts
-    uint32_t stay = want_online_ ? std::max<uint32_t>(online_timeout_ms_, 60000) : 60000;
+  } else if (ltc_sched::should_go_online(hold, want_online_, win_idle)) {
+    uint32_t stay = ltc_sched::online_stay_ms(want_online_, online_timeout_ms_);
     want_online_ = false;
     go_online_(now + stay);
   }
@@ -189,7 +199,8 @@ void LtcDevice::go_low_power_() {
   host_->wifi_disable();
   // resync on the normal low-power schedule from now on
   next_win_ms_ = sched_.on_low_power(now_ms_() - boot_ms_, resync_ms_, next_win_ms_, ever_synced_);
-  if (audio_rx_) next_win_ms_ = now_ms_() - boot_ms_ + 1000;  // own radio back on for the stream
+  // audio: own radio back on for the stream
+  next_win_ms_ = ltc_sched::low_power_next_window(now_ms_() - boot_ms_, next_win_ms_, audio_rx_);
 }
 
 // A phone hotspot that was switched off and on comes back with a new random
@@ -206,9 +217,7 @@ void LtcDevice::go_online_(uint32_t until_ms) {
   radio_off_();
   online_ = true;
   keep_bssid_ = false;
-  online_until_ms_ = until_ms;
-  online_since_ms_ = now_ms_();
-  client_seen_ = false;
+  online_timer_.start(now_ms_(), until_ms);
   host_->wifi_enable();
   next_win_ms_ = (now_ms_() - boot_ms_) + 15000;  // resync once connected
 }
@@ -216,7 +225,7 @@ void LtcDevice::go_online_(uint32_t until_ms) {
 void LtcDevice::enter_low_power() {
   if (!hybrid_) return;
   if (always_online_()) set_power_mode("hybrid");  // the button means "now", so it also ends always-online
-  if (online_) online_until_ms_ = now_ms_();
+  if (online_) online_timer_.until_ms = now_ms_();
 }
 
 bool LtcDevice::set_role(const std::string &role) {
@@ -263,13 +272,15 @@ bool LtcDevice::set_power_mode(const std::string &mode) {
   if (store_->save(ltc_params::keys::POWER_MODE, b)) store_->flush();
   ESP_LOGI(TAG, "Power mode: %s", ltc_params::power_mode_name(m));
   uint32_t now = now_ms_();
-  if (m == ltc_params::PowerMode::ALWAYS_ONLINE) {
-    if (!online_) want_online_ = true;
-  } else if (m == ltc_params::PowerMode::HYBRID) {
-    if (online_) online_until_ms_ = now + cfg_.after_change_ms;  // low power after the usual grace time
-    else want_online_ = true;                                    // online for the regular online time
-  } else if (online_) {
-    online_until_ms_ = now + cfg_.after_change_ms;  // low power: leave after the grace time
+  switch (ltc_sched::power_mode_change(m, online_)) {
+    case ltc_sched::ModeChange::NONE:
+      break;
+    case ltc_sched::ModeChange::WANT_ONLINE:  // online for the regular online time
+      want_online_ = true;
+      break;
+    case ltc_sched::ModeChange::LEAVE_AFTER_GRACE:  // low power after the usual grace time
+      online_timer_.until_ms = now + cfg_.after_change_ms;
+      break;
   }
   return true;
 }
@@ -277,7 +288,7 @@ bool LtcDevice::set_power_mode(const std::string &mode) {
 void LtcDevice::go_online() {
   if (!hybrid_) return;
   if (online_)
-    online_until_ms_ = now_ms_() + online_timeout_ms_;
+    online_timer_.until_ms = now_ms_() + online_timeout_ms_;
   else
     want_online_ = true;
 }
@@ -543,37 +554,50 @@ void LtcDevice::base_start_tsf_(bool measured) {
 
 void LtcDevice::base_manager_() {
   uint32_t now = now_ms_();
-  bool hosted = !own_wifi_ && !base_own_radio_;
-  if (hosted && host_->wifi_connected()) {
-    base_lost_ms_ = now;
-    wifi_ap_record_t ap;
-    if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
-      channel_ = ap.primary;
-      ap_channel_known_ = true;
-      std::string ssid((const char *) ap.ssid);
-      if (!ssid_configured_ && !ssid.empty() && ssid != ap_ssid_) {
-        ap_ssid_ = ssid;
-        publish_ssid_();
-        ltc_params::SsidRecord sp{};
-        strncpy(sp.ssid, ssid.c_str(), sizeof(sp.ssid) - 1);
-        if (store_->save(ltc_params::keys::AP_SSID, sp)) store_->flush();
+  ltc_sched::BaseIn in;
+  in.now = now;
+  in.hosted = !own_wifi_ && !base_own_radio_;
+  in.connected = in.hosted && host_->wifi_connected();
+  in.own_wifi = own_wifi_;
+  in.ssid_known = !ap_ssid_.empty();
+  in.channel_set = cfg_.channel != 0;
+  in.win_idle = win_state_ == WinState::IDLE;
+  in.probe_listen = probe_listen_;
+  in.probing = base_probing_;
+  in.on_ap = base_on_ap_;
+  in.ap_channel_known = ap_channel_known_;
+  in.audio_tx = audio_tx_;
+  in.lost_ms = base_lost_ms_;
+  in.probe_until_ms = probe_until_ms_;
+  in.last_probe_ms = last_probe_ms_;
+  ltc_sched::BaseStep step = ltc_sched::base_step(in);
+  switch (step) {
+    case ltc_sched::BaseStep::NONE:
+      return;
+    case ltc_sched::BaseStep::CONNECTED: {
+      base_lost_ms_ = now;
+      wifi_ap_record_t ap;
+      if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK) {
+        channel_ = ap.primary;
+        ap_channel_known_ = true;
+        std::string ssid((const char *) ap.ssid);
+        if (!ssid_configured_ && !ssid.empty() && ssid != ap_ssid_) {
+          ap_ssid_ = ssid;
+          publish_ssid_();
+          ltc_params::SsidRecord sp{};
+          strncpy(sp.ssid, ssid.c_str(), sizeof(sp.ssid) - 1);
+          if (store_->save(ltc_params::keys::AP_SSID, sp)) store_->flush();
+        }
       }
+      base_espnow_up_();  // after the host's Wi-Fi came back
+      // follow the AP once it is measured (in the background, the output
+      // stays on the own clock); after a failed attempt wait a minute
+      if (ltc_sched::base_connected_follow(now, base_on_ap_, base_probing_, last_probe_ms_)) base_follow_ap_();
+      return;
     }
-    base_espnow_up_();  // after the host's Wi-Fi came back
-    // follow the AP once it is measured (in the background, the output
-    // stays on the own clock); after a failed attempt wait a minute
-    if (!base_on_ap_ && !base_probing_ && (last_probe_ms_ == 0 || now - last_probe_ms_ >= BASE_PROBE_MS))
-      base_follow_ap_();
-    return;
-  }
-  if (hosted) {
-    // no network: a scanning Wi-Fi stack hops channels, so run the radio
-    // ourselves on the broadcast channel. With an AP name it is looked for
-    // now and then (back to the network once heard). Without one only when
-    // `channel:` is set (a stand-alone base, it then stays on its own radio,
-    // #57); otherwise keep Wi-Fi, HA, OTA and the setup portal reachable
-    bool own_radio_ok = !ap_ssid_.empty() || cfg_.channel != 0;
-    if (own_radio_ok && now - base_lost_ms_ >= BASE_NO_WIFI_MS && win_state_ == WinState::IDLE) {
+    case ltc_sched::BaseStep::OWN_RADIO: {
+      // no network: a scanning Wi-Fi stack hops channels, so run the radio
+      // ourselves on the broadcast channel (without an AP name it stays on it)
       if (base_probing_) {
         base_probing_ = false;  // the measurement needs the network: stop it quietly
         Event e = {};
@@ -589,62 +613,68 @@ void LtcDevice::base_manager_() {
       last_probe_ms_ = now;
       ESP_LOGI(TAG, "Base: no Wi-Fi for %u s, broadcasting on channel %u%s", (unsigned) (BASE_NO_WIFI_MS / 1000), channel_,
                ap_ssid_.empty() ? " (no AP name: staying on it)" : "");
+      return;
     }
-    return;
-  }
-  // own radio: look for the AP now and then (by name)
-  if (probe_listen_) {
-    if ((int32_t) (now - probe_until_ms_) < 0) return;
-    bool heard = ap_bssid_known_;
-    win_radio_off_();
-    probe_listen_ = false;
-    if (heard) {
+    case ltc_sched::BaseStep::LISTEN_END: {
+      bool heard = ap_bssid_known_;
+      win_radio_off_();
+      probe_listen_ = false;
+      if (!heard) return;
       ap_channel_known_ = true;
       ESP_LOGI(TAG, "Base: AP '%s' heard on channel %u", ap_ssid_.c_str(), channel_);
-      if (!own_wifi_) {
-        base_reconnect_();  // back to the network (Home Assistant, OTA); follows once connected
-      } else if (!base_on_ap_) {
-        probe_channel_ = channel_;  // same channel: nothing to restore on failure
-        base_follow_ap_();
+      switch (ltc_sched::base_found(own_wifi_, base_on_ap_)) {
+        case ltc_sched::BaseFound::NOTHING:
+          break;
+        case ltc_sched::BaseFound::RECONNECT:
+          base_reconnect_();  // back to the network (Home Assistant, OTA); follows once connected
+          break;
+        case ltc_sched::BaseFound::FOLLOW:
+          probe_channel_ = channel_;  // same channel: nothing to restore on failure
+          base_follow_ap_();
+          break;
       }
+      return;
     }
-    return;
-  }
-  if (ap_ssid_.empty() || win_state_ != WinState::IDLE || base_probing_) return;
-  if (own_wifi_ && base_on_ap_ && ap_channel_known_) return;  // following it: the windows keep track
-  if (last_probe_ms_ != 0 && now - last_probe_ms_ < BASE_PROBE_MS) return;
-  last_probe_ms_ = now;
-  if (!own_wifi_ && base_on_ap_ && ap_channel_known_) {
-    base_reconnect_();  // the AP is there (windows hear it): back to Home Assistant
-    return;
-  }
-  if (audio_tx_) {
-    // Broadcasting audio: a channel scan leaves this channel for ~2 s and cuts
-    // the stream every probe. Listen for the AP here instead (also while
-    // following it and it was lost); an AP that came back on another
-    // channel is found once audio is off.
-    probe_listen_ = true;  // before the capture starts: no samples from the probe
-    win_radio_on_();
-    probe_until_ms_ = now + PROBE_LISTEN_MS;
-    return;
-  }
-  uint8_t ch = channel_;
-  if (ap_find_channel_()) {
-    ap_channel_known_ = true;
-    if (!own_wifi_) {
-      base_reconnect_();  // back to the network (Home Assistant, OTA); follows once connected
-    } else {
-      // measuring needs the AP's channel; beacons and audio go with it, and
-      // come back to the broadcast channel if the measurement fails
-      esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);
-      if (!base_on_ap_) {
-        probe_channel_ = ch;
-        base_follow_ap_();
+    case ltc_sched::BaseStep::RECONNECT:
+      last_probe_ms_ = now;
+      base_reconnect_();  // the AP is there (windows hear it): back to Home Assistant
+      return;
+    case ltc_sched::BaseStep::LISTEN_START:
+      // Broadcasting audio: a channel scan leaves this channel for ~2 s and cuts
+      // the stream every probe. Listen for the AP here instead (also while
+      // following it and it was lost); an AP that came back on another
+      // channel is found once audio is off.
+      last_probe_ms_ = now;
+      probe_listen_ = true;  // before the capture starts: no samples from the probe
+      win_radio_on_();
+      probe_until_ms_ = now + PROBE_LISTEN_MS;
+      return;
+    case ltc_sched::BaseStep::SCAN: {
+      last_probe_ms_ = now;
+      uint8_t ch = channel_;
+      if (ap_find_channel_()) {
+        ap_channel_known_ = true;
+        switch (ltc_sched::base_found(own_wifi_, base_on_ap_)) {
+          case ltc_sched::BaseFound::RECONNECT:
+            base_reconnect_();  // back to the network (Home Assistant, OTA); follows once connected
+            break;
+          case ltc_sched::BaseFound::NOTHING:
+          case ltc_sched::BaseFound::FOLLOW:
+            // measuring needs the AP's channel; beacons and audio go with it, and
+            // come back to the broadcast channel if the measurement fails
+            esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);
+            if (!base_on_ap_) {
+              probe_channel_ = ch;
+              base_follow_ap_();
+            }
+            break;
+        }
+      } else {
+        channel_ = ch;
+        esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);  // back to the broadcast channel
       }
+      return;
     }
-  } else {
-    channel_ = ch;
-    esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);  // back to the broadcast channel
   }
 }
 

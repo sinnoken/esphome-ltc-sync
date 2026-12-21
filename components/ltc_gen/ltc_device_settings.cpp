@@ -201,8 +201,8 @@ void LtcDevice::reset_settings() {
 }
 
 void LtcDevice::settings_changed_() {
-  client_seen_ = true;  // someone is using it
-  if (hybrid_ && online_) online_until_ms_ = now_ms_() + cfg_.after_change_ms;
+  online_timer_.client_seen = true;  // someone is using it
+  if (hybrid_ && online_) online_timer_.until_ms = now_ms_() + cfg_.after_change_ms;
 }
 
 }  // namespace ltc_device

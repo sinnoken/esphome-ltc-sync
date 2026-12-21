@@ -89,7 +89,7 @@ std::string LtcDevice::state_text_(const ltc_core::Stats &st, bool synced, int64
   else if (hybrid_ && online_ && always_online_())
     s = synced ? "online (always)" : "online, waiting for sync";
   else if (hybrid_ && online_)
-    s = synced ? "online, low power in " + std::to_string((int) ((int32_t) (online_until_ms_ - now_ms_()) / 60000 + 1)) + " min"
+    s = synced ? "online, low power in " + std::to_string((int) ((int32_t) (online_timer_.until_ms - now_ms_()) / 60000 + 1)) + " min"
                : "online, waiting for sync";
   else if (win_state_ != WinState::IDLE)
     s = "syncing";

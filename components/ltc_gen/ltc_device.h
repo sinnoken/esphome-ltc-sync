@@ -29,6 +29,7 @@
 #include "ltc_audio.h"
 #include "ltc_core.h"
 #include "ltc_params.h"
+#include "ltc_sched.h"
 
 namespace ltc_device {
 
@@ -269,7 +270,6 @@ class LtcDevice : private ltc_audio::Link {
   bool low_battery_{false};
   uint8_t low_count_{0};      // consecutive readings below the cutoff
   uint32_t last_tod_ms_{0};
-  bool client_seen_{false};   // a client connected during this online period
 
   // shared between task / callbacks / loop (guarded by lock_)
   portMUX_TYPE lock_ = portMUX_INITIALIZER_UNLOCKED;
@@ -292,7 +292,8 @@ class LtcDevice : private ltc_audio::Link {
   int64_t tx_stamp_{0};
 
   // loop state
-  enum class WinState : uint8_t { IDLE, OPEN, CLOSING } win_state_{WinState::IDLE};
+  using WinState = ltc_sched::WinState;
+  WinState win_state_{WinState::IDLE};
   uint32_t boot_ms_{0};
   uint32_t win_end_ms_{0};
   uint32_t next_win_ms_{0};
@@ -370,9 +371,7 @@ class LtcDevice : private ltc_audio::Link {
   bool keep_bssid_{false};
   bool charging_{false};
   bool ota_active_{false};
-  uint32_t online_until_ms_{0};
-  uint32_t online_since_ms_{0};
-  uint32_t last_connected_ms_{0};
+  ltc_sched::OnlineTimer online_timer_;  // online period: until, since, last connected, client seen
   uint32_t online_timeout_ms_{1800000};
   ltc_params::PowerMode power_mode_{ltc_params::PowerMode::HYBRID};
   bool always_online_() const { return power_mode_ == ltc_params::PowerMode::ALWAYS_ONLINE; }
