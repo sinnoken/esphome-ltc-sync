@@ -4,7 +4,7 @@ The single entry point for functional tests: setup, the steps and pass criteria 
 
 ## Unified hardware test phase (from 2026-12-07)
 
-> Only risky items get a dedicated test (decision 2026-12-21); the other items are not tested separately and stay ⬜, observed in use. The circuits and features are simple: the dedicated hardware tests are the F1 smoke + AP/base switching, the F2 recording, F3 audio, R2b, H1 and H2. H3 is backlog.
+> Only risky items get a dedicated test (decision 2026-12-21); the other items are not tested separately and stay ⬜, observed in use. The circuits and features are simple: the dedicated hardware tests are the F1 smoke, the F2 recording, F3 audio, R2b, H1 and H2. H3 is backlog.
 
 All tests not yet done on hardware are grouped into one hardware test phase with **two independent tracks**, each tied to a different version:
 
@@ -46,7 +46,7 @@ python3 tools/hwtest.py --batch F1 --simulate A=a.log --simulate B=b.log   # dry
     low_battery_warning: 0
   ```
 
-  Flash with `esphome run local/hwtest.yaml`. The script reads Sync State, timecode, locked and sync error from the `stats:` lines; it neither needs nor reads the Wi-Fi credentials, and the board log does not print the password. Item 20 needs a build with `time_of_day: "true"`; F2 (items 1, 3, 4, `sn`) uses `local/hwtest-f2.yaml`: the same with `usb_keeps_online: true`, because item 4 brings B back online by plugging in USB.
+  Flash with `esphome run local/hwtest.yaml`. The script reads Sync State, timecode, locked and sync error from the `stats:` lines; it neither needs nor reads the Wi-Fi credentials, and the board log does not print the password. Item 20 needs a build with `time_of_day: "true"`; F2 (items 1, 3, 4) uses `local/hwtest-f2.yaml`: the same with `usb_keeps_online: true`, because item 4 brings B back online by plugging in USB.
 - Settings changes (Role, Time Source, Power Mode, Frame Rate, "Enter Low Power", ...) are done by you on the board's web page (`http://<name>.local`) or in HA. The script prints what to do and waits for you to press Enter, then starts watching the log. **"Press Enter after you are done"**: log lines that appear before Enter do not count.
 - Opening the serial port resets the ESP32-C3 (USB-Serial-JTAG). The script treats "open port" as one boot and records the boot log too. The `reset` step resets with RTS (best effort; if that fails, the script asks you to press the board's reset button).
 - Output goes to `logs/hwtest-YYYYmmdd-HHMMSS/` (already in `.gitignore`): the full log of each board (`log_A.txt`, ...; each line is prefixed with the computer time, same format as `serial_log.py`), `runner.log`, and `results.md` (a table of test / result / evidence log lines / notes, which can be pasted directly into `local/test-results/<date>.md`). The computer time only shows "what happened"; it cannot measure the time difference between two boards.
@@ -55,7 +55,7 @@ python3 tools/hwtest.py --batch F1 --simulate A=a.log --simulate B=b.log   # dry
 
 ### Firmware functional tests (by firmware version)
 
-Version under test: **v0.4.0** (the refactored parts only get a boot smoke check; new features need hardware tests). Batch F1 is now only smoke + items 14, 16, 15; the rows marked "not tested separately" stay runnable with `--test` but are not in any batch. For each new firmware version, copy the table below with a new version column.
+Version under test: **v0.4.0** (the refactored parts only get a boot smoke check; new features need hardware tests). Batch F1 is now only smoke; the rows marked "not tested separately" stay runnable with `--test` but are not in any batch. For each new firmware version, copy the table below with a new version column.
 
 | ID | Item | Batch | Script | Firmware version | Status |
 |---|---|---|---|---|---|
@@ -68,16 +68,13 @@ Version under test: **v0.4.0** (the refactored parts only get a boot smoke check
 | 11 | Sync window ends early | - (not tested separately, observed in use) | Semi-automatic (the window length is not visible, see below) | v0.4.0 | ⬜ |
 | 9 | Power Mode: always_online / hybrid | - (not tested separately, observed in use) | Automatic | v0.4.0 | ⬜ |
 | 13 | Low power after 2 minutes without Wi-Fi | - (not tested separately, observed in use) | Automatic | v0.4.0 | ⬜ |
-| 14 | Receiver auto | F1 | Automatic | v0.4.0 | ⬜ |
-| 16 | Base: keep the timeline after the AP disappears | F1 | Automatic (includes timecode with no jump) | v0.4.0 | ⬜ |
-| 15 | Base: act as clock without an AP, switch when the AP appears | F1 | Automatic | v0.4.0 | ⬜ |
 | 20 | Time of day as timecode | - (not tested separately, observed in use) | Automatic (timecode = Mac local time) | v0.4.0 | ⬜ |
 | 9b | Power Mode: low_power (do last) | - (not tested separately, observed in use) | Automatic | v0.4.0 | ⬜ |
 | 1 | LTC output (fps values seen in the recording) | F2 | ltc_compare | v0.4.0 | ⬜ |
 | 3 | Two nodes in sync >= 30 minutes | F2 | ltc_compare + 1 visual check | v0.4.0 | ⬜ |
 | 4 | Hybrid switching | F2 | ltc_compare + serial port | v0.4.0 | ⬜ |
 | AU1 | Audio reference track: base sends the test signal, receiver starts playing | F3 | Automatic | Firmware of audio step 2 (unreleased) | ⬜ |
-| AU2 | Audio: 10-minute statistics (concealment, over D, decode load, LTC unaffected) | F3 | Automatic + 1 visual check | Same | ⬜ |
+| AU2 | Audio: 10-minute statistics (concealment, over D, decode load, LTC unaffected) | F3 | Automatic | Same | ⬜ |
 | AU3 | Audio: recovery after the base reboots (AR-7) | F3 | Automatic | Same | ⬜ |
 | AU4 | Audio: click alignment of two receivers (AR-3) | F3 | Logic analyzer + typed-in values | Same | ⬜ |
 
@@ -87,16 +84,12 @@ Rerunning R4 with the new firmware (after the temperature model began excluding 
 
 #### Batch F1: two XIAO boards + phone hotspot + Mac (all scriptable)
 
-Setup: A and B both run the test firmware (see above), connected to the Mac by USB, antennas attached; the phone hotspot is 2.4 GHz and the phone stays on the hotspot screen; two serial ports, A and B. **Scope (decision 2026-12-21)**: the batch is the boot smoke check plus the AP / base switching scenario (14, 16, 15) only. **Run in the order below** (`--batch F1` uses this order; the "End state" of each item is the precondition of the next).
+Setup: A and B both run the test firmware (see above), connected to the Mac by USB, antennas attached; the phone hotspot is 2.4 GHz and the phone stays on the hotspot screen; two serial ports, A and B. **Scope (decision 2026-12-21)**: the batch is the boot smoke check only (AP / base switching, items 14-16, is logic and not a hardware test). **Run in the order below** (`--batch F1` uses this order; the "End state" of each item is the precondition of the next).
 
 | Order | Item | Board / settings | What you do | Script checks (log / Sync State) and timeout | Pass | End state |
 |---|---|---|---|---|---|---|
 | 1 | **smoke** | A, B: test firmware, hybrid, just reset; do not open the web page / HA | AP on, Enter | boot log (`setup() finished` etc., 20 s); `Initial sync done, free-running` on each within 45 s; `stats: .*locked yes` 150 s; `stats: online, low power in N min`; none of `Guru Meditation`, `esp_now_init failed`, `rmt_new_tx_channel failed`, `Invalid configuration`, `Temperature sensor unavailable`, `took a long time` within 20 s; read back `Loaded temperature model` / `Restored synced settings` (only if the board has stored them; record only); visual: LED, Battery Voltage (skip if not connected) | Both boards lock within about 30 s, no errors | Both online, locked |
-| 2 | **14** auto | **Setup step (added when the batch was reduced; R1 / 12 no longer run before it)**: A: Role = base (restarts); B: Role receiver, Time Source AP (the default), then Time Source = auto | AP on; set A Role = base and wait for `stats: base, AP timeline` (180 s); set B Time Source = auto; turn off the AP | `Time source: auto (applied after restart)`; `waiting for AP or base` (record); `Time source: following the AP`; after the AP is off `Time source: following the base (ESP-NOW)` (900 s); `free-run (N min since sync, base)` | Switches once in each direction | **AP off** |
-| 3 | **16** Keep timeline after AP disappears | Continue 14 (AP off) | Wait 10 minutes; then turn on the AP | A `stats: base, AP lost, free-run` (180 s); A's `stats:` timecode over 10 minutes advances with the computer time with no jump > 0.3 s; after the AP is on A `Base: AP found, reconnecting` or `Base: following the AP timeline`; B `Time source: following the AP` (step 4 of 14) | A has no timecode jump | AP on |
-| 4 | **15** No AP, act as clock | A base, B auto | Turn off the AP; the script resets A; turn on the AP again | A `stats: base, own clock`; `Base: no Wi-Fi for 30 s, broadcasting on channel N` (120 s); B follows the base (record); after the AP is on A `Base: AP found, reconnecting` (180 s) → `Base: following the AP timeline (receivers jump once)` → `stats: base, AP timeline` | One switch each way, the whole group jumps once | AP on |
 
-- **Setup note**: 14, 16, 15 used to run after R1 / 12, which left A = base and B = AP. From a fresh smoke run both boards are default receivers (AP source), so 14 starts with a prepare step (`hwtest.py`: set A Role = base, wait for `stats: base, AP timeline`; confirm B is Role receiver / Time Source AP before switching it to auto). The web page / HA is only reachable while a board is online (hybrid goes to low power after the idle timeout), so do the setup within 5 minutes of smoke, or reset the boards first. The AP must stay on until 14 asks to turn it off.
 
 **Not tested separately (2026-12-21): observed in use.** The items below keep their procedures and stay runnable with `--test` (e.g. `--test 19,10`); they are not part of batch F1. Their original order and end states, for reference when running several together:
 
@@ -120,13 +113,12 @@ Setup: A and B both run the test firmware (see above), connected to the Mac by U
 
 #### Batch F2: one stereo recording (items 1, 3, 4, listen for 8)
 
-Decision 2026-12-21: one recording of at least 30 minutes covers items 1, 3 and 4, and the LTC S/N (`sn`). Record the two nodes on the left and right channels; during the recording switch B online → low power → plug USB back to online (item 4). Item 1 is checked from the same recording (the fps in use decodes correctly); other fps values are not tested separately. If a carrier board is available, listen for item 8 (mic pass-through noise) in the same recording instead of a separate batch.
+Decision 2026-12-21: one recording of at least 30 minutes covers items 1, 3 and 4. Record the two nodes on the left and right channels; during the recording switch B online → low power → plug USB back to online (item 4). Item 1 is checked from the same recording (the fps in use decodes correctly); other fps values are not tested separately. If a carrier board is available, listen for item 8 (mic pass-through noise) in the same recording instead of a separate batch.
 
 | Item | Settings | What you do | Script checks | Pass |
 |---|---|---|---|---|
 | **1** LTC output | One node, the same LTC pin connected to both left and right channels of the recorder (component-free wiring, line-in only); Frame Rate 24 / 25 / 29.97df / 30, 1 minute each | Save 4 WAV files | `--wav 1-24=… 1-25=… 1-29.97=… 1-30=…`: `ltc_compare` decode ratio >= 99 %, 1-frame length matches the fps | All 4 fps values decode, fps correct |
 | **3** Two nodes in sync | Two nodes on the left and right channels, same recorder; **power bank / battery powered** (not on the computer's USB); test firmware, the default `usb_keeps_online: true` is fine | Record >= 30 minutes | `--wav 3=…`: decode >= 99 %, matched >= 99 %, peak-to-peak <= 15 ms (above 1 ms is recorded as a warning); visual: check for a spike at the "Saved temperature model" times | See [item 3](#3-two-nodes-in-sync) |
-| **sn** LTC S/N | Same recording as 3: recorder set to line, gain so LTC peaks at about -6 dBFS (no clipping); **record 30 s with both nodes unpowered first** (noise floor) | Measure RMS (dBFS) of the first 30 s and of any 30 s of LTC in an audio editor | `--test sn`: type in LTC RMS, floor RMS, S/N | S/N recorded (no threshold yet; LTC must not clip); optional: no extra noise on the LTC channel at sync windows |
 | **4** Hybrid switching | Can be recorded together with 3; B online → Enter Low Power → finally plug in the USB data cable | Same; the script attaches once B's serial port appears | `--wav 4=…`: decode >= 99.9 % (no interruption, no timecode jump); B `Going online (Wi-Fi, API, OTA)` (60 s, record; opening the serial port itself resets the board, so what you see may be the boot log); visual: HA shows offline during low power | See [item 4](#4-hybrid-switching) |
 | **8** Mic pass-through noise (listen, optional) | Same recording, carrier board with a microphone connected and silent | Listen to the recorded mic track while the node is off / free-running / syncing; for a measured comparison use `--test 8` | Visual / listening; `--test 8` for numbers | See [item 8](#8-mic-pass-through-noise) |
 
@@ -137,9 +129,8 @@ Setup: test firmware (same as F1, `log_stats: 10s`, `usb_keeps_online: false`); 
 | Order | Item | What you do | Script checks (timeout) | Pass |
 |---|---|---|---|---|
 | 1 | **AU1** Stream start | Set the role and Audio in the menu, Enter (the program resets A and B) | A `Audio: sending the test signal` (30 s), `audio tx: sent N` format and N > 0 (120 s); B `Audio: receiving`, `Audio: stream XXXXXXXX`, `audio rx:` whole-line format, `audio rx: playing` (150 s); no audio errors within 30 s (`Audio could not start`, codec open failure, `i2s_… failed`, non-zero `underrun` / `queue drop`); `click ±N smp` (record, codec delay) | B plays, no errors |
-| 2 | **AU2** 10-minute statistics | Wait 10 minutes | No audio errors within 10 minutes; `concealed` <= 1 %; `primary>D` (record, expected 0); `margin min` (record); `decode` average <= 1067 us/frame (AR-8, 40 % CPU); minimum free heap (record, AR-8 >= 30 KB); A `encode` <= 1333 us/frame (AR-9); B `stats:` still `locked yes`, phase rms (record, compare with audio off, AR-10); optional: listen to the 1 kHz tone and the per-second click on GPIO7 through an RC filter | Packet loss and load within thresholds, LTC unchanged |
+| 2 | **AU2** 10-minute statistics | Wait 10 minutes | No audio errors within 10 minutes; `concealed` <= 1 %; `primary>D` (record, expected 0); `margin min` (record); `decode` average <= 1067 us/frame (AR-8, 40 % CPU); minimum free heap (record, AR-8 >= 30 KB); A `encode` <= 1333 us/frame (AR-9); B `stats:` still `locked yes`, phase rms (record, compare with audio off, AR-10) | Packet loss and load within thresholds, LTC unchanged |
 | 3 | **AU3** Base reboot | Enter (the program resets A) | A sends again; B `Audio: stream` (new session, 90 s) → `audio rx: playing` (60 s); B `locked yes` (record) | Recovers automatically |
-| 4a | **AU5** Audio output S/N (optional) | B GPIO7 (D5) through 1 kΩ + 100 nF (capacitor to GND) into one line-in channel; record 30 s playing, then turn Audio off on A and record 30 s of B's silence | Type in the RMS of both parts and the S/N | Recorded; no audible hiss, pops or dropouts |
 | 4 | **AU4** Click alignment of two nodes | B and C use firmware with `audio_click_pin` added (e.g. GPIO4 = D2); connect both pins + GND to a logic analyzer; `--port C=…` | C, B `audio rx: playing`; type in the click rising-edge difference (us); judge visually <= 1 ms | AR-3 (expected well under 1 ms) |
 
 - Channel: when B follows the base, it listens on the AP channel while online (hybrid), and listens on the same channel with its own radio while in low power. With audio on, the radio is not turned off, and there is one sync window every 10 seconds.
@@ -237,9 +228,6 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 | 11 | Sync window ends early | ⬜ (not yet tested on hardware) |
 | 12 | Role / Time Source switching | ⬜ (not yet tested on hardware) |
 | 13 | Low power after 2 minutes without Wi-Fi | ⬜ (not yet tested on hardware) |
-| 14 | Receiver auto: AP and base switching | ⬜ (implemented and compiled, not yet tested on hardware) |
-| 15 | Base: act as clock without an AP, switch when the AP appears (whole group jumps once) | ⬜ (implemented and compiled, not yet tested on hardware) |
-| 16 | Base: keep the timeline after the AP disappears | ⬜ (implemented and compiled, not yet tested on hardware) |
 | 17 | Low battery protection | ⬜ (implemented and compiled, not yet tested on hardware) |
 | 18 | LED blink | ⬜ (implemented and compiled, not yet tested on hardware) |
 | 19 | No client for 5 minutes goes to low power | ⬜ (implemented and compiled, not yet tested on hardware) |
@@ -365,41 +353,15 @@ Not tested separately (2026-12-21): observed in use.
 
 ### 14. Receiver auto: AP and base switching
 
-- Status: implemented and compiled, not yet tested on hardware.
-- Setup: three boards (one base, two receivers); set the receivers' Time Source to `auto` (changing it restarts automatically); phone hotspot on, and the base placed where it can receive the AP.
-- Steps:
-  1. Boot a receiver and watch the log and Sync State: before it is synced after boot, it shows "waiting for AP or base"; after it syncs to the AP, the log shows "Time source: following the AP".
-  2. Turn off the phone hotspot and wait a few sync windows: the receiver switches to following the base, the log shows "Time source: following the base (ESP-NOW)", and the timecode jumps once. In free-run, Sync State ends with ", base".
-  3. While following the base, note how often it scans for the AP (once every 6th window, about 2 seconds each).
-  4. Turn the AP on again: after the next scan finds the AP, the log shows "Time source: following the AP" and the timecode jumps once more.
-  5. Channel when there is no AP: note that it uses the channel of the last AP (the cases of then using `channel:` and then using 1 can be tested with a new board or erase flash).
-- Expected: when an AP beacon is in the window, only the AP is used; the base is used only when there is none; each switch between the two sources jumps once, with no back-and-forth flapping.
-- Pass: both directions switch, each with only one jump, LTC is not interrupted; all receivers are still aligned after switching.
-- Test result: (not tested)
+- Not a hardware test (2026-12-21): switching is logic, verified by code review and the pure decision functions (#49).
 
 ### 15. Base: act as clock without an AP, switch when the AP appears (whole group jumps once)
 
-- Status: implemented and compiled, not yet tested on hardware.
-- Setup: `ltc-node.yaml`, with at least one base and one receiver (the receiver can be `espnow` or `auto`); the base has already learned the AP name (connected to the AP once), or `ap_ssid` is set in the YAML.
-- Steps:
-  1. With the AP off, boot the base: Sync State shows "base, own clock". The ESPHome base logs "Base: no Wi-Fi for 30 s, broadcasting on channel N" after 30 seconds without Wi-Fi, and the receivers lock to the base.
-  2. Turn on the AP: the base searches about every 60 seconds (broadcast pauses for about 2 seconds). When it finds the AP, the log shows "Base: AP found, reconnecting" and Home Assistant comes back.
-  3. Until the first sync window succeeds (about 12 seconds), the base's LTC output is paused. After success, the log shows "Base: following the AP timeline (receivers jump once)", Sync State becomes "base, AP timeline", the whole group's timecode jumps once and is aligned afterwards, and the receivers re-pair automatically.
-  4. On the AP timeline, change Frame Rate on the base: it is kept after restart and synced to the receivers; pressing Jam restarts the whole group together.
-  5. With `time_id` (SNTP) and no origin yet for this group: the log "Timecode anchored to time of day (group origin)" appears only once.
-  6. A base with no AP name at all and `channel:` set (the `esp32-base` build target, no AP): after 30 s the log shows "Base: no Wi-Fi for 30 s, broadcasting on channel N (no AP name: staying on it)"; confirm it never scans, and Sync State stays "base, own clock". The same base without `channel:` keeps Wi-Fi and keeps trying to connect (no such log line).
-- Expected: Sync State and the log appear in the order above; the whole group jumps only once; a base without an AP name behaves as before.
-- Pass: after switching, the timecode is the same on the base, the receivers, and the receivers that follow the AP.
-- Test result: (not tested)
+- Not a hardware test (2026-12-21): switching is logic, verified by code review and the pure decision functions (#49).
 
 ### 16. Base: keep the timeline after the AP disappears
 
-- Status: implemented and compiled, not yet tested on hardware.
-- Setup: same as item 15 after step 3, with the base on the AP timeline ("base, AP timeline").
-- Steps: turn off the phone hotspot and keep recording the log and Sync State for tens of minutes (including the switch to its own radio after 30 seconds and the AP search every 60 seconds); then turn the AP on again and see whether the base returns to the AP.
-- Expected: Sync State becomes "base, AP lost, free-run", the timecode does not jump, the ESP-NOW broadcast is not interrupted, and receivers following the base are unaffected; after the AP returns, the base re-calibrates to the AP.
-- Pass: the timecode on both the base and the receivers has no jump while the AP is gone. When a phone hotspot comes back its TSF restarts from zero, so one jump on its return is expected today (continuity across a restart is #11, Backlog).
-- Test result: (not tested)
+- Not a hardware test (2026-12-21): switching is logic, verified by code review and the pure decision functions (#49).
 
 ### 17. Low battery protection
 

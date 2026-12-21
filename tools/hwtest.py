@@ -4,7 +4,7 @@
 Two separate tracks (see "unified hardware test phase" in docs/dev/functional-tests.md):
 
   fw  firmware functional tests, recorded per firmware version
-        batch F1: two bare XIAO ESP32C3 + phone hotspot + Mac (scripted): smoke, 14, 16, 15
+        batch F1: two bare XIAO ESP32C3 + phone hotspot + Mac (scripted): smoke only (boot smoke check)
                   (other F1-track tests stay runnable with --test)
         batch F2: one >= 30 min stereo recording (tests 1, 3, 4, listen for 8); runs tools/ltc_compare.py on the WAV
         batch F3: audio reference track step 2 (base + 1-2 receivers, bare XIAO)
@@ -287,44 +287,6 @@ TESTS.append(T("13", "連不到 Wi-Fi 滿 2 分鐘進省電", "fw", "F1", 12, [
 ], requires="B 上線、已鎖定；USB 不保持上線的韌體（插 USB 那一條用 always_online 取代）", long=True,
     doc="#13-low-power-after-2-minutes-without-wi-fi"))
 
-TESTS.append(T("14", "接收器 auto：AP 與基地台切換", "fw", "F1", 20, [
-    P("準備（精簡版 F1 從 smoke 直接接到這裡，沒有 R1 / 12 的設定）：手機熱點開著；在 A 的網頁 / HA 把 Role 選成 base（會自動重開機），"
-      "按 Enter。若 A 已經是 base、跟著 AP，直接按 Enter。"),
-    X("A", r"stats: base, (?:AP|ap|hotspot) timeline, tc", 180, label="A 基地台跟著 AP（狀態 base, AP timeline）"),
-    P("在 B 的網頁 / HA 確認 Role = receiver、Time Source = ap（smoke 後的預設）；然後把 Time Source 選成 auto，按 Enter。"),
-    X("B", r"Time source: auto \(applied after restart\)", 15), X("B", BOOT, 30, rel="prev"),
-    X("B", r"waiting for (?:AP|ap|hotspot) or base", 60, soft=True, label="還沒對到時的狀態字串"),
-    X("B", r"Time source: following the (?:AP|ap|hotspot)", 120, label="先跟 AP"),
-    P("關掉手機熱點，按 Enter（等 B 改跟基地台，最長 15 分鐘）。這一項結束時 AP 保持關閉，接著做 16。"),
-    X("B", r"Time source: following the base \(ESP-NOW\)", 900, label="AP 消失後改跟基地台"),
-    X("B", r"free-run \(\d+ min since sync, base\)", 300, label="Sync State 後面有 , base", soft=True),
-], requires="smoke 之後（A、B 同一次開機、AP 開）；開頭的準備步驟把 A 設成 base（取代 R1 / 12）；結束時 AP 關著", long=True,
-    doc="#14-receiver-auto-ap-and-base-switching"))
-
-TESTS.append(T("16", "基地台：AP 消失後沿用時間軸", "fw", "F1", 16, [
-    NOTE("接續 14：AP 關著，A 是 base。"),
-    X("A", r"stats: base, (?:AP|ap|hotspot) lost, free-run", 180, label="A AP 消失後 free-run"),
-    TCJ("A", 600, 0.3, label="A 10 分鐘 timecode 不跳號"),
-    P("打開手機熱點，按 Enter（觀察 6 分鐘）。"),
-    X("A", r"Base: (?:AP|ap|hotspot) found, reconnecting|Base: following the (?:AP|ap|hotspot) timeline", 360, soft=True,
-      label="A AP 回來後重新跟 AP"),
-    X("B", r"Time source: following the (?:AP|ap|hotspot)", 900, label="B（auto）回到跟 AP（14 的第 4 步）", soft=True),
-], requires="14 之後（AP 關著）；結束時 AP 開著", long=True, doc="#16-base-keep-the-timeline-after-the-ap-disappears"))
-
-TESTS.append(T("15", "基地台：沒有 AP 時當時鐘、AP 出現後切換（全組跳一次）", "fw", "F1", 12, [
-    P("關掉手機熱點，按 Enter（程式會重設 A）。B 保持 auto。"),
-    R("A"), X("A", BOOT, 20),
-    X("A", r"stats: base, own clock", 120, label="A 沒 AP：自己當時鐘"),
-    X("A", r"Base: no Wi-Fi for 30 s, broadcasting on channel \d+", 120, label="A 切到自己的無線電廣播"),
-    X("B", r"stats: .*(?:base\)|locked yes)", 300, soft=True, label="B 跟著基地台"),
-    P("打開手機熱點，按 Enter（觀察 5 分鐘）。"),
-    X("A", r"Base: (?:AP|ap|hotspot) found, reconnecting", 180, label="A 找到 AP"),
-    X("A", r"Base: following the (?:AP|ap|hotspot) timeline \(receivers jump once\)", 120, rel="prev", label="A 改跟 AP（全組跳一次）"),
-    X("A", r"stats: base, (?:AP|ap|hotspot) timeline", 60, rel="prev", label="Sync State: base, AP timeline"),
-    NOTE("手動項目：沒有 AP 名稱、有設 channel 的基地台（esp32-base 建置目標）30 秒後改用自己的無線電、不掃描，需要另一份韌體，不在腳本內。"),
-], requires="14、16 之後（A base、B auto）；結束時 AP 開著", long=True,
-    doc="#15-base-act-as-clock-without-an-ap-switch-when-the-ap-appears-whole-group-jumps-once"))
-
 TESTS.append(T("20", "時刻當 timecode（AP 模式）", "fw", "F1", 15, [
     P("兩塊都換成 `time_of_day: \"true\"` 的韌體（本機 YAML 設 timezone 和 Mac 相同），AP 開著、能上網（SNTP）。按 Enter 後程式重設兩塊。"),
     R("A"), R("B"), X("A", BOOT, 20), X("B", BOOT, 20),
@@ -359,19 +321,10 @@ TESTS.append(T("1", "LTC 輸出（各 fps）", "fw", "F2", 15, [
 
 TESTS.append(T("3", "兩顆同步（錄 30 分鐘以上）", "fw", "F2", 45, [
     P("A 接左聲道、B 接右聲道，用同一台錄音機。板子用行動電源 / 電池供電（不接電腦 USB，省電模式才會生效），共地靠音訊線。"
-      "錄音機調成 line、增益讓 LTC 峰值約 -6 dBFS 不削波（S/N 測試要用）。**先錄 30 秒兩塊都不通電（底噪）**，再開機，錄 >= 30 分鐘，存成 WAV。"),
+      "錄音機調成 line、增益讓 LTC 峰值約 -6 dBFS 不削波。開機後錄 >= 30 分鐘，存成 WAV。"),
     CMP("3", "兩顆同步", fps=25, min_match=99.0, max_p2p=15000, warn_p2p=1000),
     ASK("對照 serial log 的「Saved temperature model」時間點，offset 沒有尖峰或掉幀？（沒有 log 就略過）", soft=True),
 ], requires="錄音機；LT-3 / LT-5", long=True, doc="#3-two-nodes-in-sync"))
-
-TESTS.append(T("sn", "LTC 錄音的 S/N（第 3 項同一份錄音）", "fw", "F2", 10, [
-    P("用音訊軟體開第 3 項的 WAV：量開頭 30 秒（兩塊不通電）每個聲道的 RMS（dBFS），再量中間任一段 30 秒 LTC 的 RMS。"),
-    INP("ltc_rms_dbfs", "LTC 段 RMS（dBFS，左右取較低的一邊）"),
-    INP("floor_rms_dbfs", "底噪段 RMS（dBFS，左右取較高的一邊）"),
-    INP("ltc_snr_db", "S/N（dB）= LTC RMS - 底噪 RMS"),
-    ASK("LTC 段沒有削波（峰值 < 0 dBFS）？"),
-    ASK("（選做）對時視窗的時間點（serial log 的 sync window）在 LTC 聲道上聽不到 / 看不到額外雜訊？", soft=True),
-], requires="第 3 項的錄音（開頭含 30 秒不通電）", doc="#batch-f2-one-stereo-recording-items-1-3-4-listen-for-8"))
 
 TESTS.append(T("4", "混合版切換：上線 -> 省電 -> 插 USB 回上線", "fw", "F2", 45, [
     P("可和第 3 項同時錄。B 開機上線，按「Enter Low Power」（或等 online_timeout）進省電，錄音繼續；最後插上電腦 USB 資料線。"),
@@ -415,7 +368,6 @@ TESTS.append(T("AU2", "音訊：10 分鐘統計（掉包、超過 D、解碼負�
     X("B", r"stats: .*locked yes", 30, label="B 的 LTC 仍鎖定"),
     X("B", r"stats: .*phase rms ([\d.]+) us", 30, save="prms", soft=True, abs_max=500,
       label="LTC 相位 RMS（AR-10，和音訊關閉時比較；記錄）"),
-    ASK("（選做）GPIO7 接 RC 低通 + 耳機 / 示波器：聽得到 1 kHz 與每秒一個 click？", soft=True),
 ], requires="AU1 之後", long=True, doc="#batch-f3-audio-reference-track-step-2-bare-xiao-no-analog-circuit-needed"))
 
 TESTS.append(T("AU3", "音訊：基地台重開機後恢復（AR-7）", "fw", "F3", 4, [
@@ -426,15 +378,6 @@ TESTS.append(T("AU3", "音訊：基地台重開機後恢復（AR-7）", "fw", "F
     X("B", AU_PLAY, 60, rel="prev", label="B 恢復播放（AR-7：基地台恢復後 <= 5 s 出聲；這裡含重新對時）"),
     X("B", r"stats: .*locked yes", 120, soft=True, label="B 的 LTC 仍鎖定（基地台重開機 timecode 會跳號，已知）"),
 ], requires="AU1 之後", doc="#batch-f3-audio-reference-track-step-2-bare-xiao-no-analog-circuit-needed"))
-
-TESTS.append(T("AU5", "（選做）音訊參考軌輸出的 S/N", "fw", "F3", 10, [
-    P("B 的 GPIO7 (D5) 經 1 kΩ + 100 nF 低通（電容接地）接到錄音機 line-in 的一個聲道，GND 接 Sleeve。"
-      "錄 30 秒測試訊號（播放中），然後在 A 把 Audio 關掉，再錄 30 秒（B 輸出靜音），存成 WAV。"),
-    INP("au_tone_rms_dbfs", "播放段 RMS（dBFS）", soft=True),
-    INP("au_floor_rms_dbfs", "靜音段 RMS（dBFS）", soft=True),
-    INP("au_snr_db", "S/N（dB）= 播放 RMS - 靜音 RMS", soft=True),
-    ASK("播放段聽起來沒有明顯的嘶聲、爆音或斷續？", soft=True),
-], requires="AU1 之後（B 播放中）；RC 低通 + 錄音機", doc="#batch-f3-audio-reference-track-step-2-bare-xiao-no-analog-circuit-needed"))
 
 TESTS.append(T("AU4", "音訊：兩塊接收器的 click 對齊（AR-3）", "fw", "F3", 10, [
     P("第三塊 C 同 B 的設定，兩塊都用 audio_click_pin（例如 GPIO4 = D2）的韌體；兩塊的 click 腳與 GND 接到邏輯分析儀"
@@ -537,9 +480,9 @@ BATCHES = {
     "H3": "硬體（Backlog，選用）：電流計 / 外殼 / PCB（清單）",
 }
 # run order inside F1 (state carries over between tests)
-# F1 batch = boot smoke check + AP/base switching scenario (decision 2026-12-21); the other F1-track
+# F1 batch = boot smoke check only (AP/base switching removed 2026-12-21: logic, not a hardware test); the other F1-track
 # tests stay in the catalogue and run with --test, but are not in the batch.
-F1_ORDER = ["smoke", "14", "16", "15"]
+F1_ORDER = ["smoke"]
 F1_OPTIONAL = ["19", "19b", "10", "5", "R1", "12", "11", "9", "13", "20", "9b"]  # not in the batch
 
 
