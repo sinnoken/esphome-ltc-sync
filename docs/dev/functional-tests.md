@@ -4,7 +4,7 @@ The single entry point for functional tests: setup, the steps and pass criteria 
 
 ## Unified hardware test phase (from 2026-12-07)
 
-> Only risky items get a dedicated test (decision 2026-12-21); the other items are not tested separately and stay ⬜, observed in use. The circuits and features are simple: the dedicated hardware tests are the F1 smoke, the F2 recording, F3 audio, R2b, H1 and H2. H3 is backlog.
+> Only risky items get a dedicated test (decision 2026-12-21); the other items are not tested separately and stay ⬜, observed in use. The circuits and features are simple: the dedicated hardware tests are the F1 smoke, the F2 recording, F3 audio, R2b, H1 and H2. H3 is Later.
 
 All tests not yet done on hardware are grouped into one hardware test phase with **two independent tracks**, each tied to a different version:
 
@@ -138,7 +138,7 @@ Setup: test firmware (same as F1, `log_stats: 10s`, `usb_keeps_online: false`); 
 
 ### Circuit and hardware tests (by hardware version)
 
-Redo these for every hardware revision. The record unit is the **hardware version** (`hw-*` tag) + board config file. `hwtest.py --track hw` only covers the scriptable parts; the rest are checklists with check boxes. Decision 2026-12-21: only H1 (`bat` + item 17) and H2 (item 7) get a dedicated test; item 8 is listened for in the F2 recording; H3 (and the `usb` and `18` checklists, now in H3) is backlog / optional, with its catalogue entries kept. Hardware under test: **hw-carrier-v0.5** (`boards/xiao-esp32c3-carrier-v0.5.json`, not yet prototyped).
+Redo these for every hardware revision. The record unit is the **hardware version** (`hw-*` tag) + board config file. `hwtest.py --track hw` only covers the scriptable parts; the rest are checklists with check boxes. Decision 2026-12-21: only H1 (`bat` + item 17) and H2 (item 7) get a dedicated test; item 8 is listened for in the F2 recording; H3 (and the `usb` and `18` checklists, now in H3) is later / optional, with its catalogue entries kept. Hardware under test: **hw-carrier-v0.5** (`boards/xiao-esp32c3-carrier-v0.5.json`, not yet prototyped).
 
 | ID | Item | Batch | Script | Hardware version | Status |
 |---|---|---|---|---|---|
@@ -146,15 +146,15 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 | 8 | Mic pass-through noise (LT-11: difference <= 1 dB); listened for in the F2 recording | F2 | Record inputs and comparison | hw-carrier-v0.5 | ⬜ |
 | 17 | Low battery protection thresholds (3.5 V warning, 3.3 V cutoff) | H1 | Read the log + compare with a multimeter (needs the UART log) | hw-carrier-v0.5 | ⬜ |
 | bat | Battery voltage reading accuracy | H1 | Type in the multimeter and HA readings, compare <= 50 mV | hw-carrier-v0.5 | ⬜ |
-| usb | USB / charging detect pin (GPIO10) | H3 (backlog) | Visual checklist | hw-carrier-v0.5 | ⬜ |
-| 18 | LED blink pattern and brightness (moved from the firmware track) | H3 (backlog) | Visual checklist | hw-carrier-v0.5 | ⬜ |
-| cur | Power consumption (phase 2 measurement; LED current difference, LT-12) | H3 (backlog) | Record inputs | hw-carrier-v0.5 | ⬜ |
-| encl | Enclosure / connector positions (plug, USB-C, switch, LED light pipe, Z_SPLIT) | H3 (backlog) | Visual checklist | hw-carrier-v0.5 | ⬜ |
-| pcb | Carrier PCB prototype check ([hardware/README.md](../../hardware/README.md) (#16)) | H3 (backlog) | Visual checklist | hw-carrier-v0.5 | ⬜ |
+| usb | USB / charging detect pin (GPIO10) | H3 (later) | Visual checklist | hw-carrier-v0.5 | ⬜ |
+| 18 | LED blink pattern and brightness (moved from the firmware track) | H3 (later) | Visual checklist | hw-carrier-v0.5 | ⬜ |
+| cur | Power consumption (phase 2 measurement; LED current difference, LT-12) | H3 (later) | Record inputs | hw-carrier-v0.5 | ⬜ |
+| encl | Enclosure / connector positions (plug, USB-C, switch, LED light pipe, Z_SPLIT) | H3 (later) | Visual checklist | hw-carrier-v0.5 | ⬜ |
+| pcb | Carrier PCB prototype check ([hardware/README.md](../../hardware/README.md) (#16)) | H3 (later) | Visual checklist | hw-carrier-v0.5 | ⬜ |
 
-- **Batch H1 (carrier board + adjustable power supply; `bat` + item 17 only)**: the USB detect pin and item 18 LED are no longer in the batch (moved to H3 backlog; `--test usb`, `--test 18` still work). power is connected to BAT. For `bat`, set 4.0 / 3.7 / 3.4 V; at each voltage type in the multimeter value and HA's Battery Voltage; a difference <= 50 mV passes. For `17`: the script slowly lowers the voltage from 4.0 V and waits for `Low battery: X V` (600 s) and `Battery X V below Y V: LTC off, deep sleep (charge, then power cycle)` (180 s). X must be within 0.1 V of the multimeter; after shutdown there must be no output for 60 s, and a rise in voltage must not turn the board on by itself. ⚠️ Low battery protection is inactive while USB is connected, so **you cannot watch the log on the USB serial port**: you need a USB-UART adapter on the board's log pin (the test firmware moves the logger to UART, avoiding the LED / battery pins). Without an adapter, record by hand from the web page / HA, and the script only has the visual questions.
+- **Batch H1 (carrier board + adjustable power supply; `bat` + item 17 only)**: the USB detect pin and item 18 LED are no longer in the batch (moved to H3 Later; `--test usb`, `--test 18` still work). power is connected to BAT. For `bat`, set 4.0 / 3.7 / 3.4 V; at each voltage type in the multimeter value and HA's Battery Voltage; a difference <= 50 mV passes. For `17`: the script slowly lowers the voltage from 4.0 V and waits for `Low battery: X V` (600 s) and `Battery X V below Y V: LTC off, deep sleep (charge, then power cycle)` (180 s). X must be within 0.1 V of the multimeter; after shutdown there must be no output for 60 s, and a rise in voltage must not turn the board on by itself. ⚠️ Low battery protection is inactive while USB is connected, so **you cannot watch the log on the USB serial port**: you need a USB-UART adapter on the board's log pin (the test firmware moves the logger to UART, avoiding the LED / battery pins). Without an adapter, record by hand from the web page / HA, and the script only has the visual questions.
 - **Batch H2 (item 7 only)**: item 8 moved to the F2 recording listening check (`--test 8` still runs the measured version). `7`: select Output Level mic and line, measure peak-to-peak on an oscilloscope (type in mV), LTC still decodes (`--wav 7=…`), and the setting is kept after reboot. `8`: record 60 seconds each with the node off / free-running / syncing, type in the three noise floors (dBFS); free-running and syncing must be within 1 dB of the off state. For the method see [hardware.md verification methods](../manual/hardware.md).
-- **Batch H3 (backlog / optional)**: USB detect, LED, current meter, enclosure, PCB. No log; the script is only a checklist and produces `results.md`. The PCB dimension check before ordering stays in [hardware/README.md](../../hardware/README.md).
+- **Batch H3 (later / optional)**: USB detect, LED, current meter, enclosure, PCB. No log; the script is only a checklist and produces `results.md`. The PCB dimension check before ordering stays in [hardware/README.md](../../hardware/README.md).
 - Usage: `python3 tools/hwtest.py --track hw --hw-version hw-carrier-v0.5 [--port A=…]` (also `--batch H1`, `--test 17`).
 
 ### Not covered by the script

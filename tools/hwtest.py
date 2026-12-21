@@ -11,7 +11,7 @@ Two separate tracks (see "unified hardware test phase" in docs/dev/functional-te
   hw  circuit / hardware tests, recorded per hardware version (hw-* tag + boards/ profile)
         batch H1: carrier board + bench supply (battery reading, item 17 low battery)
         batch H2: scope / recorder (item 7 output level)
-        batch H3: backlog / optional (USB detect, LED, current, enclosure, PCB), checklists only
+        batch H3: later / optional (USB detect, LED, current, enclosure, PCB), checklists only
 
     python3 tools/hwtest.py --list
     python3 tools/hwtest.py --port A=/dev/cu.usbmodem12201 --port B=/dev/cu.usbmodem12401 \\
@@ -473,7 +473,7 @@ BATCHES = {
     "F3": "韌體：音訊參考軌第 2 步（基地台 + 1–2 塊接收器，裸 XIAO；AU4 要邏輯分析儀）",
     "H1": "硬體：載板 + 可調電源供應器（電池電壓讀值 + 項目 17 低電量保護）",
     "H2": "硬體：示波器 / 錄音介面（項目 7 輸出電平）",
-    "H3": "硬體（Backlog，選用）：電流計 / 外殼 / PCB（清單）",
+    "H3": "硬體（Later，選用）：電流計 / 外殼 / PCB（清單）",
 }
 # run order inside F1 (state carries over between tests)
 # F1 batch = boot smoke check only (AP/base switching removed 2026-12-21: logic, not a hardware test); the other F1-track
