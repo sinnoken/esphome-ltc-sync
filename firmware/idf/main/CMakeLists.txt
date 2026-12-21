@@ -4,6 +4,6 @@ idf_component_register(
     REQUIRES console nvs_flash esp_wifi esp_hw_support esp_driver_usb_serial_jtag esp_driver_rmt esp_driver_gpio esp_driver_tsens esp_adc esp_timer esp_event esp_netif esp_driver_i2s
 )
 
-# ESP-IDF 5.5 預設已是 gnu++23（gnu++2b），高於 C++17；這行保證不會被降到更低。
-# 共用 header 只需要 C++17。
+# ESP-IDF 5.5 already defaults to gnu++23 (gnu++2b), above C++17; this line makes sure it is never lowered.
+# The shared headers only need C++17.
 target_compile_options(${COMPONENT_LIB} PRIVATE -std=gnu++17)

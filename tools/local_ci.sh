@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# 本機 CI：鏡像 .github/workflows/ci.yml（host-tests + esphome 矩陣）。
-#   tools/local_ci.sh [--quick]            host 測試 + 每個矩陣 YAML 做 esphome config（預設）
-#   tools/local_ci.sh --full               再加 esphome compile（有 firmware/idf 且有 idf.py 時也編 IDF 專案）
-#   tools/local_ci.sh --changed <base>     依 git diff <base>..HEAD 決定 quick / full / 全部略過
-# 相容 macOS bash 3.2 與 Linux。不讀取、不複製 local/ 底下任何東西。
+# Local CI: mirrors .github/workflows/ci.yml (host-tests + esphome matrix).
+#   tools/local_ci.sh [--quick]            host tests + esphome config for each matrix YAML (default)
+#   tools/local_ci.sh --full               also esphome compile (also builds the IDF project if firmware/idf and idf.py exist)
+#   tools/local_ci.sh --changed <base>     decide quick / full / skip-all from git diff <base>..HEAD
+# Compatible with macOS bash 3.2 and Linux. Does not read or copy anything under local/.
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
@@ -26,11 +26,11 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-# ---- 矩陣（從 ci.yml 讀，與 CI 同步） ----
+# ---- Matrix (read from ci.yml, in sync with CI) ----
 MATRIX="$(grep -E '^[[:space:]]*file:[[:space:]]*\[' "$CI_YML" | head -1 | sed -E 's/.*\[(.*)\].*/\1/' | tr ',' ' ')"
 [ -n "$MATRIX" ] || { echo "讀不到 $CI_YML 的 matrix file 清單" >&2; exit 2; }
 
-in_matrix() { # $1 = 路徑（相對 repo 根）
+in_matrix() { # $1 = path (relative to repo root)
   local f m
   f="$(basename "$1")"
   for m in $MATRIX; do
@@ -41,7 +41,7 @@ in_matrix() { # $1 = 路徑（相對 repo 根）
   return 1
 }
 
-# ---- --changed：決定實際模式 ----
+# ---- --changed: decide the actual mode ----
 RUN_HOST=1
 RUN_ESPHOME=1
 if [ "$MODE" = "changed" ]; then
@@ -74,7 +74,7 @@ EOT
   fi
 fi
 
-# ---- 環境 ----
+# ---- Environment ----
 if [ -d "$ROOT/.tools" ]; then
   # shellcheck disable=SC1091
   . "$ROOT/tools/env.sh" >/dev/null
@@ -90,12 +90,12 @@ if [ -n "$WANT" ] && [ "$WANT" != "$HAVE" ]; then
 fi
 
 LOGDIR="$(mktemp -d "${TMPDIR:-/tmp}/ltc-local-ci.XXXXXX")"
-# 假 secrets 與元件連結放在 repo 內被 git 忽略的位置，讓 esphome 的 build 快取可跨次重用
+# Dummy secrets and component links live in a git-ignored location inside the repo, so the esphome build cache can be reused across runs
 if [ -d "$ROOT/.tools" ]; then WORK="$ROOT/.tools/ci-work"; else WORK="$ROOT/.git/ltc-local-ci"; fi
 
 NAMES=(); RESULTS=(); SECS=(); FAIL=0
 
-run_step() { # $1=名稱 $2=工作目錄 其餘=指令
+run_step() { # $1=name $2=working dir, rest=command
   local name="$1" dir="$2" log t0 rc
   shift 2
   log="$LOGDIR/$(echo "$name" | tr ' /:' '___').log"
@@ -112,7 +112,7 @@ run_step() { # $1=名稱 $2=工作目錄 其餘=指令
   fi
 }
 
-# ---- 準備 examples 工作目錄（dummy secrets，不碰真正的 examples/secrets.yaml） ----
+# ---- Prepare examples working dir (dummy secrets, does not touch the real examples/secrets.yaml) ----
 prepare_examples() {
   rm -rf "$WORK/examples"
   mkdir -p "$WORK/examples"
@@ -122,7 +122,7 @@ prepare_examples() {
   ln -s "$ROOT/components" "$WORK/components"
 }
 
-# ---- 1. host 測試 ----
+# ---- 1. Host tests ----
 if [ "$RUN_HOST" = 1 ]; then
   if [ ! -d "$ROOT/test/libltc" ]; then
     run_step "host: make libltc" "$ROOT/test" make libltc
@@ -150,7 +150,7 @@ if [ "$RUN_ESPHOME" = 1 ]; then
   done
 fi
 
-# ---- 3. 原生 IDF 專案（若有） ----
+# ---- 3. Native IDF project (if any) ----
 if [ "$MODE" = "full" ]; then
   if [ -d "$ROOT/firmware/idf" ] && command -v idf.py >/dev/null 2>&1; then
     run_step "idf.py build firmware/idf" "$ROOT/firmware/idf" idf.py build
@@ -159,7 +159,7 @@ if [ "$MODE" = "full" ]; then
   fi
 fi
 
-# ---- 摘要 ----
+# ---- Summary ----
 echo
 printf '%-44s %-6s %s\n' "step" "result" "sec"
 i=0

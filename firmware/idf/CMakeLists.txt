@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.16)
 
-# 共用核心（ltc_core.h、ltc_params.h）留在 components/ltc_gen，由 main/ 以相對路徑引用，
-# 不複製、不用 symlink（ESPHome 從那個資料夾抓 external component）。
+# Shared core (ltc_core.h, ltc_params.h) stays in components/ltc_gen; main/ references it by relative path,
+# no copies and no symlinks (ESPHome fetches the external component from that folder).
 # version shown at boot (app description); keep equal to project_version in ltc-node.yaml
 set(PROJECT_VER "v0.4.0")
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)

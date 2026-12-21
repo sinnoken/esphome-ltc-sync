@@ -1,106 +1,106 @@
-# 精度：原理、誤差來源與模擬
+# Accuracy: principles, error sources and simulation
 
-## 時間域
+## Time domains
 
-- **local**：每顆晶片自己的 `esp_timer`（µs），由模組上的 40 MHz 晶振驅動。RMT 也用同一顆晶振，所以修正 local 的 ppm 就等於修正 LTC 輸出速度。
-- **net**：共同的參考時鐘。
-  - hotspot 模式：手機熱點的 TSF（beacon 內 8-byte 時間戳，由手機 Wi-Fi 硬體在發送當下填入）。
-  - espnow 模式：master 的 `esp_timer`。
+- **local**: each chip's own `esp_timer` (µs), driven by the 40 MHz crystal on the module. The RMT uses the same crystal, so correcting the local ppm is the same as correcting the LTC output speed.
+- **net**: the shared reference clock.
+  - hotspot mode: the phone hotspot's TSF (8-byte timestamp in the beacon, filled in by the phone's Wi-Fi hardware at the moment of transmission).
+  - espnow mode: the master's `esp_timer`.
 
-所有 node 都只對 net 對齊，參考時鐘本身準不準不影響 node 彼此之間的同步。
+All nodes align only to net, so how accurate the reference clock itself is does not affect how well the nodes agree with each other.
 
-## 對時流程（`SyncClock`）
+## Sync flow (`SyncClock`)
 
-1. **對時視窗**：無線電開啟，收集 `(local 收到時間, net 時間)` 成對樣本，10 Hz。
-2. **第一個視窗（≥ 8 s）**：穩健線性迴歸（3×MAD 剔除離群值）求出初始 ppm。
-3. **視窗提早結束**：視窗不一定開滿最長時間。常規視窗收到 12 筆樣本且至少 1.5 s（確保聽得到一次每秒的設定廣播）就結束；必須自己量頻率的視窗（還沒有錨點、也沒有溫度模型，例如開機第一窗）要 20 筆且跨 8.5 s 才結束。省下無線電時間，也縮短第一次鎖定。
-4. **每個視窗**：用目前的 ppm，取樣本中位數求出視窗中點的偏移 → 一個錨點。
-5. **錨點之間**：`ppm = (Δnet / Δlocal − 1)`。間隔 10 分鐘、錨點誤差 20 µs 時，ppm 誤差約 0.03 ppm。
-6. **溫度模型**：每段錨點間隔的平均溫度與 ppm 一起存進 `TempRateModel`；至少 3 個點、溫度範圍 ≥ 2 °C 時擬合直線；至少 6 個點、範圍 ≥ 8 °C 時擬合拋物線；否則只更新偏移量、保留原本的斜率。
-7. **自己跑**：每 5 秒讀一次溫度，在當下重新定錨並改用該溫度的 ppm，相位保持連續。
-8. 偏差 > 50 ms（熱點重開、換 master）視為跳變：重新建立錨點，下一個視窗重新量 ppm。
+1. **Sync window**: the radio is on and collects `(local receive time, net time)` sample pairs at 10 Hz.
+2. **First window (≥ 8 s)**: a robust linear regression (3×MAD outlier rejection) gives the initial ppm.
+3. **Early window end**: a window does not always run for its maximum length. A normal window ends after 12 samples and at least 1.5 s (long enough to hear one of the once-per-second settings broadcasts). A window that has to measure the frequency itself (no anchor and no temperature model yet, for example the first window after boot) ends after 20 samples spanning 8.5 s. This saves radio time and shortens the first lock.
+4. **Every window**: using the current ppm, take the median of the samples to get the offset at the window midpoint, which gives one anchor.
+5. **Between anchors**: `ppm = (Δnet / Δlocal − 1)`. With a 10 minute interval and a 20 µs anchor error, the ppm error is about 0.03 ppm.
+6. **Temperature model**: the average temperature of each anchor interval is stored in `TempRateModel` together with the ppm. With at least 3 points and a temperature range ≥ 2 °C it fits a line; with at least 6 points and a range ≥ 8 °C it fits a parabola; otherwise it only updates the offset and keeps the existing slope.
+7. **Free-run**: every 5 seconds it reads the temperature, re-anchors at that moment and switches to the ppm for that temperature, keeping the phase continuous.
+8. A deviation > 50 ms (hotspot restart, master change) is treated as a jump: the anchor is rebuilt and the next window measures the ppm again.
 
-### v0.3.0 溫度模型的變更
+### v0.3.0 temperature model changes
 
-- **不外插**：超出學過的溫度範圍 ±2 °C 之後，ppm 固定在邊緣的值（夾住），不再沿著曲線外插，避免曲線在沒學過的溫度亂飄。
-- **溫度劇變的區間不採用**：一段錨點間隔內，平滑後的晶片溫度變化超過 3 °C 就略過，不拿來更新模型（溫度還在變，平均溫度對不上平均 ppm）。
-- **存檔格式 v2**：flash 裡的模型多存了學過的溫度範圍；舊格式的存檔會被忽略並重新學一次。
+- **No extrapolation**: beyond ±2 °C outside the learned temperature range, the ppm is held at the edge value (clamped) instead of following the curve, so the curve cannot drift wildly at temperatures it never learned.
+- **Intervals with fast temperature change are not used**: if the smoothed chip temperature changes by more than 3 °C within one anchor interval, the interval is skipped and does not update the model (the temperature is still changing, so the average temperature does not match the average ppm).
+- **Storage format v2**: the model in flash also stores the learned temperature range; saves in the old format are ignored and learned again.
 
-## 輸出（`Engine` + `PhaseController`）
+## Output (`Engine` + `PhaseController`)
 
-- RMT 一次排 5 幀。每幀結束時由 ISR 打時間戳，換算到 net 後和理想的幀起點比較。
-- 控制器先把「已排入但還沒播完的修正量」加進誤差（Smith predictor），再做 PI 修正；每幀長度最多改 ±2 %。
-- 誤差超過半幀時直接改幀號（啟動、換參考），剩下的再慢慢修。
-- 鎖定判斷：相位誤差連續 60 幀 < 0.5 ms 才算鎖定（LED 亮）；誤差 > 2 ms 或時鐘失效就解除鎖定。
-- 分數 tick 會跨幀累加，長時間沒有捨入誤差。
+- The RMT queues 5 frames at a time. At the end of each frame the ISR takes a timestamp, converts it to net and compares it with the ideal frame start.
+- The controller first adds the "queued but not yet played correction" to the error (Smith predictor), then applies a PI correction; each frame length changes by at most ±2 %.
+- When the error exceeds half a frame, it changes the frame number directly (startup, reference change) and corrects the remainder slowly.
+- Lock decision: the phase error must stay < 0.5 ms for 60 consecutive frames to count as locked (LED on); an error > 2 ms or an invalid clock drops the lock.
+- Fractional ticks accumulate across frames, so there is no rounding error over long runs.
 
-## 誤差預算
+## Error budget
 
-| 來源 | 大小（估計） | 怎麼處理 |
+| Source | Size (estimate) | How it is handled |
 |---|---|---|
-| 收 beacon 的軟體時間戳抖動 | 數十～數百 µs，偶爾數 ms | 中位數、MAD 剔除、長基準線 |
-| beacon 長度不同造成的收完時間差 | 數 µs～數十 µs（看 beacon 長度與速率） | 同一支手機對所有 node 相同，互相抵銷 |
-| RMT 交易之間的重啟空檔 | 約 10 µs | PI 積分項吸收 |
-| 晶振出廠誤差 | ±10–40 ppm | 校正掉 |
-| 晶振溫度係數 | 每 °C 約 0.1–0.5 ppm（依切角） | 定期對時 或 溫度模型 |
-| 晶振老化 | 每年約 1–3 ppm | 每天開機重新校正偏移量 |
-| 板子/接法不同的常數延遲 | 數 µs～數十 µs | `output_offset_us` |
+| Software timestamp jitter when receiving the beacon | tens to hundreds of µs, occasionally several ms | median, MAD rejection, long baseline |
+| Receive-complete time difference caused by different beacon lengths | a few µs to tens of µs (depends on beacon length and rate) | the same for all nodes with the same phone, so it cancels out |
+| Restart gap between RMT transactions | about 10 µs | absorbed by the PI integral term |
+| Crystal factory tolerance | ±10–40 ppm | calibrated out |
+| Crystal temperature coefficient | about 0.1–0.5 ppm per °C (depends on the cut) | periodic sync or the temperature model |
+| Crystal aging | about 1–3 ppm per year | recalibrate the offset at every boot of the day |
+| Constant delay from different boards / wiring | a few µs to tens of µs | `output_offset_us` |
 
-## 24 小時模擬（`test/test_sim.cpp`）
+## 24-hour simulation (`test/test_sim.cpp`)
 
-**假設（不是量測值）：**
+**Assumptions (not measured values):**
 
-- node 晶振：`ppm(T) = 17 − 0.15 (T−25) + 1.1e-4 (T−25)³`（類 AT-cut 曲線）
-- 晶振溫度以 5 分鐘時間常數跟隨環境；環境溫度 20 → 30 → 20 °C，再加 ±1 °C 的小波動
-- 溫度感測器：比晶振高 3 °C 的固定偏差（已校正）、0.3 °C 雜訊、0.25 °C 解析度
-- 信標：每 100 ms；發送端 CSMA 延遲 0–500 µs；發送 / 接收 callback 延遲為指數分布（平均 40 / 50 µs），另有 3 % 機率多 1–5 ms；掉包 5 %
-- RMT：交易間空檔 8–12 µs，ISR 時間戳抖動 0–6 µs
+- node crystal: `ppm(T) = 17 − 0.15 (T−25) + 1.1e-4 (T−25)³` (AT-cut-like curve)
+- the crystal temperature follows the ambient with a 5 minute time constant; ambient goes 20 → 30 → 20 °C, plus small ±1 °C fluctuations
+- temperature sensor: a fixed offset of 3 °C above the crystal (already corrected), 0.3 °C noise, 0.25 °C resolution
+- beacon: every 100 ms; transmitter CSMA delay 0–500 µs; transmit / receive callback delay is exponentially distributed (mean 40 / 50 µs), with a 3 % chance of an extra 1–5 ms; 5 % packet loss
+- RMT: gap between transactions 8–12 µs, ISR timestamp jitter 0–6 µs
 
-（這是 espnow 模式的較差情況；hotspot 模式的時間戳由硬體填入，發送端抖動不存在。）
+(This is the worse case of espnow mode; in hotspot mode the timestamp is filled in by hardware, so the transmitter jitter does not exist.)
 
-**結果：**
+**Results:**
 
-| 情境 | 24 h 內最大 \|誤差\| |
+| Scenario | Max \|error\| within 24 h |
 |---|---|
-| A：每 10 分鐘對時、溫度補償、溫差 10 °C | 0.14 ms |
-| B1：只校正一次、無溫度補償、溫差 10 °C | 60.3 ms |
-| B2：只校正一次、溫度補償（使用 A 學到的曲線） | 3.9 ms |
-| B3：只校正一次、無溫度補償、恆溫 25 °C | 0.3 ms |
+| A: sync every 10 minutes, temperature compensation, 10 °C swing | 0.14 ms |
+| B1: calibrate once, no temperature compensation, 10 °C swing | 60.3 ms |
+| B2: calibrate once, temperature compensation (using the curve learned in A) | 3.9 ms |
+| B3: calibrate once, no temperature compensation, constant 25 °C | 0.3 ms |
 
-一天 15 ms 相當於 0.17 ppm，屬於 TCXO 等級。模擬顯示「定期對時」或「事先學好的溫度曲線」都能做到，但模擬沒有包含：
+15 ms per day is 0.17 ppm, which is TCXO class. The simulation shows that either "periodic sync" or "a temperature curve learned in advance" can reach this, but the simulation does not include:
 
-- 手機 SoftAP 實際的 TSF 行為
-- 溫度感測器的非線性與自身發熱（對時視窗期間不採溫度）
-- 晶振溫度遲滯、供電電壓變化
-- 真實的 promiscuous 模式接收延遲分布
+- the real TSF behavior of a phone SoftAP
+- non-linearity and self-heating of the temperature sensor (the temperature is not sampled during a sync window)
+- crystal temperature hysteresis and supply voltage changes
+- the real receive delay distribution in promiscuous mode
 
-所以請用 [verify.md](verify.md) 的方法實測你的組合。
+So measure your own combination with the method in [verify.md](verify.md).
 
-## 測試基準（主線 LTC，暫定）
+## Test baselines (main-line LTC, provisional)
 
-目前是測試用的參考門檻，不是正式驗收；數值在執行時依實際情況調整。和音訊參考軌的 AR 基準**一起驗、但各用等價的換算**，不硬套同一組數字：LTC 的指標是 24 h 累積，實測只錄幾小時，所以換算成同一段錄音能檢查的等價門檻。
+These are reference thresholds for testing, not formal acceptance; the values are adjusted at run time to match the actual situation. They are **checked together with** the AR baselines of the audio reference track, but each uses an equivalent conversion and the same numbers are not forced on both: the LTC metric is a 24 h accumulation while a hardware test records only a few hours, so it is converted into the equivalent thresholds that the same recording can check.
 
-**換算**（1 ppm ≈ 一天 86.4 ms；兩台最壞相反方向漂移，每台分到一半）
+**Conversion** (1 ppm ≈ 86.4 ms per day; in the worst case the two units drift in opposite directions, so each gets half)
 
-| 指標 | 24 h | 換算成 4 h 錄音 | 換算成速度 |
+| Metric | 24 h | Converted to a 4 h recording | Converted to speed |
 |---|---|---|---|
-| 兩台之間 | ≤ 15 ms | 只校正一次（`resync_interval: 0s`）：≤ 2.5 ms 且呈線性 | 兩台相對 ≤ 0.17 ppm |
-| 每一台 | ≤ 7.5 ms | ≤ 1.25 ms | 殘餘 ≤ 0.087 ppm |
-| 定期對時（預設 10 min） | 不累積 | 峰對峰 ≤ 15 ms（預期 1 ms 以內），且沒有趨勢 | — |
+| Between two units | ≤ 15 ms | calibrate once (`resync_interval: 0s`): ≤ 2.5 ms and linear | the two relative to each other ≤ 0.17 ppm |
+| Each unit | ≤ 7.5 ms | ≤ 1.25 ms | residual ≤ 0.087 ppm |
+| Periodic sync (default 10 min) | does not accumulate | peak-to-peak ≤ 15 ms (expected within 1 ms), and no trend | — |
 
-| 編號 | 項目 | 通過條件（暫定） | 功能測試 |
+| ID | Item | Pass condition (provisional) | Functional test |
 |---|---|---|---|
-| LT-1 | LTC 正確性 | 各 fps 解碼正確；錄音期間解得出的幀 ≥ 99.9%，沒有跳號 | 1、3 |
-| LT-2 | 鎖定時間 | 開機到鎖定 ≤ 30 s（熱點已開） | 2 |
-| LT-3 | 多台同步（定期對時） | 4 h 錄音峰對峰 ≤ 15 ms 且無趨勢 | 3 |
-| LT-4 | 多台同步（只校正一次） | 4 h 錄音 ≤ 2.5 ms 且呈線性；外推 24 h ≤ 15 ms | 3（另錄一段） |
-| LT-5 | 寫 flash 不中斷 | 「Saved temperature model」時間點前後 offset 跳動 ≤ 1 ms、不掉幀 | 3 |
-| LT-6 | 混合版切換 | 上線 ↔ 省電 ↔ 插 USB 上線，LTC 不中斷、不跳號 | 4 |
-| LT-7 | 設定同步 | 省電中的 node 在一個對時間隔內套用新設定；斷電再開仍保留 | 5 |
-| LT-8 | OTA | 更新成功、重開機後正常鎖定 | 6 |
-| LT-9 | 熱點重開 | 一個對時間隔內重新鎖定；之後各台彼此仍符合 LT-3（timecode 跳號屬已知限制） | 3（追加） |
-| LT-10 | 輸出電平（統一量測） | mic 約 15 mV p-p、line 約 0.6 V p-p（±3 dB） | 7 |
-| LT-11 | 麥克風直通（統一量測） | node 關機 / 自己跑 / 對時中，R 軌底噪相差 ≤ 1 dB | 8 |
-| LT-12 | 耗電（統一量測） | 省電模式含常亮 LED ≤ 20 mA（記錄實測值） | 階段 2 |
+| LT-1 | LTC correctness | decodes correctly at every fps; decodable frames during the recording ≥ 99.9 %, no timecode jump | 1, 3 |
+| LT-2 | Lock time | boot to lock ≤ 30 s (hotspot already on) | 2 |
+| LT-3 | Multi-unit sync (periodic sync) | 4 h recording peak-to-peak ≤ 15 ms with no trend | 3 |
+| LT-4 | Multi-unit sync (calibrate once) | 4 h recording ≤ 2.5 ms and linear; extrapolated to 24 h ≤ 15 ms | 3 (separate recording) |
+| LT-5 | Flash write does not interrupt | offset jump around the "Saved temperature model" time ≤ 1 ms, no dropped frames | 3 |
+| LT-6 | Hybrid switching | online ↔ low power ↔ plug in USB to go online: LTC is not interrupted, no timecode jump | 4 |
+| LT-7 | Settings sync | a node in low power applies the new settings within one sync interval; they are kept after power off and on | 5 |
+| LT-8 | OTA | update succeeds, locks normally after reboot | 6 |
+| LT-9 | Hotspot restart | locks again within one sync interval; afterwards the units still meet LT-3 with each other (a timecode jump is a known limitation) | 3 (extra) |
+| LT-10 | Output level (unified measurement) | mic about 15 mV p-p, line about 0.6 V p-p (±3 dB) | 7 |
+| LT-11 | Microphone passthrough (unified measurement) | R track noise floor differs by ≤ 1 dB between node off / free-run / syncing | 8 |
+| LT-12 | Power consumption (unified measurement) | low-power mode with the steady LED ≤ 20 mA (record the measured value) | phase 2 |
 
-**一起驗**：同一段 4 h 錄音可以同時檢查 LT-3、LT-5 和 AR-2 – AR-5（L 軌 LTC、R 軌參考音）；統一量測那一輪的 LT-10 – LT-12 和 AR-11 – AR-12 也用同一套錄音介面。
+**Checked together**: the same 4 h recording can check LT-3, LT-5 and AR-2 – AR-5 (LTC on the L track, reference audio on the R track); in the unified measurement round, LT-10 – LT-12 and AR-11 – AR-12 also use the same recording setup.

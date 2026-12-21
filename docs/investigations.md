@@ -1,28 +1,28 @@
-# 調查紀錄
+# Investigations
 
-實測與程式碼檢查找到的現象、原因與結論，由 PROGRESS.md 移出。更詳細的原始數據見 [functional-tests.md](functional-tests.md) 與 [test-results/](test-results/)。
+Findings, causes, and conclusions from hardware tests and code inspection, moved out of PROGRESS.md. For more detailed raw data see [functional-tests.md](functional-tests.md) and [test-results/](test-results/).
 
-- **無線電連續發送會讓裸板過熱（2026-12-06，R4）**：無線電連續發送會讓裸板 XIAO C3 在約 90 秒內從 32 °C 升到 80 °C 以上（R4 第一次加熱）；測試用負載一定要有溫度上限。這也表示音訊模式（無線電常開、接收為主）要留意晶片溫度，外殼設計要考慮散熱。
-- **寫 flash 時 LTC 可能短暫缺口（未驗證的推論）**：寫 flash 時 cache 會關閉，不在 IRAM 的中斷會延後；`rmt_done_cb_` 目前不在 IRAM，被延後時下一筆 RMT 交易會晚開始、幀結束時間戳偏晚。拍攝中會發生的是每 30 分鐘一次的溫度模型儲存（設定變更的立即寫入只在架設時）。功能測試第 3 項會對照「Saved temperature model」的時間點檢查；有問題再把階段 3 的「每幀路徑放 IRAM」提前。
-- **ESPHome 啟用的周邊（2026-11-16，靜態檢查產生的程式碼）**：省電版只啟用 logger（USB-Serial-JTAG）、preferences（最多每 5 min 寫一次）、ltc_gen、LED（GPIO）、電池 ADC（每 60 s）；ltc_gen 用 RMT、溫度感測器（常開）、Wi-Fi（視窗外 `esp_wifi_stop`）。沒有 UART / I2C / SPI / BLE。
-- **C3 輕度睡眠不可行**：輕度睡眠時周邊時脈關閉、GPIO 變高阻抗，RMT 停止、LTC 中斷，所以 CPU 必須醒著，只能降頻。
-- **RMT 本身耗電**：沒有官方數字；主要成本是它讓晶片不能睡，而不是 RMT 本身。
-- **XIAO ESP32C3 沒有板載天線（2026-12-06 實機）**：沒接 U.FL 天線時熱點只有 -80 到 -88 dBm、反覆斷線，ESP-NOW 收到 0 筆；接上後 ESP-NOW 30／30。當天沒接天線時量的熱點 ppm 與溫度數據不採用。
-- **晶片溫度跟著無線電走（2026-12-06，參考值）**：混合版上線（Wi-Fi 常開、反覆重連）60–76 °C 且跳動大；ESP-NOW node（無線電大多關）降到約 35 °C；頻寬測試接收端持續收時 41→55 °C、發送端 59–70 °C。溫度補償只在無線電關閉時取樣（現有設計），上線模式的讀值不進模型是否足夠，留到階段 2 驗。
-- **OFDM 速率近距離掉包（2026-12-06，未下結論）**：ESP-NOW 廣播在 -31 dBm 時，1M / 11M 掉包約 0–0.1 %，24M / MCS7 約 0.5–1.2 %（連 100 筆/秒都會）。可能是接收飽和，需在不同距離重跑 R2（已排為 R2b，含發射功率掃描）。
-- **Wi-Fi 重連時主迴圈卡頓（已結案）**：沒接天線、熱點反覆斷線時出現「ltc_gen took a long time for an operation（79–258 ms）」。LTC 由 RMT 送出不受影響；接天線後 20 分鐘沒有再出現（2026-12-06 晚），原因是沒接天線的重連迴圈，不需改程式。
-- **溫度模型沒學到時 30 分鐘存檔靜默略過（2026-12-06，R4）**：`save_model_()` 只在 TempRateModel 學到溫度項（至少 3 個對時點、溫度散布至少 2 °C）後才存，原本不印任何 log。已在 432f905 改成略過時印出原因。
-- **省電中的 node 被舊 BSSID 卡住（2026-12-06 晚，R3 熱點版，7934855 修正）**：混合版進省電後仍用上線時學到的 BSSID（`keep_bssid_`）過濾 beacon；手機熱點重開後 BSSID 是新的隨機值，node 找得到熱點但每個視窗都失敗，不上線就永遠無法重新對時。現在視窗失敗或找不到熱點時忘掉 BSSID，改用 SSID 比對。重測：熱點關約 2.5 分鐘後回來，同一個視窗就重新對時。
-- **開音訊的基地台每分鐘斷音約 2 秒（2026-12-21 修正，程式碼檢查發現，實機待測）**：沒有熱點時，基地台用自己的無線電廣播，每 60 秒用 `hotspot_find_channel_()` 掃描 13 個頻道找熱點（每頻道 150 ms），掃描期間離開廣播頻道，音訊接收端每分鐘斷約 2 秒，補償蓋不住。現在音訊開啟時改成在原頻道被動收聽 0.5 秒（約 5 個 beacon），聽到熱點名稱就回去跟熱點，不離開頻道；代價是熱點換到別的頻道回來時，要等音訊關掉才找得到。F3 / AU 驗證。
-- **「locked」在實機上從不成立（2026-12-06 晚，7934855 修正）**：原門檻要求相位誤差 < 100 µs 連續 60 幀，但實測相位誤差 RMS 約 122 µs（RMT 中斷內的幀結束時間戳散開；R5 也看到 120–140 µs）。改為 0.5 ms 鎖定 / 2 ms 失鎖後統計行顯示「locked yes」。中斷抖動本身留到階段 3（每幀路徑放 IRAM）。
-- **同步來的設定蓋掉 YAML（2026-12-06 晚，設計如此）**：B 用了 A 同步來的 30 分鐘上線時間而不是自己的 3 分鐘，關掉 `settings_sync` 才照 YAML；README 與功能測試第 5 項已註明。
+- **Continuous radio transmit overheats a bare board (2026-12-06, R4)**: continuous radio transmit takes a bare XIAO C3 from 32 °C to over 80 °C in about 90 seconds (first R4 heating run); test loads must always have a temperature limit. This also means audio mode (radio always on, mostly receiving) needs attention to chip temperature, and the enclosure design must consider heat dissipation.
+- **LTC may have a brief gap during a flash write (unverified inference)**: during a flash write the cache is disabled and interrupts not in IRAM are delayed; `rmt_done_cb_` is currently not in IRAM, so when it is delayed the next RMT transaction starts late and the frame-end timestamp is late. What happens during shooting is the temperature model save every 30 minutes (an immediate write on a settings change only happens during setup). Functional test item 3 will check against the time of "Saved temperature model"; if there is a problem, move "put the per-frame path in IRAM" from phase 3 earlier.
+- **Peripherals ESPHome enables (2026-11-16, from static inspection of generated code)**: the low-power build only enables logger (USB-Serial-JTAG), preferences (written at most every 5 min), ltc_gen, LED (GPIO), and battery ADC (every 60 s); ltc_gen uses RMT, the temperature sensor (always on), and Wi-Fi (`esp_wifi_stop` outside the window). There is no UART / I2C / SPI / BLE.
+- **C3 light sleep is not feasible**: in light sleep the peripheral clocks are off and GPIO goes high-impedance, so RMT stops and LTC is interrupted; the CPU must stay awake and can only be downclocked.
+- **RMT itself draws power**: there is no official number; the main cost is that it keeps the chip from sleeping, not RMT itself.
+- **XIAO ESP32C3 has no on-board antenna (2026-12-06 on hardware)**: with no U.FL antenna attached, the hotspot is only -80 to -88 dBm and keeps disconnecting, and ESP-NOW receives 0 packets; after attaching one, ESP-NOW was 30/30. The hotspot ppm and temperature data measured that day without the antenna are not used.
+- **Chip temperature follows the radio (2026-12-06, reference values)**: the hybrid build online (Wi-Fi always on, reconnecting repeatedly) was 60–76 °C with large swings; an ESP-NOW node (radio mostly off) dropped to about 35 °C; in the bandwidth test the receiver, receiving continuously, went 41→55 °C and the sender 59–70 °C. Temperature compensation only samples while the radio is off (current design); whether online readings not entering the model is enough is left to phase 2.
+- **OFDM rate packet loss at close range (2026-12-06, no conclusion)**: with ESP-NOW broadcast at -31 dBm, 1M / 11M lose about 0–0.1 %, 24M / MCS7 about 0.5–1.2 % (even at 100 packets/s). It may be receiver saturation; R2 needs to be rerun at different distances (scheduled as R2b, including a transmit power sweep).
+- **Main loop stalls during Wi-Fi reconnect (closed)**: with no antenna and the hotspot disconnecting repeatedly, "ltc_gen took a long time for an operation (79–258 ms)" appeared. LTC is sent by RMT and is unaffected; it did not reappear in 20 minutes after attaching the antenna (evening of 2026-12-06); the cause was the reconnect loop without an antenna, so no code change is needed.
+- **The 30 minute save is silently skipped when the temperature model has not learned (2026-12-06, R4)**: `save_model_()` only saves after TempRateModel has learned the temperature term (at least 3 sync points and at least 2 °C of temperature spread), and originally printed no log. Changed in 432f905 to print the reason when skipped.
+- **A low-power node stuck on an old BSSID (evening of 2026-12-06, R3 hotspot build, fixed in 7934855)**: after entering low power, the hybrid build still filtered beacons by the BSSID learned while online (`keep_bssid_`); after a phone hotspot restart the BSSID is a new random value, so the node found the hotspot but failed every window, and without going online it could never re-sync. Now a failed window or an unfound hotspot forgets the BSSID and matches by SSID. Retest: the hotspot was off for about 2.5 minutes and, when it came back, the node re-synced in the same window.
+- **An audio-enabled base cuts the stream for about 2 seconds every minute (fixed 2026-12-21, found by code inspection, pending hardware test)**: with no hotspot, the base broadcasts on its own radio and every 60 seconds scans 13 channels with `hotspot_find_channel_()` to look for the hotspot (150 ms per channel); during the scan it leaves the broadcast channel, so the audio receiver drops out for about 2 seconds every minute, more than concealment can cover. Now, with audio on, it listens passively for 0.5 seconds on the current channel (about 5 beacons) and, if it hears the hotspot name, goes back to follow the hotspot, without leaving the channel; the cost is that if the hotspot moves to another channel, it can only be found after audio is turned off. Verify in F3 / AU.
+- **"locked" never held on hardware (evening of 2026-12-06, fixed in 7934855)**: the original threshold required phase error < 100 µs for 60 consecutive frames, but the measured phase error RMS is about 122 µs (the frame-end timestamp inside the RMT interrupt is spread out; R5 also saw 120–140 µs). After changing to 0.5 ms lock / 2 ms lose lock, the stats line shows "locked yes". The interrupt jitter itself is left to phase 3 (per-frame path in IRAM).
+- **Synced settings override YAML (evening of 2026-12-06, by design)**: B used the 30 minute online time synced from A instead of its own 3 minutes; turn off `settings_sync` to follow the YAML; the README and functional test item 5 note this.
 
-## 已被取代的設計：time-of-day 線性換算（2026-11-16 規劃，2026-12-07 改成重新錨定起點）
+## Superseded design: time-of-day linear conversion (planned 2026-11-16, changed to re-anchoring the start on 2026-12-07)
 
-原階段 4 的規劃，保留供對照（取代原因見 [decisions.md](decisions.md) 2026-12-07）：
+The original phase 4 plan, kept for comparison (the reason it was replaced is in [decisions.md](decisions.md) 2026-12-07):
 
-- 時間來源沿用 ESPHome 的 `time:` 元件（`sntp` 或 `homeassistant`），把現有的 `time_id`（當時 master 專用）開放給 node；在 `on_time_sync` 時用 `gettimeofday()` 的 µs 值配對當下的 TSF。
-- 上線中的 node 求出 `TOD = a + b·TSF`，經 ESP-NOW 設定同步分享給所有 node（含純省電版）；各台用同一組換算值，所以彼此對齊精度仍來自 TSF。
-- 之後再取得 SNTP 時只修正速度 `b`，並指定「從某個 TSF 時刻起生效」，所有 node 在同一個 net 時刻切換。
-- 熱點重開（TSF 跳變）時，由上線中的 node 重新發布換算值；沒有上線的 node 先用自己的時鐘接續。
-- 沒有 SNTP 時維持現行行為（TSF 換算的 timecode），不影響多台對齊。
+- The time source keeps using ESPHome's `time:` component (`sntp` or `homeassistant`), opening the existing `time_id` (then master only) to nodes; on `on_time_sync`, pair the `gettimeofday()` µs value with the current TSF.
+- An online node works out `TOD = a + b·TSF` and shares it with all nodes (including the pure low-power build) through ESP-NOW settings sync; every node uses the same conversion values, so alignment between nodes still comes from TSF.
+- When SNTP is obtained again later, only the rate `b` is corrected, and "effective from a given TSF time" is specified so all nodes switch at the same net time.
+- When the hotspot restarts (TSF jump), an online node republishes the conversion values; a node that is not online continues with its own clock first.
+- With no SNTP, the current behavior (TSF-derived timecode) is kept and does not affect alignment between nodes.

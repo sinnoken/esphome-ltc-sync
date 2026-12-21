@@ -1,42 +1,42 @@
-# 上線前實測
+# Pre-launch hardware testing
 
-這份是量測方法：開發期的免元件接線、用 `ltc_compare.py` 做兩顆比對、示波器與序列埠 log。功能測試的項目、步驟與實測紀錄集中在 [functional-tests.md](functional-tests.md)。
+This page is the measurement method: component-free wiring for development, comparing two units with `ltc_compare.py`, oscilloscope and serial log. The functional test items, steps and measured records are collected in [functional-tests.md](functional-tests.md).
 
-## 需要的東西
+## What you need
 
-- 兩顆燒好 node 韌體的板子（同一份韌體即可，名稱會自動加 MAC 後綴）
-- 一台能錄立體聲的錄音機，或電腦的 line-in（48 kHz 以上）；手持錄音機可以接 Mac 當 USB 音效卡（雙聲道輸入），用 `ffmpeg -f avfoundation` 錄。錄音機的輸入要關掉 plug-in power，能選的話設成 line
-- 兩條衰減線（line level 版，見 [hardware.md](hardware.md)）；開發期只做功能測試時可以不用，見下方免元件接線
+- Two boards flashed with the node firmware (the same firmware is fine; the name gets a MAC suffix automatically)
+- A recorder that can record stereo, or a computer's line-in (48 kHz or higher); a handheld recorder can act as a USB sound card (two-channel input) on a Mac, recorded with `ffmpeg -f avfoundation`. Turn off plug-in power on the recorder input, and set it to line if you can choose
+- Two attenuation cables (line-level version, see [hardware.md](hardware.md)); not needed for development-stage functional tests only, see the component-free wiring below
 
-## 開發期的免元件接線（只做功能測試）
+## Component-free wiring for development (functional tests only)
 
-開發和功能測試時可以不接任何電阻電容，GPIO 直接進錄音機或電腦的 **line-in**：
+During development and functional tests you can connect no resistors or capacitors at all, with the GPIO going straight into the recorder's or computer's **line-in**:
 
-![開發用：GPIO 直接接 line-in](img/dev-test.png)
+![Development: GPIO straight into line-in](img/dev-test.png)
 
-- **不考慮雜訊、訊雜比和電平**，只確認功能：LTC 能不能解碼、兩顆是否同步、模式切換、設定同步、OTA。底噪、串音、準位等實體量測等電路穩定後統一做，要用正式的輸出級。
-- 只能接 **line 輸入**（3.3 V p-p 方波；削波不影響 LTC 解碼）。
-- **絕對不要接相機的 mic 輸入或任何有 plug-in power 的輸入**：2–5 V 的偏壓會灌進 GPIO。
-- 兩顆板子從同一台電腦或同一個 USB hub 供電，地線才是共用的。⚠️ 混合版插著電腦 USB 會一直保持上線（`usb_keeps_online`），要測省電模式時見 [functional-tests.md](functional-tests.md) 第 3–5 項的供電說明。
-- 沒接電池分壓（220 kΩ / 220 kΩ）時，Battery Voltage 的讀值是浮接的，沒有意義；**`ltc_gen:` 要加 `low_battery_cutoff: 0`、`low_battery_warning: 0`**，否則不接 USB 供電時可能被誤判沒電而停機。
-- 鎖定 LED 預設是閃燈（每 2 秒閃一下），不是恆亮；要恆亮設 `led_mode: steady`。
-- 只測一顆時接 Tip 就好。音訊參考軌模式的功能測試，用 PDM / SDM 腳取代 GPIO5。
+- **Noise, signal-to-noise ratio and level are not considered**; only function is checked: whether LTC decodes, whether the two units are in sync, mode switching, settings sync, OTA. Physical measurements such as noise floor, crosstalk and level are done together once the circuit is stable, using the real output stage.
+- Connect to a **line input** only (3.3 V p-p square wave; clipping does not affect LTC decoding).
+- **Never connect to a camera's mic input or any input with plug-in power**: the 2–5 V bias would be pushed into the GPIO.
+- Power both boards from the same computer or the same USB hub so that the grounds are shared. ⚠️ A hybrid unit plugged into a computer's USB stays online all the time (`usb_keeps_online`); to test low-power mode, see the power notes in items 3–5 of [functional-tests.md](functional-tests.md).
+- Without the battery divider (220 kΩ / 220 kΩ), the Battery Voltage reading floats and is meaningless; **add `low_battery_cutoff: 0` and `low_battery_warning: 0` to `ltc_gen:`**, otherwise the unit may be wrongly judged as out of battery and shut down when not powered by USB.
+- The lock LED blinks by default (a flash every 2 seconds) and is not steady; set `led_mode: steady` for steady.
+- To test only one unit, connecting just the Tip is enough. For functional tests of audio reference track mode, use a PDM / SDM pin instead of GPIO5.
 
-## 兩顆比對步驟
+## Two-unit comparison steps
 
-1. node A 接錄音機左聲道，node B 接右聲道。兩個聲道用**同一台**錄音機錄，錄音機自己的時脈誤差會互相抵銷。
-2. 開手機熱點，兩顆 node 開機，確認 LED 都亮（locked）。
-3. 開始錄音，一直錄到你想驗證的時間長度：
-   - 想驗證**定期對時**：錄 1–2 小時，看整段的最大誤差。
-   - 想驗證**只校正一次**：設 `resync_interval: 0s`，第 15 分鐘後**關掉熱點**，錄一整個工作天。最好帶到實際拍攝環境（溫度會變）。
-4. 分析：
+1. Connect node A to the recorder's left channel and node B to the right channel. Record both channels with **the same** recorder, so the recorder's own clock error cancels out.
+2. Turn on the phone hotspot, boot both nodes, and confirm both LEDs are on (locked).
+3. Start recording and keep recording for the length of time you want to verify:
+   - To verify **periodic sync**: record 1–2 hours and look at the maximum error over the whole run.
+   - To verify **calibrate once**: set `resync_interval: 0s`, **turn off the hotspot** after the 15th minute, and record a whole working day. Ideally take it to the real shooting environment (the temperature will change).
+4. Analysis:
 
    ```bash
    pip install numpy matplotlib
    python3 tools/ltc_compare.py recording.wav --plot offset.png --csv offset.csv
    ```
 
-   輸出範例：
+   Example output:
 
    ```
    recording.wav: 480.0 min at 48000 Hz
@@ -49,46 +49,46 @@
      (1 frame = 40000 us)
    ```
 
-5. 判斷：
-   - `matched frames` 接近 100 %：兩顆的幀號一致。
-   - `offset` 的範圍就是兩顆之間的同步誤差。兩顆對同一個參考，所以「單顆相對參考的誤差」大約是這個值的一半到 0.7 倍。
-   - `median` 不為 0 而且一直固定：是常數延遲，可以用 `output_offset_us` 修掉（例如 B 設 `-12`）。
-   - `trend` 換算成 ms/day，就是只校正一次時的實際飄移速度。
+5. Judging:
+   - `matched frames` close to 100 %: the frame numbers of the two units agree.
+   - The range of `offset` is the sync error between the two units. Both units follow the same reference, so the "error of a single unit relative to the reference" is roughly half to 0.7 times this value.
+   - A `median` that is not 0 and stays fixed is a constant delay, which can be fixed with `output_offset_us` (for example set `-12` on B).
+   - `trend` converted to ms/day is the actual drift rate when calibrating only once.
 
-## 單機檢查（示波器）
+## Single-unit check (oscilloscope)
 
-設定 `pps_pin`，每秒第 0 幀開始時輸出一個寬 1 幀的高電位。兩顆接示波器兩個通道、用 CH1 觸發，就能直接看到兩顆之間的時間差。
+Set `pps_pin` and it outputs a high level one frame wide at the start of frame 0 of every second. Connect two units to two oscilloscope channels and trigger on CH1 to see the time difference between the two units directly.
 
-## 序列埠 log
+## Serial log
 
-診斷資訊在 USB 序列埠：`esphome logs <yaml 檔>`（插著電腦 USB 時混合版會保持上線，HA / 網頁也看得到）。`power_mode: low_power` 的 node 平常沒有 Wi-Fi，只能看序列埠（插電腦 USB 會保持上線）。
-`timecode`、`ppm`、`sync_error`（每次對時量到的預測誤差）、`temperature` 會送到 HA 和網頁介面；ESPHome 2026.10 起不會印在序列埠的 DEBUG log 上，要在序列埠看，照 [functional-tests.md「看 log」](functional-tests.md#看-log) 加 `logger.log`。`sync_error` 長期在 ±200 µs 以內代表一切正常。
+Diagnostics are on the USB serial port: `esphome logs <yaml file>` (a hybrid unit plugged into a computer's USB stays online, so HA / the web page can see it too). A node with `power_mode: low_power` normally has no Wi-Fi and can only be seen on the serial port (plugging into a computer's USB keeps it online).
+`timecode`, `ppm`, `sync_error` (the prediction error measured at each sync) and `temperature` are sent to HA and the web interface; since ESPHome 2026.10 they are not printed in the serial DEBUG log, so to see them on the serial port, add `logger.log` as in [functional-tests.md "Reading logs"](functional-tests.md#reading-logs). A `sync_error` that stays within ±200 µs means everything is normal.
 
-不想改 YAML 加 `logger.log` 的話，在 `ltc_gen:` 設 `log_stats: 30s`（預設 `0s` = 關）就會每 30 秒在序列埠印一行狀態、timecode、ppm、對時誤差、相位誤差、溫度與溫度模型。
+If you do not want to edit the YAML to add `logger.log`, set `log_stats: 30s` in `ltc_gen:` (default `0s` = off) and it prints one line every 30 seconds on the serial port with the state, timecode, ppm, sync error, phase error, temperature and temperature model.
 
-`sync_state`（HA 的 Sync State）會顯示：
+`sync_state` (Sync State in HA) shows:
 
-| 字串 | 意思 |
+| String | Meaning |
 |---|---|
-| `waiting for hotspot` / `waiting for wifi` / `waiting for master`（時間來源 `espnow` 時，等基地台）/ `waiting for hotspot or base`（時間來源 `auto`） | 還沒對到時 |
-| `syncing` | 對時視窗進行中 |
-| `free-run (N min since sync)` | 省電中，自己跑，距上次對時 N 分鐘。時間來源 `auto` 且現在跟的是基地台時，後面多「, base」 |
-| `online, low power in N min` | 混合版上線中，N 分鐘後進省電 |
-| `online (always)` | `power_mode: always_online`，上線中且已對到時（不進省電） |
-| `online, waiting for sync` | 混合版上線中，還沒對到時。只有「熱點名稱未知、而且從沒對時成功過」時才不會進省電；已知名稱或對時成功過就照常進省電 |
-| `online (beacon sync)` | 一直連著 AP 的 node（`source: wifi`）正常運作 |
-| `wifi lost, free-run` | 一直連著 AP 的 node 失去 AP，自己跑 |
-| `base, own clock` | 基地台（`role: base`），自己當時鐘（從沒看過熱點，或沒有熱點名稱） |
-| `base, hotspot timeline` | 基地台，時鐘已校到熱點的時間軸，用熱點時間廣播 |
-| `base, hotspot lost, free-run` | 基地台，熱點消失，沿著熱點時間軸自己跑（不跳號） |
+| `waiting for hotspot` / `waiting for wifi` / `waiting for master` (when the time source is `espnow`, waiting for the base) / `waiting for hotspot or base` (time source `auto`) | not synced yet |
+| `syncing` | a sync window is in progress |
+| `free-run (N min since sync)` | in low power, free-running, N minutes since the last sync. When the time source is `auto` and it is currently following the base, ", base" is appended |
+| `online, low power in N min` | hybrid unit online, enters low power in N minutes |
+| `online (always)` | `power_mode: always_online`, online and already synced (does not enter low power) |
+| `online, waiting for sync` | hybrid unit online, not synced yet. It stays out of low power only when "the hotspot name is unknown and it has never synced successfully"; if the name is known or it has synced once, it enters low power as usual |
+| `online (beacon sync)` | a node that stays connected to an AP (`source: wifi`) is working normally |
+| `wifi lost, free-run` | a node that stays connected to an AP lost the AP and is free-running |
+| `base, own clock` | base (`role: base`) acting as its own clock (never saw a hotspot, or has no hotspot name) |
+| `base, hotspot timeline` | base whose clock is disciplined to the hotspot timeline, broadcasting with the hotspot time |
+| `base, hotspot lost, free-run` | base, hotspot gone, free-running along the hotspot timeline (no timecode jump) |
 
-HA 實體「Low Battery」（`low_battery:`，二元感測器）：電池低於 `low_battery_warning`（預設 3.5 V）時為 on，需要 `battery_pin`。相關 log（尚未實機測試）：
+The HA entity "Low Battery" (`low_battery:`, binary sensor): on when the battery is below `low_battery_warning` (default 3.5 V); requires `battery_pin`. Related logs (not yet tested on hardware):
 
-| log | 意思 |
+| log | Meaning |
 |---|---|
-| `Low battery: X V` | 低於警告電壓，Low Battery 變 on（回到警告電壓加 0.1 V 以上才清除） |
-| `Battery X V below Y V: LTC off, deep sleep (charge, then power cycle)` | 連續 3 次（間隔 5 秒）低於停機電壓，LTC 與 LED 關閉，進 deep sleep；要 reset 或重新接電才會醒 |
-| `No client connected for 300 s` | 混合版開機上線後 `online_idle_timeout` 內沒有 HA 連進來，進省電 |
-| `Timecode anchored to time of day (was off by N ms)` | `time_of_day`：起點與當天時刻差超過 2 幀，已重新對 |
+| `Low battery: X V` | below the warning voltage, Low Battery turns on (it clears only after the voltage returns to the warning voltage plus 0.1 V or more) |
+| `Battery X V below Y V: LTC off, deep sleep (charge, then power cycle)` | three consecutive readings (5 seconds apart) below the cutoff voltage; LTC and LED turn off and it enters deep sleep; it wakes only after a reset or reconnecting power |
+| `No client connected for 300 s` | a hybrid unit had no HA connection within `online_idle_timeout` after going online at boot, so it enters low power |
+| `Timecode anchored to time of day (was off by N ms)` | `time_of_day`: the start differed from the time of day by more than 2 frames and has been re-anchored |
 
-`source: auto` 與基地台備援已實作、尚未實機測試，上面這幾個字串還沒在實機上確認。基地台的 `log_stats` 行是「stats: <上面的狀態>, tc …」。
+`source: auto` and the base fallback are implemented but not yet tested on hardware, so the strings above have not been confirmed on hardware. The base's `log_stats` line is "stats: <the state above>, tc …".

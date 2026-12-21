@@ -1,91 +1,91 @@
-# 型號與角色
+# Models and roles
 
-> 2026-12-07 定案的命名與分工。硬體只分兩種，韌體只有一種，其他都是設定。實作狀態見文末。
+> Naming and division of labor settled on 2026-12-07. There are only two kinds of hardware and one firmware; everything else is configuration. See the end of the file for implementation status.
 
-## 硬體
+## Hardware
 
-| 型號 | 中文 | 是什麼 | 組成 |
-|---|---|---|---|
-| **Receiver** | 接收器 | 裝在每台相機 / 錄音機上，輸出 LTC（之後加參考音） | XIAO ESP32C3 + U.FL 天線 + 底板：LTC 輸出（mic / line）、麥克風直通、電池、LED、USB 與電池偵測；參考音的 9 顆被動元件預留，不需要時不焊 |
-| **Base** | 基地台 | 放在現場中央，廣播時間（之後加參考音）；常駐供電 | 只廣播時間：任何 ESP32，不用底板。廣播參考音：XIAO ESP32C3 + line-in（I2S ADC 模組或 S3 USB 主機，實作音訊時再定） |
-
-只有接收器需要做 PCB；所有接收器是同一塊板。
-
-## 韌體
-
-**只有一種韌體**，用設定決定角色與行為：
-
-| 設定 | 選項 | 說明 |
+| Model | What it is | Made of |
 |---|---|---|
-| 角色（`role`） | `receiver`（預設）/ `base`；舊名稱 `node` / `master` 仍可用 | 見下方「時間怎麼來」。每台各自，不同步；HA 的「Role」下拉選單；YAML 的值是第一次開機的預設值；改了存進這台的 flash，1 秒後自動重開機套用 |
-| 時間來源（`source`，接收器用） | `hotspot`（預設）/ `espnow`（基地台）/ `auto`（熱點優先、沒有熱點用基地台；尚未實機測試，所以預設仍是 `hotspot`）/ `wifi`（任何已連線的 AP，例如路由器） | 每台各自，不同步；HA 的「Time Source」下拉選單；同樣改了就重開機套用 |
-| 電源（`power_mode`） | `hybrid`（預設：開機上線 N 分鐘後省電，預設 30 分）/ `always_online`（一直上線）/ `low_power`（不上線） | 取代原本的混合版、online 版、純省電版；每台各自，不同步，HA 的「Power Mode」下拉選單 |
-| 輸出準位 | mic / line | 每台各自，不同步 |
-| fps、對時間隔、上線時間 | — | 全組同步 |
-| 參考音 | 開 / 關、輸出模式 1 / 2、播第幾軌 | 之後實作 |
+| **Receiver** | Mounted on each camera / recorder, outputs LTC (reference audio later) | XIAO ESP32C3 + U.FL antenna + carrier board: LTC output (mic / line), microphone passthrough, battery, LED, USB and battery detection; the 9 passive parts for reference audio are reserved and not soldered when not needed |
+| **Base** | Placed at the center of the venue, broadcasts the time (reference audio later); permanently powered | Time broadcast only: any ESP32, no carrier board. Reference audio broadcast: XIAO ESP32C3 + line-in (I2S ADC module or S3 USB host, decided when audio is implemented) |
 
-## 時間怎麼來（第 2 步，已實作、已編譯，尚未實機測試）
+Only the receiver needs a PCB; all receivers use the same board.
 
-> 以下行為已經寫進程式，也通過編譯，**還沒有在實機測試**（測試項目見 [functional-tests.md](functional-tests.md) 第 14–16 項）。接收器的 `source: auto` 是選用的，預設仍是 `hotspot`，實機測試通過之前不改預設。ESP-NOW 接收器和熱點接收器一樣有 `power_mode`：上線時在熱點的頻道聽基地台，省電時用自己的無線電聽（頻道用上線時學到的，沒有就用 `channel:`，再沒有就是 1）。
+## Firmware
 
-- **接收器（`source: auto`）**：每個對時窗同時聽手機熱點的 beacon（TSF）與基地台的 ESP-NOW 廣播。
-  - 窗內只要收到一筆熱點 beacon，這一窗就只用熱點；沒有熱點才用基地台。
-  - 時間軸跟著來源：熱點 → 這一組同步的設定（`start_timecode` / 同步來的起點、fps）；基地台 → 基地台廣播的內容。兩者之間切換會讓 timecode 跳一次。
-  - 沒有熱點時的頻道：上次熱點的頻道，沒有就用 `channel:`，再沒有就是 1。跟著基地台時，只有每第 6 個對時窗才去掃一次熱點（一次掃描約 2 秒）。
-  - 都聽不到 → 靠自己學到的頻率與溫度補償繼續走（現有行為）。
-- **基地台（`role: base`）**：
-  - 有熱點（ESPHome：Wi-Fi 連著熱點；或用自己的無線電依名稱找到）→ 把自己的時鐘校到熱點的時間軸（像接收器一樣跑對時窗，ESP-NOW 廣播照常），並用熱點時間廣播；記住熱點名稱與頻道。跟著基地台和跟著熱點的接收器在同一條時間軸上。在熱點時間軸上，基地台參與設定同步（它改的 fps 會存起來並同步，Jam 讓全組重新開始）；有 `time_id`（SNTP）且這一組還沒有起點時，一次性把起點設成當地時刻。
-  - 熱點之後消失 → 沿熱點時間軸 free-run，不跳號。
-  - 開機後從沒看過熱點 → 自己當時鐘（和以前相同），在上次熱點的頻道（沒有就 `channel:`，再沒有就 1）廣播。
-  - ESPHome 基地台 30 秒沒有 Wi-Fi 連線 → 關掉 Wi-Fi 元件（掃描中的 Wi-Fi 會一直換頻道）、用自己的無線電廣播；之後每 60 秒依名稱被動掃一次熱點（廣播暫停約 2 秒）。找到 → ESPHome 重新連線（Home Assistant 也回來）；原生韌體在自己的無線電上跟著熱點。
-  - 第一次從自己的時鐘換到熱點時間軸：基地台的 LTC 輸出暫停到第一個對時窗成功（約 12 秒），全組跳號一次（只會有一條時間軸；2026-12-07 使用者確認），接收器自動重新配對（新的廣播 session）。
-  - 沒有任何熱點名稱（沒設、也沒學到）→ 從不掃描，行為就是原本的 master（`examples/ltc-master.yaml` 現在就是這樣）。
-- 已知限制：接收器聽得到熱點、基地台卻聽不到（而且基地台開機後從沒看過熱點）時，全組分成兩條時間軸，直到基地台找到熱點；基地台請放在收得到熱點的地方。
+**There is only one firmware**; configuration decides the role and behavior:
 
-## 對外的兩種用法
+| Setting | Options | Description |
+|---|---|---|
+| Role (`role`) | `receiver` (default) / `base`; the old names `node` / `master` still work | See "Where the time comes from" below. Per unit, not synced; the "Role" drop-down in HA; the YAML value is the default for the first boot; a change is stored in this unit's flash and applied by an automatic reboot after 1 second |
+| Time source (`source`, for receivers) | `hotspot` (default) / `espnow` (base) / `auto` (hotspot first, base when there is no hotspot; not yet tested on hardware, so the default is still `hotspot`) / `wifi` (any connected AP, for example a router) | Per unit, not synced; the "Time Source" drop-down in HA; a change also reboots to apply |
+| Power (`power_mode`) | `hybrid` (default: online for N minutes after boot, then low power, default 30 min) / `always_online` (always online) / `low_power` (never online) | Replaces the old hybrid, online and low-power-only versions; per unit, not synced, the "Power Mode" drop-down in HA |
+| Output level | mic / line | Per unit, not synced |
+| fps, sync interval, online time | — | Synced across the group |
+| Reference audio | on / off, output mode 1 / 2, which track to play | To be implemented later |
 
-- **手機模式**：接收器 × N，加一支開熱點的手機。iPhone 沒有裝置連著時可能收起熱點：讓手機停在熱點畫面，或把一台接收器的 Power Mode 設成 `always_online`。
-- **基地台模式**：接收器 × N，加一台基地台；有手機熱點時基地台當備援，沒有手機時基地台當時鐘。要參考音就用有 line-in 的基地台。
+## Where the time comes from (step 2, implemented and compiled, not yet tested on hardware)
 
-## 和現有檔案的對應（過渡期）
+> The behavior below is written into the code and compiles, but has **not been tested on hardware** (see items 14–16 in [functional-tests.md](functional-tests.md) for the test items). The receiver's `source: auto` is optional and the default is still `hotspot`; the default will not change until the hardware tests pass. An ESP-NOW receiver has `power_mode` just like a hotspot receiver: while online it listens for the base on the hotspot's channel; in low power it listens with its own radio (the channel learned while online, otherwise `channel:`, otherwise 1).
 
-| 現在 | 之後 |
+- **Receiver (`source: auto`)**: every sync window listens for both the phone hotspot's beacon (TSF) and the base's ESP-NOW broadcast.
+  - If a hotspot beacon is received in the window, that window uses only the hotspot; the base is used only when there is no hotspot.
+  - The timeline follows the source: hotspot → this group's synced settings (`start_timecode` / the synced start, fps); base → what the base broadcasts. Switching between the two makes the timecode jump once.
+  - Channel when there is no hotspot: the channel of the last hotspot, otherwise `channel:`, otherwise 1. While following the base, it scans for the hotspot only every 6th sync window (one scan takes about 2 seconds).
+  - If neither can be heard → it keeps running on the frequency and temperature compensation it has learned (existing behavior).
+- **Base (`role: base`)**:
+  - With a hotspot (ESPHome: Wi-Fi connected to the hotspot; or found by name with its own radio) → it disciplines its own clock to the hotspot's timeline (runs sync windows like a receiver, ESP-NOW broadcasts continue as usual) and broadcasts using the hotspot time; it remembers the hotspot name and channel. Receivers following the base and receivers following the hotspot are on the same timeline. On the hotspot timeline the base takes part in settings sync (an fps it changes is stored and synced, and Jam restarts the whole group); if `time_id` (SNTP) is set and the group has no start yet, it sets the start to the local time of day once.
+  - Hotspot later disappears → free-run along the hotspot timeline, no timecode jump.
+  - Never saw a hotspot after boot → it acts as its own clock (as before) and broadcasts on the last hotspot's channel (otherwise `channel:`, otherwise 1).
+  - ESPHome base with no Wi-Fi connection for 30 seconds → turns off the Wi-Fi component (a scanning Wi-Fi keeps changing channels) and broadcasts with its own radio; after that it passively scans for the hotspot by name every 60 seconds (broadcast pauses for about 2 seconds). When found → ESPHome reconnects (Home Assistant comes back too); the native firmware follows the hotspot on its own radio.
+  - The first switch from its own clock to the hotspot timeline: the base's LTC output pauses until the first sync window succeeds (about 12 seconds) and the whole group jumps once (there is only ever one timeline; confirmed by the user on 2026-12-07), and receivers re-pair automatically (new broadcast session).
+  - With no hotspot name at all (not set and not learned) → it never scans and behaves as the original master (`examples/ltc-master.yaml` is exactly this now).
+- Known limitation: when a receiver can hear the hotspot but the base cannot (and the base has never seen the hotspot since boot), the group is split into two timelines until the base finds the hotspot; place the base where it can receive the hotspot.
+
+## Two ways to use it
+
+- **Phone mode**: N receivers plus a phone with its hotspot on. An iPhone may shut down the hotspot when no device is connected: keep the phone on the hotspot screen, or set one receiver's Power Mode to `always_online`.
+- **Base mode**: N receivers plus one base; with a phone hotspot the base is a backup, without a phone the base is the clock. For reference audio use a base with line-in.
+
+## Mapping to existing files (transition)
+
+| Now | Later |
 |---|---|
-| `ltc-node.yaml` | 唯一的產品 YAML（預設 `power_mode: hybrid`）；之後接收器 / 基地台用設定切換 |
-| `ltc-node-lowpower.yaml`（純省電版） | 已移除（2026-12-07），改用 `power_mode: low_power` |
-| `ltc-node-online.yaml`（online 版） | 已移除（2026-12-07），改用 `power_mode: always_online`（舊檔用 `source: wifi`；接手機熱點時效果相同） |
-| `examples/ltc-node-espnow.yaml` | 已移除（2026-12-07），改用 `ltc-node.yaml` 的 Time Source 選 `espnow` |
-| `examples/ltc-master-wifi.yaml` | 已移除（2026-12-07），改用 `ltc-node.yaml` 的 Role 選 `base`（`time_id: sntp_time`，SNTP 對上時間後 timecode 錨定當地時刻） |
-| `examples/ltc-master.yaml` | 暫時保留：沒有熱點、固定頻道的基地台（原版 ESP32，不接 `wifi:`）。實機測試通過之前保留為範例，之後併入 `ltc-node.yaml` |
+| `ltc-node.yaml` | The only product YAML (default `power_mode: hybrid`); later the receiver / base are switched by configuration |
+| `ltc-node-lowpower.yaml` (low-power-only version) | Removed (2026-12-07); use `power_mode: low_power` |
+| `ltc-node-online.yaml` (online version) | Removed (2026-12-07); use `power_mode: always_online` (the old file used `source: wifi`; the effect is the same when connected to a phone hotspot) |
+| `examples/ltc-node-espnow.yaml` | Removed (2026-12-07); use Time Source `espnow` in `ltc-node.yaml` |
+| `examples/ltc-master-wifi.yaml` | Removed (2026-12-07); use Role `base` in `ltc-node.yaml` (`time_id: sntp_time`; once SNTP has the time, the timecode is anchored to the local time of day) |
+| `examples/ltc-master.yaml` | Kept for now: a base with no hotspot and a fixed channel (original ESP32, no `wifi:`). Kept as an example until the hardware tests pass, then merged into `ltc-node.yaml` |
 
-舊 YAML 已刪除，不再保留。
+The old YAML files are deleted and are not kept.
 
-## 兩種韌體
+## Two firmwares
 
-同一個 repo 有兩種韌體建置，用資料夾區分，不是分支：
+The same repo has two firmware builds, separated by folder, not by branch:
 
-- ESPHome 版：根目錄 YAML 與 `examples/`（目前只剩 `ltc-master.yaml` 和 `secrets.example.yaml`），元件在 `components/ltc_gen/`。
-- 原生 ESP-IDF 版：`firmware/idf/`，不用 ESPHome，設定走 Kconfig（見該資料夾的 README，目前是骨架）。
+- ESPHome build: the root YAML and `examples/` (currently only `ltc-master.yaml` and `secrets.example.yaml`), with the component in `components/ltc_gen/`.
+- Native ESP-IDF build: `firmware/idf/`, no ESPHome, configuration through Kconfig (see the README in that folder; currently a skeleton).
 
-共用的核心（`ltc_core.h`、`ltc_params.h`，以及之後的裝置層）都留在 `components/ltc_gen/`，
-因為 ESPHome 從那裡抓 external component；原生版以相對路徑引用，不複製。
-兩種韌體用同一個 sync group 雜湊與 ESP-NOW 封包，可以在同一群組互通。
+The shared core (`ltc_core.h`, `ltc_params.h`, and later the device layer) stays in `components/ltc_gen/`,
+because ESPHome fetches the external component from there; the native build references it by relative path and does not copy it.
+Both firmwares use the same sync group hash and ESP-NOW packets, so they interoperate in the same group.
 
-## 發版
+## Releases
 
-- **韌體依晶片分檔**：功能、角色、電源模式與腳位都是設定，所以韌體檔只跟晶片有關。每個 `v*` tag 的 Release 附 `ltc-node-<平台>-<晶片>-<tag>` 系列檔案（平台：`esphome`、`idf`），並附兩份 ESP Web Tools manifest。目前只有 `esp32c3`；S3、經典 ESP32 等有硬體時才加，加一顆晶片只要在 `release.yml` 兩個 matrix 各加一行（manifest 與 Release 說明自動帶出）。
-- **硬體另外發版**：PCB 與外殼用 `hw-*` tag（例如 `hw-carrier-v0.4`），手動執行 *Actions → Hardware release*，附 `<tag>-pcb.zip`、`<tag>-enclosure.zip`，說明寫對應的板子設定檔與最低韌體版本。
-- **板子設定檔連接兩者**：[`boards/`](../boards/README.md) 的 JSON 是腳位與板上功能的局部設定檔。硬體改版（腳位變動）就新增一個設定檔，不需要重編韌體。
-- 發版步驟：韌體見 CLAUDE.md（更新 `project_version`、CHANGELOG，再執行 *Actions → Release*）；硬體見上。
+- **Firmware is split by chip**: features, roles, power modes and pins are all configuration, so firmware files depend only on the chip. Each `v*` tag's Release attaches `ltc-node-<platform>-<chip>-<tag>` files (platform: `esphome`, `idf`), plus two ESP Web Tools manifests. Currently only `esp32c3`; S3, classic ESP32 and others are added when there is hardware, and adding a chip takes one line in each of the two matrices in `release.yml` (the manifest and the Release notes follow automatically).
+- **Hardware is released separately**: PCB and enclosure use `hw-*` tags (for example `hw-carrier-v0.4`); run *Actions → Hardware release* by hand, which attaches `<tag>-pcb.zip` and `<tag>-enclosure.zip`, and the notes give the matching board profile and the minimum firmware version.
+- **Board profiles connect the two**: the JSON files in [`boards/`](../boards/README.md) are partial profiles of the pins and on-board features. A hardware revision (pin change) adds a new profile and does not need a firmware rebuild.
+- Release steps: for firmware see CLAUDE.md (update `project_version` and CHANGELOG, then run *Actions → Release*); for hardware see above.
 
-## 實作狀態
+## Implementation status
 
-- [x] 移除熱點保持器（2026-12-07）。
-- [x] Always Online 設定與開關（2026-12-07，`1a8ff3b`）；之後改成 `power_mode`（見下）。
-- [x] 第 1 步：純省電版、online 版併入（改成設定；兩份舊 YAML 已刪除）（2026-12-07，`17f75fb`）。
-- [x] 電源模式 `power_mode`（hybrid / low_power / always_online，每台各自存 flash、可隨時改；HA 的「Power Mode」取代「Always Online」開關）；鎖定 LED（`led_pin`）與電池電壓（`battery_pin` / `battery_voltage`）搬進元件，原生韌體共用（2026-12-07；尚未實機驗證）。參數表集中在 `ltc_settings.h`。
-- [x] 角色與時間來源改成每台各自的執行時設定（`role`：receiver / base；`source`：hotspot / espnow / wifi；HA 的「Role」、「Time Source」；改了存 flash 並在 1 秒後重開機套用）；ESP-NOW 接收器有和熱點接收器一樣的 `power_mode`（上線時在熱點頻道聽基地台，省電時用自己的無線電）；混合版上線但連不到 Wi-Fi 滿 2 分鐘就進省電去對時；`time_id` 不限角色；移除 `examples/ltc-node-espnow.yaml`、`examples/ltc-master-wifi.yaml`（2026-12-07；尚未實機驗證）。
-- [x] 第 2 步（2026-12-07；已編譯，尚未實機驗證）：接收器 `source: auto`（同一窗聽熱點與基地台、熱點優先、沒有熱點不換頻道、跟著基地台時每第 6 窗掃一次熱點）；基地台跟隨熱點並用熱點時間廣播（沒有熱點時自己當時鐘、用上次熱點頻道 / `channel:` / 1）；基地台在熱點時間軸上參與設定同步（fps 會保留）；ESPHome 基地台 30 秒沒有 Wi-Fi 就關掉 Wi-Fi 元件、之後每 60 秒找一次熱點。
-- [ ] 第 2 步的實機測試：關熱點 → 接收器改跟基地台（跳一次）→ 熱點回來切回；基地台沒有熱點時當時鐘、熱點出現後全組跳一次；熱點消失後基地台沿用時間軸。
-- [ ] 第 2 步：`examples/ltc-master.yaml` 併入 `ltc-node.yaml`（實機測試通過後再做，現在保留為範例）。
-- [ ] 待定：熱點重開（TSF 歸零）時，基地台是否維持原時間軸，讓 timecode 不跳號（可能順便解決「熱點重開會跳號」）。
+- [x] Removed the hotspot keeper (2026-12-07).
+- [x] Always Online setting and switch (2026-12-07, `1a8ff3b`); later changed to `power_mode` (see below).
+- [x] Step 1: the low-power-only and online versions merged in (as configuration; the two old YAML files deleted) (2026-12-07, `17f75fb`).
+- [x] Power mode `power_mode` (hybrid / low_power / always_online, stored per unit in flash, changeable at any time; HA's "Power Mode" replaces the "Always Online" switch); the lock LED (`led_pin`) and battery voltage (`battery_pin` / `battery_voltage`) moved into the component and shared with the native firmware (2026-12-07; not yet verified on hardware). The parameter table is in `ltc_settings.h`.
+- [x] Role and time source changed to per-unit run-time settings (`role`: receiver / base; `source`: hotspot / espnow / wifi; "Role" and "Time Source" in HA; a change is stored in flash and applied by a reboot after 1 second); an ESP-NOW receiver has the same `power_mode` as a hotspot receiver (while online it listens for the base on the hotspot channel, in low power it uses its own radio); a hybrid unit that is online but cannot connect to Wi-Fi for 2 minutes enters low power to sync; `time_id` is not limited by role; removed `examples/ltc-node-espnow.yaml` and `examples/ltc-master-wifi.yaml` (2026-12-07; not yet verified on hardware).
+- [x] Step 2 (2026-12-07; compiled, not yet verified on hardware): receiver `source: auto` (listens for hotspot and base in the same window, hotspot first, no channel change when there is no hotspot, scans for the hotspot every 6th window while following the base); the base follows the hotspot and broadcasts with the hotspot time (acts as its own clock when there is no hotspot, using the last hotspot channel / `channel:` / 1); the base takes part in settings sync on the hotspot timeline (fps is kept); an ESPHome base turns off the Wi-Fi component after 30 seconds without Wi-Fi and looks for the hotspot every 60 seconds.
+- [ ] Hardware test of step 2: turn off the hotspot → receivers switch to following the base (one jump) → hotspot returns and they switch back; a base with no hotspot acts as the clock, and when a hotspot appears the whole group jumps once; after the hotspot disappears the base keeps using the timeline.
+- [ ] Step 2: merge `examples/ltc-master.yaml` into `ltc-node.yaml` (after the hardware tests pass; kept as an example for now).
+- [ ] Open: when the hotspot restarts (TSF resets to zero), should the base keep the original timeline so the timecode does not jump (this might also solve "a hotspot restart makes the timecode jump").

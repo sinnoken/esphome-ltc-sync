@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Hardware test runner: serial-log driven checks for docs/functional-tests.md.
 
-Two separate tracks (see "統一實測階段" in docs/functional-tests.md):
+Two separate tracks (see "unified hardware test phase" in docs/functional-tests.md):
 
   fw  firmware functional tests, recorded per firmware version
         batch F1: two bare XIAO ESP32C3 + phone hotspot + Mac (scripted)
@@ -182,7 +182,7 @@ TESTS.append(T("19", "沒人連線 5 分鐘進省電", "fw", "F1", 8, [
     P("現在在 5 分鐘內連上 B 的網頁 / HA 並改設定，然後按 Enter（程式接著觀察 6 分鐘）。", mark=True),
     N("B", r"No client connected for", 360, label="B 有人用，不提早進省電"),
     NOTE("手動項目：`online_idle_timeout: 0s`（功能關閉）要改 YAML 重燒，不在腳本內。"),
-], requires="smoke 之後立刻跑（同一次開機）", long=True, doc="#19-沒人連線-5-分鐘進省電"))
+], requires="smoke 之後立刻跑（同一次開機）", long=True, doc="#19-no-client-for-5-minutes-goes-to-low-power"))
 
 TESTS.append(T("19b", "沒人連線：always_online 與 USB 不進省電", "fw", "F1", 8, [
     P("B 重設後上線（程式做）；你在 B 的網頁 / HA 把 Power Mode 選成 always_online，然後關掉網頁 / HA，按 Enter。"),
@@ -192,14 +192,14 @@ TESTS.append(T("19b", "沒人連線：always_online 與 USB 不進省電", "fw",
     N("B", r"No client connected for|" + LOWPOWER, 360, label="B 5 分鐘後仍保持上線"),
     P("在 B 的網頁 / HA 按「Enter Low Power」把模式改回 hybrid，按 Enter。"),
     X("B", r"Power mode: hybrid", 15), X("B", LOWPOWER, 20, rel="prev"),
-], requires="19 之後；USB 不保持上線的韌體（usb_keeps_online: false）", long=True, doc="#19-沒人連線-5-分鐘進省電"))
+], requires="19 之後；USB 不保持上線的韌體（usb_keeps_online: false）", long=True, doc="#19-no-client-for-5-minutes-goes-to-low-power"))
 
 TESTS.append(T("10", "log_stats 狀態行", "fw", "F1", 2, [
     X("A", STATS_FULL, 60, label="A 狀態行格式"),
     IV("A", r"^.*stats: ", 4, 8.0, 12.0, 60, label="A 間隔約 10 s（建置設 log_stats: 10s）"),
     IV("B", r"^.*stats: ", 4, 8.0, 12.0, 60, label="B 間隔約 10 s"),
     ASK("狀態行的 ppm / sync err / 溫度和網頁 / HA 的感測器數值大致一致嗎？", soft=True),
-], requires="任一台上線、已鎖定（smoke 之後）", doc="#10-log_stats-狀態行"))
+], requires="任一台上線、已鎖定（smoke 之後）", doc="#10-log_stats-status-line"))
 
 TESTS.append(T("5", "設定同步（regression）", "fw", "F1", 20, [
     P("兩塊都上線（需要網頁 / HA 連線；各自重設後 5 分鐘內連上）。在 A 的網頁 / HA 把 Frame Rate 改成 30，按 Enter。"),
@@ -211,7 +211,7 @@ TESTS.append(T("5", "設定同步（regression）", "fw", "F1", 20, [
     P("重設 B（程式做）：預期讀回同步設定。"),
     R("B"), X("B", r"Restored synced settings rev \d+ \(fps 24\)", 20, label="B 重開機後設定還在"),
     P("在 A 的網頁 / HA 把 Frame Rate 改回 25（以免影響後面的測試），按 Enter。"),
-], requires="A、B 同一個 sync group、settings_sync 開", long=True, doc="#5-設定同步"))
+], requires="A、B 同一個 sync group、settings_sync 開", long=True, doc="#5-settings-sync"))
 
 TESTS.append(T("R1", "ESP-NOW 對時（A 基地台、B espnow 接收器；regression）", "fw", "F1", 6, [
     P("在 A 的網頁 / HA 把 Role 選成 base（會自動重開機），按 Enter。"),
@@ -221,7 +221,7 @@ TESTS.append(T("R1", "ESP-NOW 對時（A 基地台、B espnow 接收器；regres
     X("B", r"Time source: espnow \(applied after restart\)", 15), X("B", BOOT, 30, rel="prev"),
     X("B", SYNCED, 120, label="B 聽到基地台並鎖定"),
     X("B", r"stats: .*locked yes", 120, label="B locked yes"),
-], requires="A、B 上線，手機熱點開著", doc="#r1-esp-now-對時"))
+], requires="A、B 上線，手機熱點開著", doc="docs/test-results/2026-12-06.md#r1-esp-now-sync"))
 
 TESTS.append(T("12", "Role / Time Source 切換", "fw", "F1", 15, [
     NOTE("接續 R1：A = base、B = espnow。"),
@@ -241,7 +241,7 @@ TESTS.append(T("12", "Role / Time Source 切換", "fw", "F1", 15, [
     R("A"), X("A", r"Restored synced settings rev \d+ \(fps 24\)", 40, soft=True, label="基地台重開機後保留"),
     P("在 A 的網頁 / HA 把 Frame Rate 改回 25，按 Enter。"),
 ], requires="R1 之後（A base、B espnow，手機熱點開）；結束時 A base、B hotspot", long=True,
-    doc="#12-role--time-source-切換"))
+    doc="#12-role--time-source-switching"))
 
 TESTS.append(T("11", "對時視窗提早結束", "fw", "F1", 10, [
     P("B 按「Enter Low Power」，按 Enter 後觀察 6 分鐘。"),
@@ -252,7 +252,7 @@ TESTS.append(T("11", "對時視窗提早結束", "fw", "F1", 10, [
     X("B", r"Sync window closed after (\d+) ms: \d+ samples, ok", 720, rel="mark", save="wl", abs_max=2500,
       label="常規對時窗提早結束（<= 2.5 s，DEBUG log）"),
 ], requires="B 已鎖定（12 之後）；開機第一窗要 erase flash 後重燒才測得到，不在腳本內", long=True,
-    doc="#11-對時視窗提早結束"))
+    doc="#11-sync-window-ends-early"))
 
 TESTS.append(T("9", "Power Mode：always_online 與 hybrid", "fw", "F1", 15, [
     P("兩塊都上線（各自重設後連上網頁 / HA）。在 A 把「Online Time After Power-on」調成 5（分鐘），再把 Power Mode 選成 always_online，按 Enter。"),
@@ -283,7 +283,7 @@ TESTS.append(T("13", "連不到 Wi-Fi 滿 2 分鐘進省電", "fw", "F1", 12, [
     P("打開手機熱點；在 B 按「Enter Low Power」（改回 hybrid），按 Enter。"),
     X("B", r"Power mode: hybrid", 30),
 ], requires="B 上線、已鎖定；USB 不保持上線的韌體（插 USB 那一條用 always_online 取代）", long=True,
-    doc="#13-連不到-wi-fi-滿-2-分鐘進省電"))
+    doc="#13-low-power-after-2-minutes-without-wi-fi"))
 
 TESTS.append(T("14", "接收器 auto：熱點與基地台切換", "fw", "F1", 20, [
     P("A 是 base、跟著手機熱點（狀態「base, hotspot timeline」）。在 B 把 Time Source 選成 auto，按 Enter。"),
@@ -294,7 +294,7 @@ TESTS.append(T("14", "接收器 auto：熱點與基地台切換", "fw", "F1", 20
     X("B", r"Time source: following the base \(ESP-NOW\)", 900, label="熱點消失後改跟基地台"),
     X("B", r"free-run \(\d+ min since sync, base\)", 300, label="Sync State 後面有 , base", soft=True),
 ], requires="12 之後（A base、B hotspot、熱點開）；結束時熱點關著", long=True,
-    doc="#14-接收器-auto熱點與基地台切換"))
+    doc="#14-receiver-auto-hotspot-and-base-switching"))
 
 TESTS.append(T("16", "基地台：熱點消失後沿用時間軸", "fw", "F1", 16, [
     NOTE("接續 14：熱點關著，A 是 base。"),
@@ -304,7 +304,7 @@ TESTS.append(T("16", "基地台：熱點消失後沿用時間軸", "fw", "F1", 1
     X("A", r"Base: hotspot found, reconnecting|Base: following the hotspot timeline", 360, soft=True,
       label="A 熱點回來後重新跟熱點"),
     X("B", r"Time source: following the hotspot", 900, label="B（auto）回到跟熱點（14 的第 4 步）", soft=True),
-], requires="14 之後（熱點關著）；結束時熱點開著", long=True, doc="#16-基地台熱點消失後沿用時間軸"))
+], requires="14 之後（熱點關著）；結束時熱點開著", long=True, doc="#16-base-keep-the-timeline-after-the-hotspot-disappears"))
 
 TESTS.append(T("15", "基地台：沒有熱點時當時鐘、熱點出現後切換（全組跳一次）", "fw", "F1", 12, [
     P("關掉手機熱點，按 Enter（程式會重設 A）。B 保持 auto。"),
@@ -318,7 +318,7 @@ TESTS.append(T("15", "基地台：沒有熱點時當時鐘、熱點出現後切�
     X("A", r"stats: base, hotspot timeline", 60, rel="prev", label="Sync State: base, hotspot timeline"),
     NOTE("手動項目：沒有熱點名稱的基地台（examples/ltc-master.yaml）不掃描，需要另一份韌體，不在腳本內。"),
 ], requires="14、16 之後（A base、B auto）；結束時熱點開著", long=True,
-    doc="#15-基地台沒有熱點時當時鐘熱點出現後切換全組跳一次"))
+    doc="#15-base-act-as-clock-without-a-hotspot-switch-when-the-hotspot-appears-whole-group-jumps-once"))
 
 TESTS.append(T("20", "時刻當 timecode（熱點模式）", "fw", "F1", 15, [
     P("兩塊都換成 `time_of_day: \"true\"` 的韌體（本機 YAML 設 timezone 和 Mac 相同），熱點開著、能上網（SNTP）。按 Enter 後程式重設兩塊。"),
@@ -329,7 +329,7 @@ TESTS.append(T("20", "時刻當 timecode（熱點模式）", "fw", "F1", 15, [
     X("A", r"Timecode anchored to time of day", 360, soft=True, label="熱點重開後重新對時刻（偏差 > 2 幀才會印）"),
     TOD("A", 1.5), TOD("B", 1.5),
     NOTE("手動項目：兩塊接錄音機對齊、跨午夜、跑數小時、auto 接收器不自己對時刻，見 #20。"),
-], requires="time_of_day 韌體；這一項最後要刷回一般韌體", long=True, doc="#20-時刻當-timecode熱點模式"))
+], requires="time_of_day 韌體；這一項最後要刷回一般韌體", long=True, doc="#20-time-of-day-as-timecode-hotspot-mode"))
 
 TESTS.append(T("9b", "Power Mode：low_power（最後做，沒有 USB 保持上線就回不來）", "fw", "F1", 10, [
     P("B 上線；在 B 把 Power Mode 選成 low_power，按 Enter。⚠️ 之後 B 不再自己上線，要回 hybrid 得用 --erase-all 重燒（或用 usb_keeps_online: true 的韌體插 USB）。"),
@@ -350,13 +350,13 @@ TESTS.append(T("1", "LTC 輸出（各 fps）", "fw", "F2", 15, [
     CMP("1-29.97", "fps 29.97 DF", fps=29.97, pair=False),
     P("Frame Rate 改 30，錄 1 分鐘。"),
     CMP("1-30", "fps 30", fps=30, pair=False),
-], requires="錄音介面或立體聲錄音機；不需要序列埠", doc="#1-ltc-輸出"))
+], requires="錄音介面或立體聲錄音機；不需要序列埠", doc="#1-ltc-output"))
 
 TESTS.append(T("3", "兩顆同步（錄 30 分鐘以上）", "fw", "F2", 45, [
     P("A 接左聲道、B 接右聲道，用同一台錄音機。板子用行動電源 / 電池供電（不接電腦 USB，省電模式才會生效），共地靠音訊線。錄 >= 30 分鐘，存成 WAV。"),
     CMP("3", "兩顆同步", fps=25, min_match=99.0, max_p2p=15000, warn_p2p=1000),
     ASK("對照 serial log 的「Saved temperature model」時間點，offset 沒有尖峰或掉幀？（沒有 log 就略過）", soft=True),
-], requires="錄音機；LT-3 / LT-5", long=True, doc="#3-兩顆同步"))
+], requires="錄音機；LT-3 / LT-5", long=True, doc="#3-two-nodes-in-sync"))
 
 TESTS.append(T("4", "混合版切換：上線 -> 省電 -> 插 USB 回上線", "fw", "F2", 45, [
     P("可和第 3 項同時錄。B 開機上線，按「Enter Low Power」（或等 online_timeout）進省電，錄音繼續；最後插上電腦 USB 資料線。"),
@@ -365,7 +365,7 @@ TESTS.append(T("4", "混合版切換：上線 -> 省電 -> 插 USB 回上線", "
     X("B", r"Going online \(Wi-Fi, API, OTA\)", 60, soft=True,
       label="插 USB 後回到上線（開序列埠會重設板子，看到的也可能是開機 log）"),
     ASK("省電期間 HA 顯示 B 離線？", soft=True),
-], requires="錄音機；用 usb_keeps_online: true 的韌體（預設）；最後一步才接 USB", long=True, doc="#4-混合版切換"))
+], requires="錄音機；用 usb_keeps_online: true 的韌體（預設）；最後一步才接 USB", long=True, doc="#4-hybrid-switching"))
 
 # ---- firmware track, batch F3: audio reference track step 2 (bare XIAO, no analog circuit) ----
 TESTS.append(T("AU1", "音訊：基地台送測試訊號、接收器開始播放", "fw", "F3", 6, [
@@ -383,7 +383,7 @@ TESTS.append(T("AU1", "音訊：基地台送測試訊號、接收器開始播放
     N("A", AU_BAD, 30, label="A 沒有音訊錯誤"),
     X("B", r"audio rx: playing .*click ([-+]\d+) smp", 60, save="click", soft=True,
       label="解碼後 click 相對取樣索引的位移（編解碼延遲，記錄）"),
-], requires="兩塊相同韌體；A 基地台、B 接收器；同一個熱點（或基地台與 B 同頻道）", doc="#批次-f3音訊參考軌第-2-步裸-xiao不需要類比電路"))
+], requires="兩塊相同韌體；A 基地台、B 接收器；同一個熱點（或基地台與 B 同頻道）", doc="#batch-f3-audio-reference-track-step-2-bare-xiao-no-analog-circuit-needed"))
 
 TESTS.append(T("AU2", "音訊：10 分鐘統計（掉包、超過 D、解碼負擔、LTC 不受影響）", "fw", "F3", 12, [
     P("接續 AU1（B 播放中）。按 Enter 後程式觀察 10 分鐘。"),
@@ -401,7 +401,7 @@ TESTS.append(T("AU2", "音訊：10 分鐘統計（掉包、超過 D、解碼負�
     X("B", r"stats: .*phase rms ([\d.]+) us", 30, save="prms", soft=True, abs_max=500,
       label="LTC 相位 RMS（AR-10，和音訊關閉時比較；記錄）"),
     ASK("（選做）GPIO7 接 RC 低通 + 耳機 / 示波器：聽得到 1 kHz 與每秒一個 click？", soft=True),
-], requires="AU1 之後", long=True, doc="#批次-f3音訊參考軌第-2-步裸-xiao不需要類比電路"))
+], requires="AU1 之後", long=True, doc="#batch-f3-audio-reference-track-step-2-bare-xiao-no-analog-circuit-needed"))
 
 TESTS.append(T("AU3", "音訊：基地台重開機後恢復（AR-7）", "fw", "F3", 4, [
     P("B 播放中。按 Enter 後程式重設 A（基地台）。"),
@@ -410,7 +410,7 @@ TESTS.append(T("AU3", "音訊：基地台重開機後恢復（AR-7）", "fw", "F
     X("B", r"Audio: stream [0-9A-F]{8}", 90, label="B 收到新的串流"),
     X("B", AU_PLAY, 60, rel="prev", label="B 恢復播放（AR-7：基地台恢復後 <= 5 s 出聲；這裡含重新對時）"),
     X("B", r"stats: .*locked yes", 120, soft=True, label="B 的 LTC 仍鎖定（基地台重開機 timecode 會跳號，已知）"),
-], requires="AU1 之後", doc="#批次-f3音訊參考軌第-2-步裸-xiao不需要類比電路"))
+], requires="AU1 之後", doc="#batch-f3-audio-reference-track-step-2-bare-xiao-no-analog-circuit-needed"))
 
 TESTS.append(T("AU4", "音訊：兩塊接收器的 click 對齊（AR-3）", "fw", "F3", 10, [
     P("第三塊 C 同 B 的設定，兩塊都用 audio_click_pin（例如 GPIO4 = D2）的韌體；兩塊的 click 腳與 GND 接到邏輯分析儀"
@@ -421,7 +421,7 @@ TESTS.append(T("AU4", "音訊：兩塊接收器的 click 對齊（AR-3）", "fw"
     INP("click_diff_us", "邏輯分析儀量 B、C 的 click 脈衝上升緣差（us，量 1 分鐘取峰對峰最大的一邊）"),
     ASK("B、C 的 click 差 <= 1 ms（AR-3 暫定；預期約 0.1 ms 以內）？"),
     ASK("（選做）把 C 的 Audio 關掉再打開、或重設 C，回來後差值仍相同？", soft=True),
-], requires="三塊 XIAO（A 基地台、B、C 接收器）、邏輯分析儀；--port C=...", doc="#批次-f3音訊參考軌第-2-步裸-xiao不需要類比電路"))
+], requires="三塊 XIAO（A 基地台、B、C 接收器）、邏輯分析儀；--port C=...", doc="#batch-f3-audio-reference-track-step-2-bare-xiao-no-analog-circuit-needed"))
 
 # ---- hardware track (recorded per hardware version) ----
 TESTS.append(T("bat", "電池電壓讀值準確度", "hw", "H1", 10, [
@@ -432,7 +432,7 @@ TESTS.append(T("bat", "電池電壓讀值準確度", "hw", "H1", 10, [
     INP("m2", "電表（V）："), X("A", r"\| bat ([\d.]+) V", 75, rel="prev", save="r2", label="狀態行的電池讀值"), CHK("m2", "r2", 0.05, "3.7 V 讀值誤差 <= 50 mV"),
     P("電源設 3.40 V。"),
     INP("m3", "電表（V）："), X("A", r"\| bat ([\d.]+) V", 75, rel="prev", save="r3", label="狀態行的電池讀值"), CHK("m3", "r3", 0.05, "3.4 V 讀值誤差 <= 50 mV"),
-], requires="載板 + 可調電源", doc="#hw-bat-電池電壓讀值"))
+], requires="載板 + 可調電源", doc="#circuit-and-hardware-tests-by-hardware-version"))
 
 TESTS.append(T("17", "低電量保護門檻", "hw", "H1", 20, [
     NOTE("低電量保護在 USB 連著時不作用，所以不能用 USB 序列埠看 log。要腳本化，用 USB-UART 轉接器接板子的 log 腳（測試韌體把 logger 改走 UART，腳位避開 LED / 電池腳），`--port A=<那個 UART>`；沒有的話用網頁 / HA 手動記。"),
@@ -453,20 +453,20 @@ TESTS.append(T("17", "低電量保護門檻", "hw", "H1", 20, [
     N("A", BOOT, 30, label="電壓回升不會自己開機"),
     ASK("接上電腦 USB 後重複降到 3.2 V：不會進 deep sleep？（USB 不進保護）", soft=True),
     ASK("BAT 不接（讀值 < 0.5 V）時不會進 deep sleep？", soft=True),
-], requires="載板 + 可調電源 + UART log（或手動）", doc="#17-低電量保護"))
+], requires="載板 + 可調電源 + UART log（或手動）", doc="#17-low-battery-protection"))
 
 TESTS.append(T("usb", "USB / 充電偵測腳（GPIO10）", "hw", "H1", 5, [
     P("載板用電池或電源供電，不接電腦 USB；韌體已啟用 USB Power 的 binary_sensor（ltc-node.yaml 註解的那段）。"),
     ASK("接上 USB 充電頭（沒有資料線）：USB Power 變 on、混合版回到上線？"),
     ASK("拔掉：USB Power 變 off？"),
-], requires="載板", doc="#hw-usb-usb--充電偵測"))
+], requires="載板", doc="#circuit-and-hardware-tests-by-hardware-version"))
 
 TESTS.append(T("18", "LED 閃燈", "hw", "H1", 5, [
     P("載板的 LED（GPIO20）接好；node 已鎖定。"),
     ASK("鎖定後 LED 每 2 秒閃一下（約 60 ms）？"),
     ASK("未鎖定（開機最初幾秒或沒有熱點）時 LED 熄滅？"),
     ASK("（選用）led_mode: steady 重燒後恆亮？", soft=True),
-], requires="載板 + LED", doc="#18-led-閃燈"))
+], requires="載板 + LED", doc="#18-led-blink"))
 
 TESTS.append(T("7", "輸出電平（mic / line）", "hw", "H2", 15, [
     P("正式輸出級（載板）接示波器，Output Level 選 mic。"),
@@ -475,7 +475,7 @@ TESTS.append(T("7", "輸出電平（mic / line）", "hw", "H2", 15, [
     INP("line_mv", "line 的峰對峰電壓（mV，目標約 600）："),
     ASK("兩種電平切換後 LTC 都能解碼、重開機後設定保留？"),
     CMP("7", "（選用）line 電平錄音解碼", fps=25, pair=False),
-], requires="載板 + 示波器 / 錄音介面", doc="#7-輸出電平"))
+], requires="載板 + 示波器 / 錄音介面", doc="#7-output-level"))
 
 TESTS.append(T("8", "麥克風直通雜訊", "hw", "H2", 20, [
     P("麥克風接好不出聲，R 軌錄音：node 關機 60 秒。"),
@@ -484,25 +484,25 @@ TESTS.append(T("8", "麥克風直通雜訊", "hw", "H2", 20, [
     INP("n_off", "關機底噪（dBFS）："), INP("n_run", "自己跑底噪（dBFS）："), INP("n_sync", "對時中底噪（dBFS）："),
     CHK("n_off", "n_run", 1.0, "自己跑與關機相差 <= 1 dB（LT-11）"),
     CHK("n_off", "n_sync", 1.0, "對時中與關機相差 <= 1 dB"),
-], requires="載板 + 麥克風 + 錄音介面", doc="#8-麥克風直通雜訊"))
+], requires="載板 + 麥克風 + 錄音介面", doc="#8-mic-pass-through-noise"))
 
 TESTS.append(T("cur", "耗電（階段 2 量測）", "hw", "H3", 20, [
     P("電池端接 USB 電流計，量 80 MHz：省電自己跑、對時視窗、上線。"),
     INP("ma_run", "省電自己跑平均（mA）："), INP("ma_led", "加 LED 閃燈平均（mA）："),
     INP("ma_online", "混合版上線平均（mA）："),
     NOTE("記錄用；門檻 LT-12：省電含常亮 LED <= 20 mA。"),
-], requires="電流計", doc="#hw-cur-耗電"))
+], requires="電流計", doc="#circuit-and-hardware-tests-by-hardware-version"))
 
 TESTS.append(T("encl", "外殼 / 連接器位置", "hw", "H3", 20, [
     ASK("插頭、USB-C、開關、LED 導光柱位置都對得上？"),
     ASK("插座中心高度需要調整 Z_SPLIT？（y = 需要）", soft=True),
-], requires="3D 列印外殼 + 載板", doc="#hw-encl-外殼"))
+], requires="3D 列印外殼 + 載板", doc="#circuit-and-hardware-tests-by-hardware-version"))
 
 TESTS.append(T("pcb", "底板 PCB 打樣檢查", "hw", "H3", 30, [
     ASK("XIAO、插座、開關、電池座孔位對得上？"),
     ASK("BAT+ / BAT- 通孔對準 XIAO 背面焊盤？"),
     ASK("D1 極性與零件方向正確？"),
-], requires="打樣的 PCB", doc="#hw-pcb-底板-pcb"))
+], requires="打樣的 PCB", doc="#circuit-and-hardware-tests-by-hardware-version"))
 
 BATCHES = {
     "F1": "韌體：兩塊 XIAO + 手機熱點 + Mac（腳本）",

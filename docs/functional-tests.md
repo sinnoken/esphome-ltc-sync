@@ -1,178 +1,178 @@
-# 功能測試
+# Functional tests
 
-功能測試的唯一入口：環境準備、每一項的步驟與通過條件、實測紀錄都在這份。進度總表在 [PROGRESS.md 階段 1](../PROGRESS.md)，那裡只打勾、附一行摘要，細節記在 `docs/test-results/<日期>.md`（一天一檔，本文最後的「實測紀錄」只留索引）。
+The single entry point for functional tests: setup, the steps and pass criteria for each item, and the hardware test records are all in this file. The overall progress table is in [PROGRESS.md phase 1](../PROGRESS.md), which only has checkmarks and a one-line summary. Details go in `docs/test-results/<date>.md` (one file per day; the "Hardware test records" section at the end of this file is only an index).
 
-## 統一實測階段（2026-12-07 起）
+## Unified hardware test phase (from 2026-12-07)
 
-把所有還沒在實機做的測試集中成一次實測階段，分成**兩條互相獨立的軌道**，各自對應不同的版本：
+All tests not yet done on hardware are grouped into one hardware test phase with **two independent tracks**, each tied to a different version:
 
-| 軌道 | 證明什麼 | 對應版本 | 記錄方式 | 工具 |
+| Track | What it proves | Version | How it is recorded | Tool |
 |---|---|---|---|---|
-| **韌體功能測試** | 軟體行為（裸 XIAO ESP32C3 + 手機熱點 + Mac 就能測；LTC 錄音測試要錄音機但不用自製電路） | 韌體版本（例如 v0.4.0，或 commit） | 每個韌體版本跑一輪，結果記在該版本 | `tools/hwtest.py --track fw` |
-| **電路與硬體測試** | 電路、PCB、外殼 | 硬體版本（`hw-*` tag + 板子設定檔，例如 `hw-carrier-v0.4` = `boards/xiao-esp32c3-carrier-v0.4.json`） | **每改一版硬體就重做**，結果記在該硬體版本 | `tools/hwtest.py --track hw`（只有可腳本化的部分） |
+| **Firmware functional tests** | Software behavior (a bare XIAO ESP32C3 + phone hotspot + Mac is enough; the LTC recording tests need a recorder but no custom circuit) | Firmware version (e.g. v0.4.0, or a commit) | One run per firmware version, recorded against that version | `tools/hwtest.py --track fw` |
+| **Circuit and hardware tests** | Circuit, PCB, enclosure | Hardware version (`hw-*` tag + board config file, e.g. `hw-carrier-v0.4` = `boards/xiao-esp32c3-carrier-v0.4.json`) | **Redone for every hardware revision**, recorded against that hardware version | `tools/hwtest.py --track hw` (scriptable parts only) |
 
-兩條軌道不混記：韌體換版只重跑韌體軌，硬體換版只重跑硬體軌。`hwtest.py` 的 `results.md` 開頭會寫明是哪一軌與哪個版本（`--fw-version` / `--hw-version`）。
+The two tracks are not mixed: a new firmware version only reruns the firmware track, and a new hardware version only reruns the hardware track. The top of the `results.md` written by `hwtest.py` states which track and which version it is (`--fw-version` / `--hw-version`).
 
-### 怎麼跑
+### How to run
 
 ```bash
-pip install pyserial numpy                 # numpy 只有 ltc_compare 需要
-python3 tools/hwtest.py --list             # 所有測試、批次、預估時間
+pip install pyserial numpy                 # numpy is only needed by ltc_compare
+python3 tools/hwtest.py --list             # all tests, batches, estimated times
 python3 tools/hwtest.py --port A=/dev/cu.usbmodem12201 --port B=/dev/cu.usbmodem12401 \
-    --batch F1 --fw-version v0.4.0 --phone "iPhone 15"      # 批次 F1 全部
+    --batch F1 --fw-version v0.4.0 --phone "iPhone 15"      # all of batch F1
 python3 tools/hwtest.py --port A=... --port B=... --test smoke,9,12 --fw-version v0.4.0
-python3 tools/hwtest.py --test 3 --wav 3=rec.wav --fw-version v0.4.0   # 錄音測試，不需要序列埠
-python3 tools/hwtest.py --compare rec.wav                              # 只印 ltc_compare 摘要
-python3 tools/hwtest.py --batch F1 --simulate A=a.log --simulate B=b.log   # 用錄好的 log 乾跑，不接硬體
+python3 tools/hwtest.py --test 3 --wav 3=rec.wav --fw-version v0.4.0   # recording test, no serial port needed
+python3 tools/hwtest.py --compare rec.wav                              # only print the ltc_compare summary
+python3 tools/hwtest.py --batch F1 --simulate A=a.log --simulate B=b.log   # dry run from recorded logs, no hardware
 ```
 
-- **測試韌體**（兩塊相同）：把 `ltc-node.yaml` 複製成 `local/hwtest.yaml`（`local/` 不進 repo），加熱點帳密，`ltc_gen:` 加 `log_stats: 10s`（腳本從 `stats:` 行讀 Sync State、timecode、locked、sync err）和 `usb_keeps_online: false`（插電腦 USB 才不會一直上線）；**裸 XIAO（沒有底板的電池分壓）再加 `low_battery_cutoff: 0`、`low_battery_warning: 0`**（電池腳浮接，讀值沒有意義，不接 USB 時可能被誤判沒電而停機）；其他保持預設（Role receiver、Time Source hotspot、Power Mode hybrid、`online_idle_timeout` 預設 5 分鐘）。第 20 項要另一份 `time_of_day: "true"` 的韌體，F2 的第 3、4 項用預設的 `usb_keeps_online: true`。腳本**不需要也不讀取** Wi-Fi 帳密，板子的 log 也不印密碼。
-- 改設定（Role、Time Source、Power Mode、Frame Rate、「Enter Low Power」…）由你在板子的網頁（`http://<名稱>.local`）或 HA 操作；腳本把要做的事印出來，等你按 Enter，之後才開始看 log。**「做完再按 Enter」**：按 Enter 之前出現的 log 不計。
-- 打開序列埠會讓 ESP32-C3（USB-Serial-JTAG）重開機，腳本把「開埠」當成一次開機，開機 log 一起錄；`reset` 步驟用 RTS 重設（盡力而為，不行時腳本會請你按板子的 reset 鍵）。
-- 輸出在 `logs/hwtest-YYYYmmdd-HHMMSS/`（已在 `.gitignore`）：每塊板子完整 log（`log_A.txt`…，每行前是電腦時間，格式同 `serial_log.py`）、`runner.log`、`results.md`（測試 / 結果 / 證據 log 行 / 備註的表格，可直接貼進 `docs/test-results/<日期>.md`）。電腦時間只能看「發生了什麼」，不能量兩塊之間的時間差。
-- 每一步的判斷：`expect`（log 必須在逾時內出現）、`expect_not`（一段時間內不能出現）、`ask`（目視，y / n / s 略過）、timecode 連續檢查（`stats:` 行的 timecode 隨電腦時間前進、不跳號）、`ltc_compare`（錄音，解出比例、matched、峰對峰）。逾時從**最近一次 Enter / reset** 起算（或「接續上一行」）。標「記錄」的項目失敗只記備註、不當失敗。
-- **回填**：測完把 `results.md` 的表格貼進 `docs/test-results/<日期>.md`（一天一檔，並在本文最後的「實測紀錄」加一行索引；標日期、韌體 / 硬體版本、板子、手機），在對應項目的「實測結果」與下面的狀態表更新，再更新 [PROGRESS.md](../PROGRESS.md) 階段 1b / 1c。模擬（`--simulate`）的結果不能標 ✅。`tools/hwtest_samples/` 是人工編的假 log，只用來驗證腳本本身。
+- **Test firmware** (identical on both boards): copy `ltc-node.yaml` to `local/hwtest.yaml` (`local/` is not in the repo) and add the hotspot credentials. Add `log_stats: 10s` under `ltc_gen:` (the script reads Sync State, timecode, locked, and sync err from the `stats:` line) and `usb_keeps_online: false` (so that plugging into the computer's USB does not keep the board online all the time). **A bare XIAO (without the carrier board's battery divider) also needs `low_battery_cutoff: 0` and `low_battery_warning: 0`** (the battery pin is floating, so the reading is meaningless, and without USB the board may be wrongly judged as out of battery and shut down). Keep everything else at the defaults (Role receiver, Time Source hotspot, Power Mode hybrid, `online_idle_timeout` default of 5 minutes). Item 20 needs a second firmware with `time_of_day: "true"`. Items 3 and 4 in F2 use the default `usb_keeps_online: true`. The script **does not need and does not read** the Wi-Fi credentials, and the board's log does not print the password.
+- Settings changes (Role, Time Source, Power Mode, Frame Rate, "Enter Low Power", ...) are done by you on the board's web page (`http://<name>.local`) or in HA. The script prints what to do and waits for you to press Enter, then starts watching the log. **"Press Enter after you are done"**: log lines that appear before Enter do not count.
+- Opening the serial port resets the ESP32-C3 (USB-Serial-JTAG). The script treats "open port" as one boot and records the boot log too. The `reset` step resets with RTS (best effort; if that fails, the script asks you to press the board's reset button).
+- Output goes to `logs/hwtest-YYYYmmdd-HHMMSS/` (already in `.gitignore`): the full log of each board (`log_A.txt`, ...; each line is prefixed with the computer time, same format as `serial_log.py`), `runner.log`, and `results.md` (a table of test / result / evidence log lines / notes, which can be pasted directly into `docs/test-results/<date>.md`). The computer time only shows "what happened"; it cannot measure the time difference between two boards.
+- How each step is judged: `expect` (the log line must appear within the timeout), `expect_not` (must not appear within a period), `ask` (visual check, y / n / s to skip), timecode continuity check (the timecode in the `stats:` line advances with the computer time and does not jump), `ltc_compare` (recording: decode ratio, matched, peak-to-peak). Timeouts count from the **latest Enter / reset** (or "continue from the previous line"). A failure in an item marked "record" is only written to the notes and is not counted as a failure.
+- **Fill-in**: after a run, paste the table from `results.md` into `docs/test-results/<date>.md` (one file per day, and add an index line in "Hardware test records" at the end of this file; mark the date, firmware / hardware version, board, and phone). Then update the "Test result" of the item below and the status table below, and update [PROGRESS.md](../PROGRESS.md) phase 1b / 1c. Simulated (`--simulate`) results must not be marked ✅. `tools/hwtest_samples/` holds hand-made fake logs, used only to verify the script itself.
 
-### 韌體功能測試（依韌體版本）
+### Firmware functional tests (by firmware version)
 
-目前待測版本：**v0.4.0**（重構部分只做開機冒煙確認，新功能要實測）。每換一版韌體，把下表複製一欄新的版本。
+Version under test: **v0.4.0** (the refactored parts only get a boot smoke check; new features need hardware tests). For each new firmware version, copy the table below with a new version column.
 
-| 編號 | 項目 | 批次 | 腳本 | 韌體版本 | 狀態 |
+| ID | Item | Batch | Script | Firmware version | Status |
 |---|---|---|---|---|---|
-| smoke | v0.4.0 開機冒煙確認（含第 2 項 regression） | F1 | 全自動 + 2 個目視 | v0.4.0 | ⬜ |
-| 19 / 19b | 沒人連線 5 分鐘進省電、always_online 不進省電 | F1 | 自動（要 5–6 分鐘等待） | v0.4.0 | ⬜ |
-| 10 | log_stats 狀態行 | F1 | 自動 | v0.4.0 | ⬜ |
-| 5 | 設定同步（regression） | F1 | 自動（最長 17 分鐘） | v0.4.0 | ⬜ |
-| R1 | ESP-NOW 對時（regression） | F1 | 自動 | v0.4.0 | ⬜ |
-| 12 | Role / Time Source 切換 | F1 | 自動 | v0.4.0 | ⬜ |
-| 11 | 對時視窗提早結束 | F1 | 半自動（視窗長度看不到，見下） | v0.4.0 | ⬜ |
-| 9 | Power Mode：always_online / hybrid | F1 | 自動 | v0.4.0 | ⬜ |
-| 13 | 連不到 Wi-Fi 滿 2 分鐘進省電 | F1 | 自動 | v0.4.0 | ⬜ |
-| 14 | 接收器 auto | F1 | 自動 | v0.4.0 | ⬜ |
-| 16 | 基地台：熱點消失後沿用時間軸 | F1 | 自動（含 timecode 不跳號） | v0.4.0 | ⬜ |
-| 15 | 基地台：沒熱點當時鐘、熱點出現後切換 | F1 | 自動 | v0.4.0 | ⬜ |
-| 20 | 時刻當 timecode | F1 | 自動（timecode = Mac 當地時間） | v0.4.0 | ⬜ |
-| 9b | Power Mode：low_power（最後做） | F1 | 自動 | v0.4.0 | ⬜ |
-| 1 | LTC 輸出（4 種 fps） | F2 | ltc_compare | v0.4.0 | ⬜ |
-| 3 | 兩顆同步 >= 30 分鐘 | F2 | ltc_compare + 1 個目視 | v0.4.0 | ⬜ |
-| 4 | 混合版切換 | F2 | ltc_compare + 序列埠 | v0.4.0 | ⬜ |
-| AU1 | 音訊參考軌：基地台送測試訊號、接收器開始播放 | F3 | 自動 | 音訊第 2 步的韌體（未發版） | ⬜ |
-| AU2 | 音訊：10 分鐘統計（補償、超過 D、解碼負擔、LTC 不受影響） | F3 | 自動 + 1 個目視 | 同上 | ⬜ |
-| AU3 | 音訊：基地台重開機後恢復（AR-7） | F3 | 自動 | 同上 | ⬜ |
-| AU4 | 音訊：兩塊接收器的 click 對齊（AR-3） | F3 | 邏輯分析儀 + 輸入數值 | 同上 | ⬜ |
+| smoke | v0.4.0 boot smoke check (includes item 2 regression) | F1 | Fully automatic + 2 visual checks | v0.4.0 | ⬜ |
+| 19 / 19b | No client for 5 minutes goes to low power; always_online does not go to low power | F1 | Automatic (5–6 minutes of waiting) | v0.4.0 | ⬜ |
+| 10 | log_stats status line | F1 | Automatic | v0.4.0 | ⬜ |
+| 5 | Settings sync (regression) | F1 | Automatic (up to 17 minutes) | v0.4.0 | ⬜ |
+| R1 | ESP-NOW sync (regression) | F1 | Automatic | v0.4.0 | ⬜ |
+| 12 | Role / Time Source switching | F1 | Automatic | v0.4.0 | ⬜ |
+| 11 | Sync window ends early | F1 | Semi-automatic (the window length is not visible, see below) | v0.4.0 | ⬜ |
+| 9 | Power Mode: always_online / hybrid | F1 | Automatic | v0.4.0 | ⬜ |
+| 13 | Low power after 2 minutes without Wi-Fi | F1 | Automatic | v0.4.0 | ⬜ |
+| 14 | Receiver auto | F1 | Automatic | v0.4.0 | ⬜ |
+| 16 | Base: keep the timeline after the hotspot disappears | F1 | Automatic (includes timecode with no jump) | v0.4.0 | ⬜ |
+| 15 | Base: act as clock without a hotspot, switch when the hotspot appears | F1 | Automatic | v0.4.0 | ⬜ |
+| 20 | Time of day as timecode | F1 | Automatic (timecode = Mac local time) | v0.4.0 | ⬜ |
+| 9b | Power Mode: low_power (do last) | F1 | Automatic | v0.4.0 | ⬜ |
+| 1 | LTC output (4 fps values) | F2 | ltc_compare | v0.4.0 | ⬜ |
+| 3 | Two nodes in sync >= 30 minutes | F2 | ltc_compare + 1 visual check | v0.4.0 | ⬜ |
+| 4 | Hybrid switching | F2 | ltc_compare + serial port | v0.4.0 | ⬜ |
+| AU1 | Audio reference track: base sends the test signal, receiver starts playing | F3 | Automatic | Firmware of audio step 2 (unreleased) | ⬜ |
+| AU2 | Audio: 10-minute statistics (concealment, over D, decode load, LTC unaffected) | F3 | Automatic + 1 visual check | Same | ⬜ |
+| AU3 | Audio: recovery after the base reboots (AR-7) | F3 | Automatic | Same | ⬜ |
+| AU4 | Audio: click alignment of two receivers (AR-3) | F3 | Logic analyzer + typed-in values | Same | ⬜ |
 
-R4 用新韌體重跑（溫度模型剔除變溫區間後尚未重跑）不在 `hwtest.py` 裡：要加熱器與 35 分鐘連續 log，照 [R4](#r4-溫度補償功能) 的流程，建議在 F1 跑完後另外做，仍記在 v0.4.0。
+Rerunning R4 with the new firmware (after the temperature model began excluding temperature-changing intervals, it has not been rerun) is not in `hwtest.py`: it needs a heater and 35 minutes of continuous log. Follow the procedure in [R4](test-results/2026-12-06.md#r4-temperature-compensation). It is best done separately after F1 finishes, and is still recorded against v0.4.0.
 
-> 第 18 項（LED 閃燈）、第 17 項（低電量）、第 7、8 項屬電路與硬體軌，不在上表：裸 XIAO 沒有鎖定 LED、沒有電池分壓。
+> Item 18 (LED blink), item 17 (low battery), and items 7 and 8 belong to the circuit and hardware track and are not in the table above: a bare XIAO has no lock LED and no battery divider.
 
-#### 批次 F1：兩塊 XIAO + 手機熱點 + Mac（全部可腳本）
+#### Batch F1: two XIAO boards + phone hotspot + Mac (all scriptable)
 
-準備：A、B 都是測試韌體（見上）、接 Mac USB、天線接好；手機熱點 2.4 GHz、停在熱點畫面；A、B 兩個序列埠。**照下面的順序跑**（`--batch F1` 就是這個順序，前一項的狀態是後一項的前提；每項的「結束時狀態」寫在最後一欄）。
+Setup: A and B both run the test firmware (see above), connected to the Mac by USB, antennas attached; the phone hotspot is 2.4 GHz and the phone stays on the hotspot screen; two serial ports, A and B. **Run in the order below** (`--batch F1` uses this order; the state left by one item is the precondition of the next; the "End state" of each item is in the last column).
 
-| 順序 | 項目 | 板子 / 設定 | 你要做的 | 腳本檢查（log / Sync State）與逾時 | 通過 | 結束時狀態 |
+| Order | Item | Board / settings | What you do | Script checks (log / Sync State) and timeout | Pass | End state |
 |---|---|---|---|---|---|---|
-| 1 | **smoke** | A、B：測試韌體，hybrid，剛重設；不開網頁 / HA | 熱點開著，Enter | boot log（`setup() finished` 等，20 s）；`Initial sync done, free-running` 各 45 s 內；`stats: .*locked yes` 150 s；`stats: online, low power in N min`；20 s 內沒有 `Guru Meditation`、`esp_now_init failed`、`rmt_new_tx_channel failed`、`Invalid configuration`、`Temperature sensor unavailable`、`took a long time`；讀回 `Loaded temperature model` / `Restored synced settings`（板子存過才有，記錄）；目視：LED、Battery Voltage（沒接就略過） | 兩塊約 30 s 內鎖定、無錯誤 | 兩塊上線、已鎖定 |
-| 2 | **19** 沒人連線 | 接續 smoke 同一次開機，**不連任何 HA / 網頁** | 什麼都不做，等 | `No client connected for 300 s`（330 s）→ `Entering low-power mode`（20 s）→ `stats: free-run`；再重設 B，5 分鐘內連網頁 / HA 並改一個設定：6 分鐘內沒有 `No client connected for` | 無人連線 5 分鐘進省電；有人用不提早 | 兩塊省電中 / B 上線 |
-| 3 | **19b** always_online 不下線 | B：重設後 Power Mode 選 always_online，關掉網頁 | 操作、關網頁 | `Power mode: always_online`；6 分鐘內沒有 `No client connected for` 或 `Entering low-power mode`；按「Enter Low Power」→ `Power mode: hybrid` → `Entering low-power mode` | 5 分鐘後仍上線；按鈕可結束 | B 省電中 |
-| 4 | **10** log_stats | A、B 上線 | （重設兩塊讓它們上線再做） | 整行格式 regex（`stats: <state> \| tc … \| locked … \| ppm … \| sync err … us \| phase rms … us \| … C \| model …`）60 s 內；4 行的間隔 8–12 s；目視：數值和網頁 / HA 一致 | 格式與間隔對 | 不變 |
-| 5 | **5** 設定同步 | A、B 上線，同一個 sync group，`settings_sync` 開 | A 改 Frame Rate 30；B 按 Enter Low Power；A 改 24；（等）；腳本重設 B；A 改回 25 | A `Settings changed locally -> rev N, broadcasting`（30 s）；B `Adopting settings rev N from XXXXXXXX (fps 30)`（90 s，上線中）；省電中 `(fps 24)`（最長 1020 s，下一個校正視窗）；重設後 `Restored synced settings rev N (fps 24)` | B 上線與省電都套用、重開機保留 | fps 25 |
-| 6 | **R1** ESP-NOW 對時 | A：Role = base；B：Time Source = espnow | 兩次選單操作（板子自動重開機） | A `Role: base (applied after restart)`、`stats: base, (hotspot timeline\|own clock), tc`；B `Time source: espnow (applied after restart)`、`Initial sync done, free-running`（120 s）、`locked yes` | B 聽基地台鎖定 | A base、B espnow |
-| 7 | **12** Role / Time Source | 接續 R1 | B Enter Low Power；之後選 wifi → hotspot；A 改 Frame Rate 24 再改回 | `Entering low-power mode` → `stats: free-run.*locked yes`（espnow 省電鎖定）；`Time source: wifi (applied after restart)` → `stats: online \(beacon sync\)`；`Time source: hotspot …` → `Initial sync done`；基地台改設定（記錄）：A `Settings changed locally`、B `Adopting settings rev`、A 重設後 `Restored synced settings rev N (fps 24)` | 三種來源都鎖定、重開機保留；第 4 點只記錄 | A base、B hotspot |
-| 8 | **11** 視窗提早結束 | B 已鎖定 | B Enter Low Power，等 7 分鐘 | `Entering low-power mode`；`stats: free-run .*sync err X us`，\|X\| <= 1000（對時誤差沒變差）；目視：Sync State 的 `syncing` 約 1.5–2 s 而非 3 s | 窗提早結束、誤差沒變差 | B 省電中 |
-| 9 | **9** always_online / hybrid | A、B 上線；先把「Online Time After Power-on」設 5 | A 選 always_online；按 Enter Low Power | `Power mode: always_online`；`stats: online \(always\)`；7 分鐘沒有 `Entering low-power mode`；重設後仍 `online (always)`；按鈕 → `Power mode: hybrid` → `Entering low-power mode`；重設後 `online, low power in N min` | 三種狀態都對、重開機保留 | A hybrid 上線 |
-| 10 | **13** 離線 2 分鐘 | B 上線已鎖定（hotspot 或 espnow） | 關熱點；等；開熱點；再做一輪 always_online | `No Wi-Fi connection for 120 s`（200 s）→ `Entering low-power mode` → 沒有 `Going online`；熱點回來後 `stats: free-run \([01] min since sync\)`（記錄）；always_online 離線 4 分鐘沒有進省電 | 滿 2 分鐘進省電；always_online 不進 | B hybrid |
-| 11 | **14** auto | A base（跟熱點）、B 改 Time Source = auto | 選單；關熱點 | `Time source: auto (applied after restart)`；`waiting for hotspot or base`（記錄）；`Time source: following the hotspot`；關熱點後 `Time source: following the base (ESP-NOW)`（900 s）；`free-run (N min since sync, base)` | 兩個方向切換各一次 | **熱點關著** |
-| 12 | **16** 熱點消失後沿用 | 接續 14（熱點關著） | 等 10 分鐘；再開熱點 | A `stats: base, hotspot lost, free-run`（180 s）；A 10 分鐘的 `stats:` timecode 隨電腦時間前進，沒有 > 0.3 s 的跳動；開熱點後 A `Base: hotspot found, reconnecting` 或 `Base: following the hotspot timeline`；B `Time source: following the hotspot`（14 的第 4 步） | A 不跳號 | 熱點開著 |
-| 13 | **15** 沒熱點當時鐘 | A base、B auto | 關熱點；腳本重設 A；再開熱點 | A `stats: base, own clock`；`Base: no Wi-Fi for 30 s, broadcasting on channel N`（120 s）；B 跟基地台（記錄）；開熱點後 A `Base: hotspot found, reconnecting`（180 s）→ `Base: following the hotspot timeline (receivers jump once)` → `stats: base, hotspot timeline` | 切換各一次、全組跳一次 | 熱點開著 |
-| 14 | **20** 時刻當 timecode | A、B 換成 `time_of_day: "true"` 韌體，`timezone` 和 Mac 相同 | 關熱點 10 秒再開 | A `Timecode anchored to time of day (was off by N ms)`（480 s）；A、B `stats:` 的 timecode 與 Mac 當地時間差 <= 1.5 s；熱點重開後再對一次（記錄） | timecode = 當地時間、全組對齊 | 要刷回一般韌體 |
-| 15 | **9b** low_power | B（一般韌體） | 選 Power Mode = low_power | `Power mode: low_power`；`Entering low-power mode`（200 s）；重設後 120 s 沒有 `Going online`；`stats: free-run\|syncing\|waiting for hotspot` | 不再自己上線、重開機保留 | ⚠️ B 回不到 hybrid |
+| 1 | **smoke** | A, B: test firmware, hybrid, just reset; do not open the web page / HA | Hotspot on, Enter | boot log (`setup() finished` etc., 20 s); `Initial sync done, free-running` on each within 45 s; `stats: .*locked yes` 150 s; `stats: online, low power in N min`; none of `Guru Meditation`, `esp_now_init failed`, `rmt_new_tx_channel failed`, `Invalid configuration`, `Temperature sensor unavailable`, `took a long time` within 20 s; read back `Loaded temperature model` / `Restored synced settings` (only if the board has stored them; record only); visual: LED, Battery Voltage (skip if not connected) | Both boards lock within about 30 s, no errors | Both online, locked |
+| 2 | **19** No client | Continue smoke on the same boot, **do not connect any HA / web page** | Do nothing, wait | `No client connected for 300 s` (330 s) → `Entering low-power mode` (20 s) → `stats: free-run`; then reset B, connect the web page / HA within 5 minutes and change one setting: no `No client connected for` within 6 minutes | Low power after 5 minutes with no client; not early when someone is using it | Both in low power / B online |
+| 3 | **19b** always_online stays online | B: after reset, set Power Mode to always_online, close the web page | Do it, close the web page | `Power mode: always_online`; no `No client connected for` or `Entering low-power mode` within 6 minutes; press "Enter Low Power" → `Power mode: hybrid` → `Entering low-power mode` | Still online after 5 minutes; the button can exit | B in low power |
+| 4 | **10** log_stats | A, B online | (Reset both so they come online, then do it) | Whole-line format regex (`stats: <state> \| tc … \| locked … \| ppm … \| sync err … us \| phase rms … us \| … C \| model …`) within 60 s; 4 lines with intervals of 8–12 s; visual: values match the web page / HA | Format and interval correct | Unchanged |
+| 5 | **5** Settings sync | A, B online, same sync group, `settings_sync` on | A changes Frame Rate to 30; B presses Enter Low Power; A changes to 24; (wait); the script resets B; A changes back to 25 | A `Settings changed locally -> rev N, broadcasting` (30 s); B `Adopting settings rev N from XXXXXXXX (fps 30)` (90 s, while online); in low power `(fps 24)` (up to 1020 s, the next calibration window); after reset `Restored synced settings rev N (fps 24)` | B applies the settings both online and in low power, kept after reboot | fps 25 |
+| 6 | **R1** ESP-NOW sync | A: Role = base; B: Time Source = espnow | Two menu operations (the board restarts automatically) | A `Role: base (applied after restart)`, `stats: base, (hotspot timeline\|own clock), tc`; B `Time source: espnow (applied after restart)`, `Initial sync done, free-running` (120 s), `locked yes` | B locks to the base | A base, B espnow |
+| 7 | **12** Role / Time Source | Continue R1 | B Enter Low Power; then select wifi → hotspot; A changes Frame Rate to 24 and back | `Entering low-power mode` → `stats: free-run.*locked yes` (espnow low power locked); `Time source: wifi (applied after restart)` → `stats: online \(beacon sync\)`; `Time source: hotspot …` → `Initial sync done`; base changes a setting (record): A `Settings changed locally`, B `Adopting settings rev`, A after reset `Restored synced settings rev N (fps 24)` | All three sources lock and are kept after reboot; point 4 is record only | A base, B hotspot |
+| 8 | **11** Window ends early | B already locked | B Enter Low Power, wait 7 minutes | `Entering low-power mode`; `stats: free-run .*sync err X us`, \|X\| <= 1000 (sync error did not get worse); visual: `syncing` in Sync State lasts about 1.5–2 s instead of 3 s | Window ends early, error not worse | B in low power |
+| 9 | **9** always_online / hybrid | A, B online; first set "Online Time After Power-on" to 5 | A selects always_online; press Enter Low Power | `Power mode: always_online`; `stats: online \(always\)`; no `Entering low-power mode` for 7 minutes; still `online (always)` after reset; button → `Power mode: hybrid` → `Entering low-power mode`; after reset `online, low power in N min` | All three states correct, kept after reboot | A hybrid online |
+| 10 | **13** Offline for 2 minutes | B online and locked (hotspot or espnow) | Turn off the hotspot; wait; turn on the hotspot; do another round with always_online | `No Wi-Fi connection for 120 s` (200 s) → `Entering low-power mode` → no `Going online`; after the hotspot returns `stats: free-run \([01] min since sync\)` (record); with always_online, 4 minutes offline does not enter low power | Low power after a full 2 minutes; always_online does not | B hybrid |
+| 11 | **14** auto | A base (follows the hotspot), B changes Time Source = auto | Menu; turn off the hotspot | `Time source: auto (applied after restart)`; `waiting for hotspot or base` (record); `Time source: following the hotspot`; after the hotspot is off `Time source: following the base (ESP-NOW)` (900 s); `free-run (N min since sync, base)` | Switches once in each direction | **Hotspot off** |
+| 12 | **16** Keep timeline after hotspot disappears | Continue 14 (hotspot off) | Wait 10 minutes; then turn on the hotspot | A `stats: base, hotspot lost, free-run` (180 s); A's `stats:` timecode over 10 minutes advances with the computer time with no jump > 0.3 s; after the hotspot is on A `Base: hotspot found, reconnecting` or `Base: following the hotspot timeline`; B `Time source: following the hotspot` (step 4 of 14) | A has no timecode jump | Hotspot on |
+| 13 | **15** No hotspot, act as clock | A base, B auto | Turn off the hotspot; the script resets A; turn on the hotspot again | A `stats: base, own clock`; `Base: no Wi-Fi for 30 s, broadcasting on channel N` (120 s); B follows the base (record); after the hotspot is on A `Base: hotspot found, reconnecting` (180 s) → `Base: following the hotspot timeline (receivers jump once)` → `stats: base, hotspot timeline` | One switch each way, the whole group jumps once | Hotspot on |
+| 14 | **20** Time of day as timecode | A, B switched to the `time_of_day: "true"` firmware, `timezone` same as the Mac | Turn off the hotspot for 10 seconds, then on | A `Timecode anchored to time of day (was off by N ms)` (480 s); the timecode in A's and B's `stats:` differs from Mac local time by <= 1.5 s; sync again after the hotspot is back on (record) | timecode = local time, whole group aligned | Must reflash the normal firmware |
+| 15 | **9b** low_power | B (normal firmware) | Select Power Mode = low_power | `Power mode: low_power`; `Entering low-power mode` (200 s); no `Going online` for 120 s after reset; `stats: free-run\|syncing\|waiting for hotspot` | No longer goes online by itself, kept after reboot | ⚠️ B cannot return to hybrid |
 
-- **順序備註**：低電量（17）屬硬體軌，不在這裡。9b 一定放最後：選了 low_power 後 B 不會再自己上線，沒有網頁 / HA 可用；要回 hybrid 就 `esptool erase-flash` 重燒（同時清掉學到的熱點名稱與溫度模型），或用 `usb_keeps_online: true` 的韌體插 USB。
-- 第 11 項手動部分：開機第一窗（要 erase flash 後重燒）與 `online_idle_timeout: 0s` 要改 YAML 重燒，不在腳本內；腳本目前看不到視窗長度，只能用 `stats:` 行的 Sync State 與 sync err 間接確認（見 PROGRESS 的 open question）。
-- 第 15 項沒有熱點名稱的基地台（`examples/ltc-master.yaml`）、第 20 項的跨午夜與兩顆錄音對齊，不在腳本內，照各項原文手動做。
+- **Order note**: low battery (17) belongs to the hardware track and is not here. 9b always goes last: after selecting low_power, B never comes online by itself and there is no web page / HA to use. To return to hybrid, reflash with `esptool erase-flash` (this also clears the learned hotspot name and the temperature model), or plug USB into a board with `usb_keeps_online: true` firmware.
+- Manual part of item 11: the first window after boot (needs erase flash and reflash) and `online_idle_timeout: 0s` need a YAML change and reflash, and are not in the script. The script cannot see the window length today; it can only confirm indirectly using Sync State and sync err from the `stats:` line (see the open question in PROGRESS).
+- Item 15 with a base that has no hotspot name (`examples/ltc-master.yaml`), and the midnight crossing and two-node recording alignment of item 20, are not in the script. Do them manually following each item's text.
 
-#### 批次 F2：錄音介面 / 立體聲錄音機（第 1、3、4 項）
+#### Batch F2: recording interface / stereo recorder (items 1, 3, 4)
 
-| 項目 | 設定 | 你要做的 | 腳本檢查 | 通過 |
+| Item | Settings | What you do | Script checks | Pass |
 |---|---|---|---|---|
-| **1** LTC 輸出 | 單顆 node，同一個 LTC 腳接錄音機左右兩聲道（免元件接線，只接 line-in）；Frame Rate 24 / 25 / 29.97df / 30 各錄 1 分鐘 | 存 4 個 WAV | `--wav 1-24=… 1-25=… 1-29.97=… 1-30=…`：`ltc_compare` 解出比例 >= 99 %、1 幀長度符合 fps | 4 種 fps 都解得出、fps 對 |
-| **3** 兩顆同步 | 兩顆左右聲道，同一台錄音機；**行動電源 / 電池供電**（不接電腦 USB）；測試韌體，預設 `usb_keeps_online: true` 沒關係 | 錄 >= 30 分鐘 | `--wav 3=…`：解出 >= 99 %、matched >= 99 %、峰對峰 <= 15 ms（超過 1 ms 記警告）；目視：對照「Saved temperature model」時間點有沒有尖峰 | 見 [第 3 項](#3-兩顆同步) |
-| **4** 混合版切換 | 可和 3 同時錄；B 上線 → Enter Low Power → 最後插 USB 資料線 | 同上；腳本在 B 的序列埠出現後接上 | `--wav 4=…`：解出 >= 99.9 %（不中斷、不跳號）；B `Going online (Wi-Fi, API, OTA)`（60 s，記錄；開序列埠本身會重設板子，看到的也可能是開機 log）；目視：省電時 HA 顯示離線 | 見 [第 4 項](#4-混合版切換) |
+| **1** LTC output | One node, the same LTC pin connected to both left and right channels of the recorder (component-free wiring, line-in only); Frame Rate 24 / 25 / 29.97df / 30, 1 minute each | Save 4 WAV files | `--wav 1-24=… 1-25=… 1-29.97=… 1-30=…`: `ltc_compare` decode ratio >= 99 %, 1-frame length matches the fps | All 4 fps values decode, fps correct |
+| **3** Two nodes in sync | Two nodes on the left and right channels, same recorder; **power bank / battery powered** (not on the computer's USB); test firmware, the default `usb_keeps_online: true` is fine | Record >= 30 minutes | `--wav 3=…`: decode >= 99 %, matched >= 99 %, peak-to-peak <= 15 ms (above 1 ms is recorded as a warning); visual: check for a spike at the "Saved temperature model" times | See [item 3](#3-two-nodes-in-sync) |
+| **4** Hybrid switching | Can be recorded together with 3; B online → Enter Low Power → finally plug in the USB data cable | Same; the script attaches once B's serial port appears | `--wav 4=…`: decode >= 99.9 % (no interruption, no timecode jump); B `Going online (Wi-Fi, API, OTA)` (60 s, record; opening the serial port itself resets the board, so what you see may be the boot log); visual: HA shows offline during low power | See [item 4](#4-hybrid-switching) |
 
-#### 批次 F3：音訊參考軌第 2 步（裸 XIAO，不需要類比電路）
+#### Batch F3: audio reference track step 2 (bare XIAO, no analog circuit needed)
 
-準備：測試韌體（同 F1，`log_stats: 10s`、`usb_keeps_online: false`），音訊建議 `cpu_frequency: 160MHZ`；手機熱點開著。A = 基地台（Role `base`、Audio `on`），B（AU4 再加 C）= 接收器（Time Source `espnow`、Audio `on`；`audio_pin` 預設 GPIO7）。設計與 log 格式見 [audio-reference.md 的「步驟 2」](audio-reference.md#步驟-2韌體2026-12-07已編譯未上實機)。
+Setup: test firmware (same as F1, `log_stats: 10s`, `usb_keeps_online: false`); for audio, `cpu_frequency: 160MHZ` is recommended; phone hotspot on. A = base (Role `base`, Audio `on`), B (plus C for AU4) = receiver (Time Source `espnow`, Audio `on`; `audio_pin` defaults to GPIO7). For the design and log format see [audio-reference.md "Step 2"](audio-reference.md#step-2-firmware-2026-12-07-compiled-not-on-hardware).
 
-| 順序 | 項目 | 你要做的 | 腳本檢查（逾時） | 通過 |
+| Order | Item | What you do | Script checks (timeout) | Pass |
 |---|---|---|---|---|
-| 1 | **AU1** 串流開始 | 選單設好角色與 Audio，Enter（程式重設 A、B） | A `Audio: sending the test signal`（30 s）、`audio tx: sent N` 格式與 N > 0（120 s）；B `Audio: receiving`、`Audio: stream XXXXXXXX`、`audio rx:` 整行格式、`audio rx: playing`（150 s）；30 s 內沒有音訊錯誤（`Audio could not start`、編解碼開啟失敗、`i2s_… failed`、`underrun` / `queue drop` 非 0）；`click ±N smp`（記錄，編解碼延遲） | B 播放、無錯誤 |
-| 2 | **AU2** 10 分鐘統計 | 等 10 分鐘 | 10 分鐘內沒有音訊錯誤；`concealed` <= 1 %；`primary>D`（記錄，期望 0）；`margin min`（記錄）；`decode` 平均 <= 1067 us/幀（AR-8，40 % CPU）；最少剩餘 heap（記錄，AR-8 >= 30 KB）；A `encode` <= 1333 us/幀（AR-9）；B `stats:` 仍 `locked yes`、phase rms（記錄，與音訊關閉時比較，AR-10）；選做：GPIO7 經 RC 聽 1 kHz 與每秒 click | 掉包與負擔在門檻內、LTC 照舊 |
-| 3 | **AU3** 基地台重開機 | Enter（程式重設 A） | A 重新送；B `Audio: stream`（新 session，90 s）→ `audio rx: playing`（60 s）；B `locked yes`（記錄） | 自動恢復 |
-| 4 | **AU4** 兩台 click 對齊 | B、C 用加了 `audio_click_pin`（例如 GPIO4 = D2）的韌體，兩隻腳 + GND 接邏輯分析儀；`--port C=…` | C、B `audio rx: playing`；輸入 click 上升緣差（us）；目視判斷 <= 1 ms | AR-3（預期遠小於 1 ms） |
+| 1 | **AU1** Stream start | Set the role and Audio in the menu, Enter (the program resets A and B) | A `Audio: sending the test signal` (30 s), `audio tx: sent N` format and N > 0 (120 s); B `Audio: receiving`, `Audio: stream XXXXXXXX`, `audio rx:` whole-line format, `audio rx: playing` (150 s); no audio errors within 30 s (`Audio could not start`, codec open failure, `i2s_… failed`, non-zero `underrun` / `queue drop`); `click ±N smp` (record, codec delay) | B plays, no errors |
+| 2 | **AU2** 10-minute statistics | Wait 10 minutes | No audio errors within 10 minutes; `concealed` <= 1 %; `primary>D` (record, expected 0); `margin min` (record); `decode` average <= 1067 us/frame (AR-8, 40 % CPU); minimum free heap (record, AR-8 >= 30 KB); A `encode` <= 1333 us/frame (AR-9); B `stats:` still `locked yes`, phase rms (record, compare with audio off, AR-10); optional: listen to the 1 kHz tone and the per-second click on GPIO7 through an RC filter | Packet loss and load within thresholds, LTC unchanged |
+| 3 | **AU3** Base reboot | Enter (the program resets A) | A sends again; B `Audio: stream` (new session, 90 s) → `audio rx: playing` (60 s); B `locked yes` (record) | Recovers automatically |
+| 4 | **AU4** Click alignment of two nodes | B and C use firmware with `audio_click_pin` added (e.g. GPIO4 = D2); connect both pins + GND to a logic analyzer; `--port C=…` | C, B `audio rx: playing`; type in the click rising-edge difference (us); judge visually <= 1 ms | AR-3 (expected well under 1 ms) |
 
-- 頻道：B 跟基地台時，上線中（混合版）在熱點頻道聽、省電中用自己的無線電在同一頻道聽；音訊開著時無線電不關，每 10 秒一個對時窗。
-- AR-1（D 本身）：同一台加 `pps_pin`，click 腳應比 PPS 晚 60 ms（+「LTC 起點 mod 1 秒」，預設 0）；不在腳本內，有邏輯分析儀時順便量。
-- 80 MHz 是否跑得動（PROGRESS 待測「降到 80 MHz 是否跑得動」）：AU2 用 160 MHz 通過後，再用預設 80 MHz 的韌體跑一次 AU1–AU2，記錄 `decode` 與 `underrun`。
+- Channel: when B follows the base, it listens on the hotspot channel while online (hybrid), and listens on the same channel with its own radio while in low power. With audio on, the radio is not turned off, and there is one sync window every 10 seconds.
+- AR-1 (D itself): add `pps_pin` on the same board; the click pin should be 60 ms later than PPS (+ "LTC start mod 1 second", default 0). It is not in the script; measure it when a logic analyzer is at hand.
+- Whether 80 MHz is fast enough (the PROGRESS open item "whether it runs at 80 MHz"): after AU2 passes at 160 MHz, run AU1–AU2 again with firmware at the default 80 MHz and record `decode` and `underrun`.
 
-### 電路與硬體測試（依硬體版本）
+### Circuit and hardware tests (by hardware version)
 
-每改一版硬體都要重做。記錄單位是**硬體版本**（`hw-*` tag）+ 板子設定檔；`hwtest.py --track hw` 只覆蓋能腳本化的部分，其他是有勾選欄的清單。目前待測硬體：**hw-carrier-v0.4**（`boards/xiao-esp32c3-carrier-v0.4.json`，尚未打樣）。
+Redo these for every hardware revision. The record unit is the **hardware version** (`hw-*` tag) + board config file. `hwtest.py --track hw` only covers the scriptable parts; the rest are checklists with check boxes. Hardware under test: **hw-carrier-v0.4** (`boards/xiao-esp32c3-carrier-v0.4.json`, not yet prototyped).
 
-| 編號 | 項目 | 批次 | 腳本 | 硬體版本 | 狀態 |
+| ID | Item | Batch | Script | Hardware version | Status |
 |---|---|---|---|---|---|
-| 7 | 輸出電平（mic 約 15 mV p-p、line 約 0.6 V p-p） | H2 | 記錄輸入 + 錄音解碼 | hw-carrier-v0.4 | ⬜ |
-| 8 | 麥克風直通雜訊（LT-11：差 <= 1 dB） | H2 | 記錄輸入與比較 | hw-carrier-v0.4 | ⬜ |
-| 17 | 低電量保護門檻（3.5 V 警告、3.3 V 停機） | H1 | 讀 log + 電表比對（需要 UART log） | hw-carrier-v0.4 | ⬜ |
-| bat | 電池電壓讀值準確度 | H1 | 輸入電表與 HA 讀值，比對 <= 50 mV | hw-carrier-v0.4 | ⬜ |
-| usb | USB / 充電偵測腳（GPIO10） | H1 | 目視清單 | hw-carrier-v0.4 | ⬜ |
-| 18 | LED 閃燈亮法與亮度（從韌體軌移來） | H1 | 目視清單 | hw-carrier-v0.4 | ⬜ |
-| cur | 耗電（階段 2 量測；LED 電流差、LT-12） | H3 | 記錄輸入 | hw-carrier-v0.4 | ⬜ |
-| encl | 外殼 / 連接器位置（插頭、USB-C、開關、LED 導光柱、Z_SPLIT） | H3 | 目視清單 | hw-carrier-v0.4 | ⬜ |
-| pcb | 底板 PCB 打樣檢查（[PROGRESS「選用：硬體打樣」](../PROGRESS.md)） | H3 | 目視清單 | hw-carrier-v0.4 | ⬜ |
+| 7 | Output level (mic about 15 mV p-p, line about 0.6 V p-p) | H2 | Record inputs + decode the recording | hw-carrier-v0.4 | ⬜ |
+| 8 | Mic pass-through noise (LT-11: difference <= 1 dB) | H2 | Record inputs and comparison | hw-carrier-v0.4 | ⬜ |
+| 17 | Low battery protection thresholds (3.5 V warning, 3.3 V cutoff) | H1 | Read the log + compare with a multimeter (needs the UART log) | hw-carrier-v0.4 | ⬜ |
+| bat | Battery voltage reading accuracy | H1 | Type in the multimeter and HA readings, compare <= 50 mV | hw-carrier-v0.4 | ⬜ |
+| usb | USB / charging detect pin (GPIO10) | H1 | Visual checklist | hw-carrier-v0.4 | ⬜ |
+| 18 | LED blink pattern and brightness (moved from the firmware track) | H1 | Visual checklist | hw-carrier-v0.4 | ⬜ |
+| cur | Power consumption (phase 2 measurement; LED current difference, LT-12) | H3 | Record inputs | hw-carrier-v0.4 | ⬜ |
+| encl | Enclosure / connector positions (plug, USB-C, switch, LED light pipe, Z_SPLIT) | H3 | Visual checklist | hw-carrier-v0.4 | ⬜ |
+| pcb | Carrier PCB prototype check ([PROGRESS "Optional: hardware prototyping"](../PROGRESS.md)) | H3 | Visual checklist | hw-carrier-v0.4 | ⬜ |
 
-- **批次 H1（載板 + 可調電源供應器）**：電源接在 BAT；`bat` 設 4.0 / 3.7 / 3.4 V，每個電壓輸入電表值與 HA 的 Battery Voltage，差 <= 50 mV 通過。`17`：腳本從 4.0 V 慢慢降，等 `Low battery: X V`（600 s）、`Battery X V below Y V: LTC off, deep sleep (charge, then power cycle)`（180 s），X 與電表差 <= 0.1 V，停機後 60 s 沒有輸出、電壓回升不會自己開機。⚠️ 低電量保護在 USB 連著時不作用，所以**不能用 USB 序列埠看 log**：需要 USB-UART 轉接器接板子的 log 腳（測試韌體把 logger 改走 UART，避開 LED / 電池腳）；沒有轉接器就用網頁 / HA 手動記，腳本只剩目視問答。
-- **批次 H2**：`7`：Output Level 選 mic、line，示波器量峰對峰（輸入 mV）、LTC 仍可解碼（`--wav 7=…`）、重開機後設定保留；`8`：關機 / 自己跑 / 對時中各錄 60 秒，輸入三段底噪（dBFS），自己跑與對時中相對關機差 <= 1 dB。方法見 [hardware.md 的驗證方法](hardware.md)。
-- **批次 H3**：電流計 / 外殼 / PCB，沒有 log，腳本只當清單並產生 `results.md`。
-- 用法：`python3 tools/hwtest.py --track hw --hw-version hw-carrier-v0.4 [--port A=…]`（也可 `--batch H1`、`--test 17`）。
+- **Batch H1 (carrier board + adjustable power supply)**: power is connected to BAT. For `bat`, set 4.0 / 3.7 / 3.4 V; at each voltage type in the multimeter value and HA's Battery Voltage; a difference <= 50 mV passes. For `17`: the script slowly lowers the voltage from 4.0 V and waits for `Low battery: X V` (600 s) and `Battery X V below Y V: LTC off, deep sleep (charge, then power cycle)` (180 s). X must be within 0.1 V of the multimeter; after shutdown there must be no output for 60 s, and a rise in voltage must not turn the board on by itself. ⚠️ Low battery protection is inactive while USB is connected, so **you cannot watch the log on the USB serial port**: you need a USB-UART adapter on the board's log pin (the test firmware moves the logger to UART, avoiding the LED / battery pins). Without an adapter, record by hand from the web page / HA, and the script only has the visual questions.
+- **Batch H2**: `7`: select Output Level mic and line, measure peak-to-peak on an oscilloscope (type in mV), LTC still decodes (`--wav 7=…`), and the setting is kept after reboot. `8`: record 60 seconds each with the node off / free-running / syncing, type in the three noise floors (dBFS); free-running and syncing must be within 1 dB of the off state. For the method see [hardware.md verification methods](hardware.md).
+- **Batch H3**: current meter / enclosure / PCB. No log; the script is only a checklist and produces `results.md`.
+- Usage: `python3 tools/hwtest.py --track hw --hw-version hw-carrier-v0.4 [--port A=…]` (also `--batch H1`, `--test 17`).
 
-### 腳本沒涵蓋的
+### Not covered by the script
 
-- R4 用新韌體重跑（加熱器、35 分鐘連續 log）。
-- 第 15 項沒有熱點名稱的基地台、第 20 項跨午夜與錄音對齊、第 11 項開機第一窗。
-- 第 6 項 OTA 略過（見該項）。
+- Rerun R4 with the new firmware (heater, 35 minutes of continuous log).
+- Item 15 with a base without a hotspot name, item 20 midnight crossing and recording alignment, and the first window after boot in item 11.
+- Item 6 OTA is skipped (see that item).
 
-## 原則
+## Principles
 
-- **功能測試是證明功能會動，不是量誤差。** 每項只看「有沒有動作、log 對不對」。精度、漂移、溫度補償的效果、耗電等數值放到 [PROGRESS.md 階段 2（量測基準）](../PROGRESS.md)。
-- 例外：**頻寬基準（R2、R2b）** 現在就量，因為之後的音訊參考軌和任何無線電設定變更都要拿它來比。量測時順便記晶片溫度，只當參考。
-- **實機狀態只依實測數據或 log 標 ✅**；模擬或編譯通過不算。
-- 每一項記下：日期、韌體（commit 或版本）、硬體、手機型號、結果與 log 摘要。
+- **A functional test proves that a function works; it does not measure error.** Each item only checks "did it act, and is the log right". Values such as accuracy, drift, the effect of temperature compensation, and power consumption go to [PROGRESS.md phase 2 (measurement baseline)](../PROGRESS.md).
+- Exception: the **bandwidth baseline (R2, R2b)** is measured now, because the later audio reference track and any radio setting change must be compared against it. Also record the chip temperature while measuring, for reference only.
+- **Hardware status is marked ✅ only from measured data or logs**; simulation or a passing build does not count.
+- For each item record: date, firmware (commit or version), hardware, phone model, result and log summary.
 
-## 準備
+## Setup
 
-### 硬體
+### Hardware
 
-- 兩塊 **Seeed XIAO ESP32C3**。
-- ⚠️ **一定要接天線。** XIAO ESP32C3 板上沒有天線，只有 U.FL 座（USB 旁邊），要接盒子附的軟性天線，壓到「咔」一聲。沒接天線時 Wi-Fi 只剩幾公分的距離：2026-12-06 第一次實測，熱點只收到 -80 到 -88 dBm、一直斷線，ESP-NOW 一筆都收不到。U.FL 不耐反覆插拔，接上後盡量不要再拔；天線攤平，不要折、不要壓在板子或金屬下。
-- 接線：開發期不用任何電阻電容，見 [verify.md 的免元件接線](verify.md#開發期的免元件接線只做功能測試)。只測無線與時脈（R1–R4、第 2 項）時，什麼都不用接，USB 就好。
+- Two **Seeed XIAO ESP32C3** boards.
+- ⚠️ **Always attach the antenna.** The XIAO ESP32C3 has no antenna on the board, only a U.FL socket (next to the USB port). Attach the flexible antenna from the box and press until it clicks. Without the antenna, Wi-Fi range is only a few centimeters: in the first hardware test on 2026-12-06, the hotspot was received at only -80 to -88 dBm and kept dropping, and ESP-NOW received nothing. U.FL connectors do not tolerate repeated plugging, so avoid unplugging after attaching. Lay the antenna flat; do not fold it or press it under the board or metal.
+- Wiring: no resistors or capacitors are needed during development, see [verify.md component-free wiring](verify.md#component-free-wiring-for-development-functional-tests-only). For wireless and clock tests only (R1–R4, item 2), connect nothing: USB is enough.
 
-### 編譯與燒錄
+### Build and flash
 
-- 工具裝在 repo 裡的 `.tools/`（不進 repo，刪掉資料夾就移除乾淨）：`tools/setup_env.sh` 建立 Python 環境（ESPHome 版本自動跟 CI 一致），每次開終端機先 `source tools/env.sh`；第一次編譯時 ESPHome 會把 ESP-IDF 與工具鏈（約 3 GB）下載到 `.tools/idf`。
-- 用和 CI 相同的 ESPHome 版本（`.github/workflows/ci.yml` 的 `ESPHOME_VERSION`）。根目錄 YAML 用本機元件：`esphome -s ltc_source components run ltc-node.yaml`。
-- **熱點帳密不要進 repo。** 本機測試檔放在 repo 裡的 `local/`（已在 `.gitignore`）：把 `ltc-node.yaml` 複製成 `local/hotspot-test.yaml`，在 `wifi:` 下加 `ssid` / `password`，編譯時用 `esphome -s ltc_source ../components run local/hotspot-test.yaml`。`tools/serial_log.py` 的 log 檔（`log_*.txt`）也不會進 repo。
-- 網路擋 github.com 時（ESP-IDF 框架和工具都從 GitHub Release 下載）：
-  - 工具改走 Espressif 鏡像：`export IDF_GITHUB_ASSETS="dl.espressif.com/github_assets"`。
-  - 框架檔 `esp-idf-v<版本>.tar.xz`（`esphome-libs/esp-idf` 的 Release）從別處下載後，本機開一個 HTTP 伺服器，指給 ESPHome：`export ESPHOME_IDF_FRAMEWORK_MIRRORS="http://127.0.0.1:8765/esp-idf-v{VERSION}.tar.xz"`。
-  - 裝好一次後就不用再下載。
-- 燒錄 factory 檔：`esptool --chip esp32c3 -p <port> write-flash 0x0 .esphome/build/<name>/build/firmware.factory.bin`（換韌體類型時加 `--erase-all` 清掉舊設定）。
+- The tools are installed in `.tools/` inside the repo (not in the repo's git; delete the folder to remove everything): `tools/setup_env.sh` creates the Python environment (the ESPHome version automatically matches CI). Run `source tools/env.sh` in every new terminal. On the first build, ESPHome downloads ESP-IDF and the toolchain (about 3 GB) to `.tools/idf`.
+- Use the same ESPHome version as CI (`ESPHOME_VERSION` in `.github/workflows/ci.yml`). The root YAML uses the local component: `esphome -s ltc_source components run ltc-node.yaml`.
+- **Do not put hotspot credentials in the repo.** Keep local test files in `local/` inside the repo (already in `.gitignore`): copy `ltc-node.yaml` to `local/hotspot-test.yaml`, add `ssid` / `password` under `wifi:`, and build with `esphome -s ltc_source ../components run local/hotspot-test.yaml`. The log files of `tools/serial_log.py` (`log_*.txt`) are also not committed.
+- When the network blocks github.com (the ESP-IDF framework and tools are both downloaded from GitHub Releases):
+  - Use the Espressif mirror for the tools: `export IDF_GITHUB_ASSETS="dl.espressif.com/github_assets"`.
+  - Download the framework file `esp-idf-v<version>.tar.xz` (a Release of `esphome-libs/esp-idf`) from elsewhere, start a local HTTP server, and point ESPHome to it: `export ESPHOME_IDF_FRAMEWORK_MIRRORS="http://127.0.0.1:8765/esp-idf-v{VERSION}.tar.xz"`.
+  - After one successful install, no further download is needed.
+- Flash the factory image: `esptool --chip esp32c3 -p <port> write-flash 0x0 .esphome/build/<name>/build/firmware.factory.bin` (add `--erase-all` when changing the firmware type, to clear old settings).
 
-### 看 log
+### Reading logs
 
-- 同時錄多塊：`python3 tools/serial_log.py <秒數> <port A> <port B>`，寫成 `log_A.txt`、`log_B.txt`，每行前面是電腦的時間。
-- ⚠️ **電腦時間只能看「發生了什麼」，不能拿來量兩塊之間差多少**（USB 與作業系統延遲有 ms 等級的抖動）。兩塊的時間差要用錄音（`ltc_compare.py`）或硬體打點量。
-- 打開序列埠時 C3 可能會重開機一次，開機 log 也會被錄到。
-- ESPHome 2026.10 起，感測器數值**不會**印在 DEBUG log 上（只送 HA / 網頁）。v0.3.0 起在 `ltc_gen:` 加 `log_stats: 30s` 就會每 30 秒印一行狀態、timecode、ppm、對時誤差、相位誤差、溫度與溫度模型。舊做法（也可用）是在本機測試檔的感測器加上：
+- Record several boards at once: `python3 tools/serial_log.py <seconds> <port A> <port B>`, written to `log_A.txt` and `log_B.txt`; each line is prefixed with the computer time.
+- ⚠️ **The computer time only shows "what happened"; do not use it to measure the difference between two boards** (USB and OS latency add jitter at the ms level). Measure the time difference between two boards with a recording (`ltc_compare.py`) or a hardware marker.
+- Opening the serial port may reboot the C3 once, and the boot log is recorded too.
+- Since ESPHome 2026.10, sensor values are **not** printed to the DEBUG log (they only go to HA / the web page). Since v0.3.0, adding `log_stats: 30s` under `ltc_gen:` prints one line every 30 seconds with the state, timecode, ppm, sync error, phase error, temperature, and temperature model. The old way (still usable) is to add this to the sensors in the local test file:
 
   ```yaml
     ppm:
@@ -186,281 +186,281 @@ R4 用新韌體重跑（溫度模型剔除變溫區間後尚未重跑）不在 `
             level: INFO
   ```
 
-  `sync_error`、`phase_error`、`temperature` 同樣做法。
+  Do the same for `sync_error`, `phase_error`, and `temperature`.
 
-## 測試項目
+## Test items
 
-| 編號 | 項目 | 狀態 |
+| ID | Item | Status |
 |---|---|---|
-| 1 | LTC 輸出 | ⬜ |
-| 2 | 熱點對時 | ✅ 2026-12-06（接天線後重確認，LED 未接） |
-| 3 | 兩顆同步 | ⬜ |
-| 4 | 混合版切換 | ⬜ |
-| 5 | 設定同步 | ✅ 2026-12-06 |
-| 6 | OTA | 略過（ESPHome 內建；實際使用時順便確認） |
-| 7 | 輸出電平 | ⬜（電壓屬統一量測） |
-| 8 | 麥克風直通雜訊 | ⬜（統一量測） |
-| 9 | Power Mode | ⬜（尚未在實機測） |
-| 10 | log_stats 狀態行 | ⬜（尚未在實機測） |
-| 11 | 對時視窗提早結束 | ⬜（尚未在實機測） |
-| 12 | Role / Time Source 切換 | ⬜（尚未在實機測） |
-| 13 | 連不到 Wi-Fi 滿 2 分鐘進省電 | ⬜（尚未在實機測） |
-| 14 | 接收器 auto：熱點與基地台切換 | ⬜（已實作、已編譯，尚未在實機測） |
-| 15 | 基地台：沒有熱點時當時鐘、熱點出現後切換（全組跳一次） | ⬜（已實作、已編譯，尚未在實機測） |
-| 16 | 基地台：熱點消失後沿用時間軸 | ⬜（已實作、已編譯，尚未在實機測） |
-| 17 | 低電量保護 | ⬜（已實作、已編譯，尚未實機測試） |
-| 18 | LED 閃燈 | ⬜（已實作、已編譯，尚未實機測試） |
-| 19 | 沒人連線 5 分鐘進省電 | ⬜（已實作、已編譯，尚未實機測試） |
-| 20 | 時刻當 timecode（熱點模式） | ⬜（已實作、已編譯，尚未實機測試） |
-| R1 | ESP-NOW 對時 | ✅ 2026-12-06 |
-| R2 | ESP-NOW 頻寬基準 | ✅ 2026-12-06（基準已記錄） |
-| R2b | PHY 速率、訊號強度與飽和掃描（音訊封包形狀） | ⬜（工具已就緒，尚未在實機測） |
-| R3 | 參考中斷與恢復 | ✅ 2026-12-06（ESP-NOW 與熱點版；熱點版找到並修正一個 bug） |
-| R4 | 溫度補償功能（讀值、存、讀回） | ✅ 2026-12-06 |
-| R5 | ESP-NOW 時間戳（兩段式與硬體接收時間） | ✅ 2026-12-06 |
-| A1 | 編解碼在 C3 上跑不跑得動（實驗 1） | ✅ 2026-12-06（主觀音質不測） |
-| A2 | 編解碼的時間細節（LTC 壓力測試） | ✅ 2026-12-06 |
-| A3 | ESP-NOW 音訊保護掃描（重送 / 冗餘 / 人工掉包） | ✅ 2026-12-06 |
-| A4 | 時間分散冗餘（對連續掉包） | ✅ 2026-12-06 |
+| 1 | LTC output | ⬜ |
+| 2 | Hotspot sync | ✅ 2026-12-06 (reconfirmed with the antenna attached, LED not connected) |
+| 3 | Two nodes in sync | ⬜ |
+| 4 | Hybrid switching | ⬜ |
+| 5 | Settings sync | ✅ 2026-12-06 |
+| 6 | OTA | Skipped (built into ESPHome; confirm during actual use) |
+| 7 | Output level | ⬜ (voltage belongs to the unified measurement) |
+| 8 | Mic pass-through noise | ⬜ (unified measurement) |
+| 9 | Power Mode | ⬜ (not yet tested on hardware) |
+| 10 | log_stats status line | ⬜ (not yet tested on hardware) |
+| 11 | Sync window ends early | ⬜ (not yet tested on hardware) |
+| 12 | Role / Time Source switching | ⬜ (not yet tested on hardware) |
+| 13 | Low power after 2 minutes without Wi-Fi | ⬜ (not yet tested on hardware) |
+| 14 | Receiver auto: hotspot and base switching | ⬜ (implemented and compiled, not yet tested on hardware) |
+| 15 | Base: act as clock without a hotspot, switch when the hotspot appears (whole group jumps once) | ⬜ (implemented and compiled, not yet tested on hardware) |
+| 16 | Base: keep the timeline after the hotspot disappears | ⬜ (implemented and compiled, not yet tested on hardware) |
+| 17 | Low battery protection | ⬜ (implemented and compiled, not yet tested on hardware) |
+| 18 | LED blink | ⬜ (implemented and compiled, not yet tested on hardware) |
+| 19 | No client for 5 minutes goes to low power | ⬜ (implemented and compiled, not yet tested on hardware) |
+| 20 | Time of day as timecode (hotspot mode) | ⬜ (implemented and compiled, not yet tested on hardware) |
+| R1 | ESP-NOW sync | ✅ 2026-12-06 |
+| R2 | ESP-NOW bandwidth baseline | ✅ 2026-12-06 (baseline recorded) |
+| R2b | PHY rate, signal strength, and saturation sweep (audio packet shape) | ⬜ (tool ready, not yet tested on hardware) |
+| R3 | Reference loss and recovery | ✅ 2026-12-06 (ESP-NOW and hotspot versions; a bug was found and fixed in the hotspot version) |
+| R4 | Temperature compensation (reading, save, load) | ✅ 2026-12-06 |
+| R5 | ESP-NOW timestamps (two-step and hardware receive time) | ✅ 2026-12-06 |
+| A1 | Whether the codec runs on the C3 (experiment 1) | ✅ 2026-12-06 (subjective audio quality not tested) |
+| A2 | Codec timing details (LTC stress test) | ✅ 2026-12-06 |
+| A3 | ESP-NOW audio protection sweep (retransmit / redundancy / artificial packet loss) | ✅ 2026-12-06 |
+| A4 | Time-spread redundancy (against consecutive packet loss) | ✅ 2026-12-06 |
 
-> 2026-12-07 起，尚未實機測的項目統一在上面的「統一實測階段」跑：韌體軌（smoke、1、3、4、9–16、19、20）與電路 / 硬體軌（7、8、17、18、電池讀值、USB 偵測、耗電、外殼、PCB）分開記錄；結果仍回填到各項下面的「實測結果」與這張表。
+> From 2026-12-07, items not yet tested on hardware are run together in the "Unified hardware test phase" above: the firmware track (smoke, 1, 3, 4, 9–16, 19, 20) and the circuit and hardware track (7, 8, 17, 18, battery reading, USB detection, power consumption, enclosure, PCB) are recorded separately. Results are still filled back into the "Test result" under each item and into this table.
 
-### 1. LTC 輸出
+### 1. LTC output
 
-- 步驟：單顆 node 照免元件接線接 line-in，錄 1–2 分鐘；用 DaVinci Resolve 的 *Update Timecode from Audio Track*，或 `ltc_compare.py`（同一顆接左右兩聲道）解碼。
-- 通過：解得出連續的 timecode，fps 和設定一致（24 / 25 / 29.97DF / 30 各試一次，可在 HA 的 Frame Rate 切換）。
+- Steps: connect one node to line-in with the component-free wiring and record for 1–2 minutes. Decode with DaVinci Resolve's *Update Timecode from Audio Track*, or with `ltc_compare.py` (the same node on both left and right channels).
+- Pass: continuous timecode decodes, and the fps matches the setting (try 24 / 25 / 29.97DF / 30 once each; switch with Frame Rate in HA).
 
-### 2. 熱點對時
+### 2. Hotspot sync
 
-- 步驟：開手機熱點（2.4 GHz；iPhone 要開「最大化相容性」，並停在個人熱點畫面），node 開機，看序列埠。
-- 預期 log：
-  - 沒有 `wifi:`（不上線、`hotspot_ssid` 寫在 YAML）：「Hotspot '…' on channel …」→「Initial sync done, free-running」。
-  - 混合版（上線中，已連上熱點）：直接出現「Initial sync done, free-running」（沿用 Wi-Fi 連線的頻道，不會印 Hotspot 那行）。
-  - 兩者 LED 都會亮。
-- 通過：開機後約 30 秒內鎖定（LT-2）。v0.3.0 提早結束對時視窗後，開機到「Initial sync done」實測 26 秒（19:33:42 → 19:34:08），原本 29.3 秒。
-- 失敗時常見 log：「Hotspot '…' not found (2.4 GHz? hotspot screen open?)」、「No beacons from hotspot '…' yet」；混合版連不上時是 Wi-Fi 的「No matching network found」或「Probe Request Unsuccessful」（熱點沒開、不在 2.4 GHz，或沒接天線）。
+- Steps: turn on the phone hotspot (2.4 GHz; on iPhone, turn on "Maximize Compatibility" and stay on the Personal Hotspot screen), boot the node, and watch the serial port.
+- Expected log:
+  - Without `wifi:` (not online, `hotspot_ssid` written in the YAML): "Hotspot '…' on channel …" → "Initial sync done, free-running".
+  - Hybrid (online, already connected to the hotspot): "Initial sync done, free-running" appears directly (it reuses the Wi-Fi connection's channel and does not print the Hotspot line).
+  - In both cases the LED turns on.
+- Pass: locked within about 30 seconds after boot (LT-2). After v0.3.0 ended the sync window early, boot to "Initial sync done" measured 26 seconds (19:33:42 → 19:34:08), down from 29.3 seconds.
+- Common logs on failure: "Hotspot '…' not found (2.4 GHz? hotspot screen open?)", "No beacons from hotspot '…' yet". In hybrid, when it cannot connect, Wi-Fi reports "No matching network found" or "Probe Request Unsuccessful" (hotspot off, not on 2.4 GHz, or no antenna attached).
 
-### 3. 兩顆同步
+### 3. Two nodes in sync
 
-- 步驟：見 [verify.md「兩顆比對步驟」](verify.md#兩顆比對步驟) 與 `ltc_compare.py`，錄 30 分鐘以上。
-- 供電：要測省電模式下的同步，進省電的那顆不能接電腦 USB（會一直上線）。用電池，或沒有資料線的行動電源 / 充電器供電，共地靠音訊線的 Sleeve；或在本機測試檔的 `ltc_gen:` 暫時設 `usb_keeps_online: false`，就能邊看 log 邊進省電。
-- 通過：`matched frames` 接近 100 %；offset 的峰對峰值遠小於 15 ms（定期對時下應在 1 ms 以內）。
-- 順便檢查：錄超過 30 分鐘，對照 log 的「Saved temperature model」時間點，看 offset 在那一刻有沒有尖峰或掉幀（寫 flash 時中斷會被延後，見 [investigations.md](investigations.md)）。
+- Steps: see [verify.md "Two-node comparison steps"](verify.md#two-unit-comparison-steps) and `ltc_compare.py`; record for 30 minutes or more.
+- Power: to test sync in low power, the node going into low power must not be on the computer's USB (that keeps it online). Use a battery, or a power bank / charger with no data line, with the ground shared through the audio cable's Sleeve. Or temporarily set `usb_keeps_online: false` under `ltc_gen:` in the local test file, so it can enter low power while you watch the log.
+- Pass: `matched frames` close to 100 %; the peak-to-peak of the offset is far below 15 ms (under periodic sync it should be within 1 ms).
+- Also check: for a recording longer than 30 minutes, compare with the "Saved temperature model" times in the log and see whether the offset has a spike or dropped frames at that moment (an interrupt is delayed while writing flash, see [investigations.md](investigations.md)).
 
-### 4. 混合版切換
+### 4. Hybrid switching
 
-- 步驟：混合版開機上線 → 在 HA 按「Enter Low Power」（或等 `online_timeout`）→ 插上電腦 USB。可和第 3 項同時錄。
-- 供電：測試開始時不能接電腦 USB（見第 3 項），最後一步才插上，確認它回到上線。
-- 預期 log：「Entering low-power mode (hotspot '…', channel …)」→「Going online (Wi-Fi, API, OTA)」。
-- 通過：LTC 錄音在切換前後不中斷、不跳號；省電時 HA 顯示裝置離線。
+- Steps: boot the hybrid online → press "Enter Low Power" in HA (or wait for `online_timeout`) → plug in the computer's USB. Can be recorded together with item 3.
+- Power: the test must start with no computer USB connected (see item 3); plug it in only in the last step, and confirm it returns to online.
+- Expected log: "Entering low-power mode (hotspot '…', channel …)" → "Going online (Wi-Fi, API, OTA)".
+- Pass: the LTC recording is not interrupted and has no timecode jump across the switch; HA shows the device offline during low power.
 
-### 5. 設定同步
+### 5. Settings sync
 
-- 步驟：兩顆都上線，在 A 的 HA 改 Frame Rate；再讓 B 進省電，在 A 改一次，等 B 下一次對時。
-- 預期 log：A「Settings changed locally -> rev N, broadcasting」，B「Adopting settings rev N from …」。
-- 供電：B 要進省電，同第 3 項。
-- 模擬改設定（不需要 HA）：兩顆都用本機測試設定（ltc-node.yaml 加熱點帳密與 logger.log 行）。A 在開機 6 分鐘後用 `id(ltc).set_fps("30")` 模擬 HA 改 fps；B 設 `online_timeout` 3 分鐘、`resync_interval` 2 分鐘、`usb_keeps_online: false`，插著 USB 也會進省電。
-- 時間注意：省電中的 node 在開機後前 15 分鐘只會在 1 / 5 / 15 分鐘的校正視窗醒來，所以 B 不是下一個 `resync_interval` 就套用，而是等到下一個校正視窗；15 分鐘之後才是一個對時間隔。
-- 通過：B 套用新的 fps（省電中的最慢一個對時間隔內，開機 15 分鐘內則是下一個校正視窗）；兩顆重開機後設定仍在（「Restored synced settings rev N」）。設定改完會立即寫入 flash，直接斷電再開也應保留。
+- Steps: with both nodes online, change Frame Rate in HA on A; then put B in low power, change it once more on A, and wait for B's next sync.
+- Expected log: A "Settings changed locally -> rev N, broadcasting", B "Adopting settings rev N from …".
+- Power: B must enter low power, same as item 3.
+- Simulating a settings change (no HA needed): both nodes use the local test config (ltc-node.yaml plus hotspot credentials and a logger.log line). Six minutes after boot, A uses `id(ltc).set_fps("30")` to simulate HA changing fps. B sets `online_timeout` to 3 minutes, `resync_interval` to 2 minutes, and `usb_keeps_online: false`, so it enters low power even while plugged into USB.
+- Timing note: for the first 15 minutes after boot, a node in low power only wakes at the 1 / 5 / 15 minute calibration windows. So B does not apply the setting at the next `resync_interval`, but at the next calibration window. After 15 minutes it is one sync interval.
+- Pass: B applies the new fps (within the slowest sync interval in low power, or the next calibration window within 15 minutes of boot); the settings are still there after both nodes reboot ("Restored synced settings rev N"). A settings change is written to flash immediately, so it must also survive a direct power cut and restart.
 
-> 注意：被同步的項目（fps、對時間隔、上線時間）以同步來的值為準，會蓋掉各 node YAML 裡的值。2026-12-06 B 因此用了 A 的 30 分鐘上線時間而不是自己的 3 分鐘；測試前要在本機測試設定關掉 `settings_sync`（或按「Reset Synced Settings」）。
+> Note: synced items (fps, sync interval, online time) follow the synced values and override the values in each node's YAML. On 2026-12-06, B therefore used A's 30-minute online time instead of its own 3 minutes. Before testing, turn off `settings_sync` in the local test config (or press "Reset Synced Settings").
 
 ### 6. OTA
 
-- 2026-12-06 決定略過專門測試：OTA 是 ESPHome 內建功能；我們只加了「OTA 進行中不進省電」的旗標（與插 USB 保持上線同一條路）。失敗時留在舊版本，可重試或改 USB 燒錄。實際用 HA / Dashboard 做 OTA 時順便確認即可。
+- On 2026-12-06 it was decided to skip a dedicated test: OTA is a built-in ESPHome feature. We only added a flag "do not enter low power during OTA" (the same path as staying online when USB is plugged in). On failure the board stays on the old version, and you can retry or flash over USB. Confirm it during real OTA with HA / Dashboard.
 
-- 步驟：混合版上線期間，用 ESPHome Dashboard 或 `esphome run` 走 OTA 更新一次。
-- 通過：更新成功、重開機後正常鎖定；OTA 進行中沒有進入省電。
+- Steps: while the hybrid is online, do one OTA update with the ESPHome Dashboard or `esphome run`.
+- Pass: the update succeeds and the node locks normally after reboot; it does not enter low power during OTA.
 
-### 7. 輸出電平
+### 7. Output level
 
-- 功能測試只確認 HA 的 Output Level 切換 mic / line 後 LTC 仍能解碼，且重開機後設定保留。免元件接線時，切到 line 後輸出會換到 GPIO6、GPIO5 變高阻抗，所以把 GPIO5 和 GPIO6 短接後再進 line-in（沒在輸出的那支是高阻抗，可以直接並接）。
-- 電壓（mic 約 15 mV p-p、line 約 0.6 V p-p）需要正式的輸出級（[hardware.md](hardware.md)），屬於統一量測。
+- The functional test only confirms that after switching HA's Output Level between mic and line, LTC still decodes, and the setting is kept after reboot. With the component-free wiring, switching to line moves the output to GPIO6 and GPIO5 becomes high impedance, so short GPIO5 and GPIO6 together before line-in (the pin that is not outputting is high impedance and can be paralleled directly).
+- The voltage (mic about 15 mV p-p, line about 0.6 V p-p) needs a real output stage ([hardware.md](hardware.md)) and belongs to the unified measurement.
 
-### 8. 麥克風直通雜訊
+### 8. Mic pass-through noise
 
-- 屬於實體量測，等電路穩定後統一做；方法見 [hardware.md 的驗證方法](hardware.md)。
+- This is a physical measurement, done together once the circuit is stable; for the method see [hardware.md verification methods](hardware.md).
 
 ### 9. Power Mode
 
-- 步驟：
-  1. 混合版開機上線，在 HA 把「Power Mode」選成 `always_online`；等過 `online_timeout`（可先把 Online Time After Power-on 調短）與「最後一次改設定後」的時間，確認不會進省電。再按「Enter Low Power」。重開機一次，看模式是否保留。
-  2. 選成 `low_power`：確認不再因為時間到而上線（插電腦 USB 時仍保持上線）；重開機後保留，且開機後不上線（已知熱點名稱的情況下）。
-  3. 選成 `hybrid`：回到開機上線一段時間再省電。
-- 預期：`always_online` 時 Sync State 顯示「online (always)」（已對到時），log「Power mode: always_online」；按「Enter Low Power」會先把模式改回 `hybrid`（log「Power mode: hybrid」）再進省電；改成 `low_power` 時 log「Power mode: low_power」；模式每台各自存 flash，不同步。
-- 通過：`always_online` 期間一直上線、HA 不離線；按鈕可結束；三種模式重開機後都保留；`low_power` 不再自己上線。iPhone 熱點在沒有其他裝置時不會被收起來。
+- Steps:
+  1. Boot the hybrid online and set "Power Mode" to `always_online` in HA. Wait past `online_timeout` (you can first shorten Online Time After Power-on) and the "after the last settings change" time, and confirm it does not enter low power. Then press "Enter Low Power". Reboot once and check whether the mode is kept.
+  2. Select `low_power`: confirm it no longer goes online when the time is up (it stays online when plugged into the computer's USB); the setting is kept after reboot, and the node does not go online after boot (when the hotspot name is known).
+  3. Select `hybrid`: it returns to staying online for a while after boot, then low power.
+- Expected: in `always_online`, Sync State shows "online (always)" (once synced) and the log shows "Power mode: always_online". Pressing "Enter Low Power" first changes the mode back to `hybrid` (log "Power mode: hybrid") and then enters low power. When changed to `low_power`, the log shows "Power mode: low_power". The mode is stored in flash per node and is not synced.
+- Pass: during `always_online` it stays online and HA does not go offline; the button can exit; all three modes are kept after reboot; `low_power` no longer goes online by itself. An iPhone hotspot is not shut down when no other device is connected.
 
-### 10. log_stats 狀態行
+### 10. log_stats status line
 
-- 步驟：在 `ltc_gen:` 加 `log_stats: 30s`，用 `esphome logs` 或 `tools/serial_log.py` 看序列埠。
-- 預期 log：每 30 秒一行「stats: <Sync State> | tc … | locked yes/no | ppm … | sync err … us | phase rms … us | … C | model learned/not yet (N pts, X C spread)」；基地台印「stats: <狀態>, tc …」（狀態是「base, own clock」等，見 [verify.md](verify.md)）。不設或設 `0s` 則不印。
-- 通過：行數與間隔正確，數值和 HA 的感測器一致。
+- Steps: add `log_stats: 30s` under `ltc_gen:` and watch the serial port with `esphome logs` or `tools/serial_log.py`.
+- Expected log: one line every 30 seconds: "stats: <Sync State> | tc … | locked yes/no | ppm … | sync err … us | phase rms … us | … C | model learned/not yet (N pts, X C spread)". A base prints "stats: <state>, tc …" (the state is "base, own clock" etc., see [verify.md](verify.md)). Nothing is printed when unset or set to `0s`.
+- Pass: the line count and interval are correct, and the values match HA's sensors.
 
-### 11. 對時視窗提早結束
+### 11. Sync window ends early
 
-- 步驟：node 鎖定後看至少 3 個定期對時窗的 log 與 Sync State（`syncing` 的持續時間）。要測第一窗，用 erase flash 後重新燒錄的板子（沒有存好的溫度模型）開機。
-- 預期：已有溫度模型時，定期窗收到 12 筆且至少 1.5 s 就結束，無線電開啟時間約 1.5 s、不是 3 s；沒有錨點也沒有模型時（開機第一窗），要 20 筆且跨 8.5 s 才結束，最長仍是 `initial_window`（12 s）。
-- 通過：窗在最長時間之前結束、對時誤差（`sync_error`）沒有變差；設定廣播（每秒一次）仍然收得到（窗至少 1.5 s）。
+- Steps: after the node locks, watch the log and Sync State (the duration of `syncing`) for at least 3 periodic sync windows. To test the first window, boot a board that was reflashed after erase flash (no stored temperature model).
+- Expected: with a temperature model, a periodic window ends after 12 samples and at least 1.5 s, so the radio is on for about 1.5 s instead of 3 s. With no anchor and no model (the first window after boot), it needs 20 samples spanning 8.5 s, and the maximum is still `initial_window` (12 s).
+- Pass: the window ends before its maximum time and the sync error (`sync_error`) does not get worse; the settings broadcast (once per second) is still received (the window is at least 1.5 s).
 
-### 12. Role / Time Source 切換
+### 12. Role / Time Source switching
 
-- 設定：三塊（一塊當基地台、兩塊當接收器）或兩塊輪流換角色；手機熱點開著，三塊都連上同一個熱點（`ltc-node.yaml`；基地台有熱點時跟熱點、用熱點時間廣播）。
-- 步驟：
-  1. 一塊在 HA 把「Role」選成 `base`；看 log「Role: base (applied after restart)」，約 1 秒後自動重開機；重開後 Role 顯示 `base`、Sync State 顯示「base, hotspot timeline」（連得上熱點時；沒有熱點是「base, own clock」）；改回 `receiver` 同樣重開機並保留。
-  2. 另一塊把「Time Source」選成 `espnow`：log「Time source: espnow (applied after restart)」，重開機後保留；在上線期間（連著熱點）應該聽得到基地台並鎖定；再選 `wifi`、`hotspot` 各測一次，確認重開機後都保留。
-  3. `espnow` 接收器進省電（按「Enter Low Power」或等 `online_timeout`）：Wi-Fi 關閉後仍會每個對時窗收到基地台的信標，頻道沿用上線時學到的。
-  4. 基地台改 Frame Rate，記下重開機後是否保留（基地台在熱點時間軸上參與設定同步，預期會保留並同步給接收器；這項是新行為，尚未實機驗證）。
-- 預期：Role / Time Source 每台各自存 flash、不同步（改一台，其他台不變）；三種 Time Source 各自對得到時；LTC 在切換重開機以外不中斷。
-- 通過：兩個設定都能改、重開機後保留；`espnow` 接收器在上線與省電兩種狀態都鎖定。第 4 點只記錄、不當作失敗（細項放在第 15 項）。
+- Setup: three boards (one base, two receivers) or two boards swapping roles; phone hotspot on, all boards connected to the same hotspot (`ltc-node.yaml`; a base with a hotspot follows the hotspot and broadcasts using the hotspot time).
+- Steps:
+  1. On one board, select "Role" `base` in HA. The log shows "Role: base (applied after restart)", and about 1 second later it restarts automatically. After the restart, Role shows `base` and Sync State shows "base, hotspot timeline" (when the hotspot is reachable; without a hotspot it is "base, own clock"). Change it back to `receiver`, which also restarts and is kept.
+  2. On another board, select "Time Source" `espnow`: the log shows "Time source: espnow (applied after restart)", and the setting is kept after the restart. While online (connected to the hotspot) it should hear the base and lock. Then select `wifi` and `hotspot` once each, and confirm both are kept after reboot.
+  3. The `espnow` receiver enters low power (press "Enter Low Power" or wait for `online_timeout`): after Wi-Fi is off, it still receives the base's beacon in every sync window, using the channel learned while online.
+  4. Change Frame Rate on the base and note whether it is kept after the restart (the base takes part in settings sync on the hotspot timeline, so it is expected to be kept and synced to the receivers; this is new behavior and not yet verified on hardware).
+- Expected: Role / Time Source are stored in flash per board and not synced (changing one board leaves the others unchanged); each of the three Time Sources syncs; LTC is not interrupted other than by the switching restart.
+- Pass: both settings can be changed and are kept after reboot; the `espnow` receiver locks both online and in low power. Point 4 is record only and not counted as a failure (details are in item 15).
 
-### 13. 連不到 Wi-Fi 滿 2 分鐘進省電
+### 13. Low power after 2 minutes without Wi-Fi
 
-- 步驟：混合版（任何 Time Source，含 `espnow`）開機上線、已對到時，把手機熱點關掉（或把 node 帶到收不到的地方），等 2 分鐘。接著再開熱點，確認回到上線 / 對時。另測：同樣情況下插著電腦 USB（或 `power_mode: always_online`），確認不進省電。
-- 預期 log：「No Wi-Fi connection for 120 s」，接著「Entering low-power mode」；插 USB、充電、OTA、`always_online` 時不會進省電。
-- 通過：關熱點滿 2 分鐘後自己進省電並繼續對時（不必等 `online_timeout`），LTC 不中斷；有保持上線條件時不進省電。
+- Steps: boot the hybrid (any Time Source, including `espnow`) online and synced, turn off the phone hotspot (or take the node somewhere it cannot receive it), and wait 2 minutes. Then turn the hotspot on again and confirm it returns to online / sync. Also test: in the same situation with the computer's USB plugged in (or `power_mode: always_online`), confirm it does not enter low power.
+- Expected log: "No Wi-Fi connection for 120 s", then "Entering low-power mode". It does not enter low power with USB plugged in, charging, OTA, or `always_online`.
+- Pass: after the hotspot has been off for a full 2 minutes, it enters low power by itself and keeps syncing (no need to wait for `online_timeout`), and LTC is not interrupted; with a stay-online condition, it does not enter low power.
 
-### 14. 接收器 auto：熱點與基地台切換
+### 14. Receiver auto: hotspot and base switching
 
-- 狀態：已實作、已編譯，尚未實機測試。
-- 設定：三塊（一塊基地台、兩塊接收器）；接收器 Time Source 選 `auto`（改了會自動重開機）；手機熱點開著，基地台放在收得到熱點的地方。
-- 步驟：
-  1. 接收器開機，看 log 與 Sync State：開機還沒對到時顯示「waiting for hotspot or base」；對到熱點後 log「Time source: following the hotspot」。
-  2. 關掉手機熱點，等幾個對時窗：接收器改跟基地台，log「Time source: following the base (ESP-NOW)」，timecode 跳一次；free-run 時 Sync State 後面有「, base」。
-  3. 跟著基地台期間，記下掃描熱點的頻率（每第 6 個窗一次、一次約 2 秒）。
-  4. 再開熱點：下一次掃到熱點後 log「Time source: following the hotspot」，timecode 再跳一次。
-  5. 沒有熱點時的頻道：記下用的是上次熱點的頻道（再用 `channel:`、再用 1 的情形可用新板子或 erase flash 測）。
-- 預期：窗內有熱點 beacon 就只用熱點；沒有才用基地台；兩種來源切換各跳一次，沒有來回抖動。
-- 通過：兩個方向都能切換、各只跳一次、LTC 不中斷；所有接收器切換後仍對齊。
-- 實測結果：（未測）
+- Status: implemented and compiled, not yet tested on hardware.
+- Setup: three boards (one base, two receivers); set the receivers' Time Source to `auto` (changing it restarts automatically); phone hotspot on, and the base placed where it can receive the hotspot.
+- Steps:
+  1. Boot a receiver and watch the log and Sync State: before it is synced after boot, it shows "waiting for hotspot or base"; after it syncs to the hotspot, the log shows "Time source: following the hotspot".
+  2. Turn off the phone hotspot and wait a few sync windows: the receiver switches to following the base, the log shows "Time source: following the base (ESP-NOW)", and the timecode jumps once. In free-run, Sync State ends with ", base".
+  3. While following the base, note how often it scans for the hotspot (once every 6th window, about 2 seconds each).
+  4. Turn the hotspot on again: after the next scan finds the hotspot, the log shows "Time source: following the hotspot" and the timecode jumps once more.
+  5. Channel when there is no hotspot: note that it uses the channel of the last hotspot (the cases of then using `channel:` and then using 1 can be tested with a new board or erase flash).
+- Expected: when a hotspot beacon is in the window, only the hotspot is used; the base is used only when there is none; each switch between the two sources jumps once, with no back-and-forth flapping.
+- Pass: both directions switch, each with only one jump, LTC is not interrupted; all receivers are still aligned after switching.
+- Test result: (not tested)
 
-### 15. 基地台：沒有熱點時當時鐘、熱點出現後切換（全組跳一次）
+### 15. Base: act as clock without a hotspot, switch when the hotspot appears (whole group jumps once)
 
-- 狀態：已實作、已編譯，尚未實機測試。
-- 設定：`ltc-node.yaml`，基地台和接收器各一塊以上（接收器可選 `espnow` 或 `auto`）；基地台已學過熱點名稱（先連一次熱點），或在 YAML 設 `hotspot_ssid`。
-- 步驟：
-  1. 熱點關著，基地台開機：Sync State 顯示「base, own clock」，ESPHome 基地台 30 秒沒有 Wi-Fi 後 log「Base: no Wi-Fi for 30 s, broadcasting on channel N」，接收器跟著基地台鎖定。
-  2. 開熱點：基地台約每 60 秒找一次（廣播暫停約 2 秒），找到後 log「Base: hotspot found, reconnecting」，Home Assistant 回來。
-  3. 第一個對時窗成功（約 12 秒）前基地台的 LTC 輸出暫停；成功後 log「Base: following the hotspot timeline (receivers jump once)」，Sync State 變「base, hotspot timeline」，全組 timecode 跳一次、之後對齊，接收器自動重新配對。
-  4. 在熱點時間軸上，基地台改 Frame Rate：重開機後保留、同步給接收器；按 Jam 全組一起重新開始。
-  5. 有 `time_id`（SNTP）且這一組還沒有起點：log「Timecode anchored to time of day (group origin)」只出現一次。
-  6. 沒有任何熱點名稱的基地台（例如 `examples/ltc-master.yaml`）：確認從不掃描，Sync State 一直是「base, own clock」。
-- 預期：Sync State 與 log 依上述順序出現；全組只跳一次；沒有熱點名稱的基地台行為和以前相同。
-- 通過：切換後基地台與接收器、以及跟熱點的接收器，timecode 一致。
-- 實測結果：（未測）
+- Status: implemented and compiled, not yet tested on hardware.
+- Setup: `ltc-node.yaml`, with at least one base and one receiver (the receiver can be `espnow` or `auto`); the base has already learned the hotspot name (connected to the hotspot once), or `hotspot_ssid` is set in the YAML.
+- Steps:
+  1. With the hotspot off, boot the base: Sync State shows "base, own clock". The ESPHome base logs "Base: no Wi-Fi for 30 s, broadcasting on channel N" after 30 seconds without Wi-Fi, and the receivers lock to the base.
+  2. Turn on the hotspot: the base searches about every 60 seconds (broadcast pauses for about 2 seconds). When it finds the hotspot, the log shows "Base: hotspot found, reconnecting" and Home Assistant comes back.
+  3. Until the first sync window succeeds (about 12 seconds), the base's LTC output is paused. After success, the log shows "Base: following the hotspot timeline (receivers jump once)", Sync State becomes "base, hotspot timeline", the whole group's timecode jumps once and is aligned afterwards, and the receivers re-pair automatically.
+  4. On the hotspot timeline, change Frame Rate on the base: it is kept after restart and synced to the receivers; pressing Jam restarts the whole group together.
+  5. With `time_id` (SNTP) and no origin yet for this group: the log "Timecode anchored to time of day (group origin)" appears only once.
+  6. A base with no hotspot name at all (for example `examples/ltc-master.yaml`): confirm it never scans, and Sync State stays "base, own clock".
+- Expected: Sync State and the log appear in the order above; the whole group jumps only once; a base without a hotspot name behaves as before.
+- Pass: after switching, the timecode is the same on the base, the receivers, and the receivers that follow the hotspot.
+- Test result: (not tested)
 
-### 16. 基地台：熱點消失後沿用時間軸
+### 16. Base: keep the timeline after the hotspot disappears
 
-- 狀態：已實作、已編譯，尚未實機測試。
-- 設定：同第 15 項步驟 3 之後，基地台在熱點時間軸上（「base, hotspot timeline」）。
-- 步驟：關掉手機熱點，持續錄 log 與 Sync State 幾十分鐘（含 30 秒後切到自己的無線電、每 60 秒找熱點）；再開熱點，看基地台是否回到熱點。
-- 預期：Sync State 變「base, hotspot lost, free-run」，timecode 不跳號，ESP-NOW 廣播不中斷，跟著基地台的接收器不受影響；熱點回來後基地台重新校到熱點。
-- 通過：熱點消失與回來的過程中，基地台與接收器的 timecode 都沒有跳號。
-- 實測結果：（未測）
+- Status: implemented and compiled, not yet tested on hardware.
+- Setup: same as item 15 after step 3, with the base on the hotspot timeline ("base, hotspot timeline").
+- Steps: turn off the phone hotspot and keep recording the log and Sync State for tens of minutes (including the switch to its own radio after 30 seconds and the hotspot search every 60 seconds); then turn the hotspot on again and see whether the base returns to the hotspot.
+- Expected: Sync State becomes "base, hotspot lost, free-run", the timecode does not jump, the ESP-NOW broadcast is not interrupted, and receivers following the base are unaffected; after the hotspot returns, the base re-calibrates to the hotspot.
+- Pass: the timecode on both the base and the receivers has no jump while the hotspot disappears and returns.
+- Test result: (not tested)
 
-### 17. 低電量保護
+### 17. Low battery protection
 
-- 狀態：已實作、已編譯，尚未實機測試。
-- 設定：`ltc-node.yaml`（有 `low_battery:`，`low_battery_warning` 3.5 V、`low_battery_cutoff` 3.3 V 預設值）；用可調電源供應器接在 BAT 上代替電池，不接 USB。
-- 步驟：
-  1. 從 4.0 V 開始，慢慢往下調，同時看 log 與 HA 的 Low Battery。
-  2. 低於 3.5 V：確認 log「Low battery: X V」，Low Battery 變 on；調回 3.6 V 以上確認清除。
-  3. 再降到 3.3 V 以下並停住：確認每 5 秒讀一次，連續 3 次後 log「Battery X V below Y V: LTC off, deep sleep (charge, then power cycle)」，LTC 與 LED 都關，輸出腳高阻抗，之後沒有任何動作。
-  4. 把電壓調回正常，只靠電壓回升不會醒；按 reset 或重新接電才會開機。
-  5. 接上電腦 USB 後重複步驟 3：不會進 deep sleep。
-  6. 另測：讀值低於 0.5 V（BAT 不接）時不會進 deep sleep。
-- 預期：警告與停機分別在 3.5 V、3.3 V 附近發生（實際值受分壓與 ADC 誤差影響，記下實際觸發時的電源電壓）。
-- 通過：警告、停機、接 USB 時不停機三項都符合。
-- 實測結果：（未測）
+- Status: implemented and compiled, not yet tested on hardware.
+- Setup: `ltc-node.yaml` (with `low_battery:`, defaults `low_battery_warning` 3.5 V and `low_battery_cutoff` 3.3 V); use an adjustable power supply on BAT in place of the battery, with no USB.
+- Steps:
+  1. Start at 4.0 V and lower it slowly while watching the log and HA's Low Battery.
+  2. Below 3.5 V: confirm the log shows "Low battery: X V" and Low Battery turns on; raise it back above 3.6 V and confirm it clears.
+  3. Lower it below 3.3 V and hold: confirm it reads every 5 seconds, and after 3 consecutive readings the log shows "Battery X V below Y V: LTC off, deep sleep (charge, then power cycle)", LTC and the LED turn off, the output pin is high impedance, and nothing happens afterwards.
+  4. Set the voltage back to normal: it does not wake up just because the voltage rises; it only boots after a reset or reconnecting the power.
+  5. Plug in the computer's USB and repeat step 3: it does not enter deep sleep.
+  6. Also test: when the reading is below 0.5 V (BAT not connected), it does not enter deep sleep.
+- Expected: the warning and cutoff happen near 3.5 V and 3.3 V respectively (the actual values depend on the divider and ADC error; note the supply voltage at the actual trigger).
+- Pass: the warning, the cutoff, and no cutoff with USB all match.
+- Test result: (not tested)
 
-### 18. LED 閃燈
+### 18. LED blink
 
-- 狀態：已實作、已編譯，尚未實機測試。
-- 設定：接了 LED 的板子（底板 PCB 的 GPIO20）。
-- 步驟：鎖定後看 LED：預設（`led_mode: blink`）每 2 秒閃一下（約 60 ms）；改成 `led_mode: steady` 重新燒錄後恆亮。未鎖定時兩種模式都不亮。有電流表的話記下平均電流的差（預期約 0.1 mA 對約 4 mA，計算值）。
-- 通過：兩種模式的亮法符合，未鎖定時熄滅。
-- 實測結果：（未測）
+- Status: implemented and compiled, not yet tested on hardware.
+- Setup: a board with an LED connected (GPIO20 on the carrier PCB).
+- Steps: after lock, watch the LED: by default (`led_mode: blink`) it flashes once every 2 seconds (about 60 ms); after reflashing with `led_mode: steady` it stays on. When not locked, it is off in both modes. With a current meter, note the difference in average current (expected about 0.1 mA versus about 4 mA, calculated).
+- Pass: the pattern matches in both modes, and it is off when not locked.
+- Test result: (not tested)
 
-### 19. 沒人連線 5 分鐘進省電
+### 19. No client for 5 minutes goes to low power
 
-- 狀態：已實作、已編譯，尚未實機測試。
-- 設定：混合版，`online_idle_timeout` 預設 `5min`；不接 USB，HA 不要連這一台（先關掉 HA 或讓它連不到）。
-- 步驟：
-  1. 開機，等 5 分鐘：確認 log「No client connected for 300 s」，接著「Entering low-power mode」，LTC 不中斷。
-  2. 重開機，5 分鐘內讓 HA 連上：確認不會提早進省電，而是照 `online_timeout`（30 分鐘）。
-  3. 重開機，5 分鐘內在本機（網頁）改一個設定：確認算有人使用，不提早進省電。
-  4. 設 `online_idle_timeout: 0s`：確認功能關閉。
-  5. 插著電腦 USB（或 `power_mode: always_online`）開機：確認 5 分鐘後仍保持上線。
-- 通過：每一種情況的行為符合預期。
-- 實測結果：（未測）
+- Status: implemented and compiled, not yet tested on hardware.
+- Setup: hybrid, `online_idle_timeout` default `5min`; no USB; HA must not connect to this board (turn HA off first or make it unable to connect).
+- Steps:
+  1. Boot and wait 5 minutes: confirm the log shows "No client connected for 300 s", then "Entering low-power mode", and LTC is not interrupted.
+  2. Reboot and let HA connect within 5 minutes: confirm it does not enter low power early, and follows `online_timeout` (30 minutes) instead.
+  3. Reboot and change one setting locally (web page) within 5 minutes: confirm it counts as someone using it and does not enter low power early.
+  4. Set `online_idle_timeout: 0s`: confirm the feature is off.
+  5. Boot with the computer's USB plugged in (or `power_mode: always_online`): confirm it stays online after 5 minutes.
+- Pass: the behavior in each case is as expected.
+- Test result: (not tested)
 
-### 20. 時刻當 timecode（熱點模式）
+### 20. Time of day as timecode (hotspot mode)
 
-- 狀態：已實作、已編譯，尚未實機測試。
-- 設定：`time_of_day: "true"`（需要 `time_id`），兩塊以上接收器接同一個手機熱點，至少一塊上線、SNTP 或 HA 的時間有效。
-- 步驟：
-  1. 開機後等時間有效（最多幾分鐘）：確認 log「Timecode anchored to time of day (was off by N ms)」，timecode 等於當地時間。
-  2. 兩塊 node 的 LTC 錄到同一台錄音機（`ltc_compare.py`），確認兩塊彼此對齊。
-  3. 關掉再重開手機熱點（TSF 重設）：確認上線的 node 重新對時刻，全組一起跳一次，之後仍對齊；省電中的 node 在下一個對時窗跟上。
-  4. 跑數小時，記下對時刻的次數與偏差：預期是漂移造成的少數小跳號（超過 2 幀），全組同時。
-  5. 跨午夜：timecode 從 23:59:59 變回 00:00:00:00。
-  6. 設成 `auto` 跟著基地台的接收器不自己對時刻（log 不會出現 anchored）。
-- 通過：timecode 等於當地時間，全組對齊，跳號只在偏差超過 2 幀時發生。
-- 實測結果：（未測）
+- Status: implemented and compiled, not yet tested on hardware.
+- Setup: `time_of_day: "true"` (needs `time_id`), two or more receivers on the same phone hotspot, at least one online with valid SNTP or HA time.
+- Steps:
+  1. After boot, wait for the time to become valid (a few minutes at most): confirm the log shows "Timecode anchored to time of day (was off by N ms)" and the timecode equals local time.
+  2. Record the LTC of two nodes on the same recorder (`ltc_compare.py`) and confirm the two are aligned with each other.
+  3. Turn the phone hotspot off and on again (TSF reset): confirm the online nodes re-sync to the time of day, the whole group jumps once together and stays aligned afterwards; nodes in low power catch up at the next sync window.
+  4. Run for several hours and note the number of time-of-day syncs and the offsets: expect a few small timecode jumps (over 2 frames) caused by drift, all at the same time across the group.
+  5. Across midnight: the timecode goes from 23:59:59 back to 00:00:00:00.
+  6. A receiver set to `auto` that follows the base does not sync to time of day itself (the log does not show anchored).
+- Pass: the timecode equals local time, the whole group is aligned, and jumps happen only when the offset exceeds 2 frames.
+- Test result: (not tested)
 
 
-### 已完成的無線電與編解碼基準（2026-12-06）
+### Completed radio and codec baselines (2026-12-06)
 
-程序與結果都在 [test-results/2026-12-06.md](test-results/2026-12-06.md)；未重跑前不需要讀。R2b 仍待測，見下。
+The procedures and results are all in [test-results/2026-12-06.md](test-results/2026-12-06.md); no need to read them until they are rerun. R2b is still to be tested, see below.
 
-- R1 ESP-NOW 對時：✅，接天線後每窗 30／30 筆、1 與 5 分鐘校正成功。[程序與結果](test-results/2026-12-06.md#r1-esp-now-對時)
-- R2 ESP-NOW 頻寬基準：✅ 已記錄，1M / 11M 幾乎不掉包，OFDM 速率在 -31 dBm 有 0.5–1.2 % 掉包。[程序與結果](test-results/2026-12-06.md#r2-esp-now-頻寬基準)
-- R3 參考中斷與恢復：✅ ESP-NOW 與熱點版，不重開 node 自己接回。[程序與結果](test-results/2026-12-06.md#r3-參考中斷與恢復)
-- R4 溫度補償功能：✅ 加熱器流程，會存、會讀回（係數一致）；新韌體未重跑。[程序與結果](test-results/2026-12-06.md#r4-溫度補償功能)
-- R5 ESP-NOW 時間戳：硬體接收戳抖動約 4–8 µs，負載下不變差。[程序與結果](test-results/2026-12-06.md#r5-esp-now-時間戳)
-- A1 編解碼跑分：C3 上 SBC / ADPCM / Opus 可行，LC3 不能用。[程序與結果](test-results/2026-12-06.md#a1-編解碼跑分)
-- A2 編解碼的時間細節：SBC bitpool 20 起邊緣幾乎透明，Opus 要約 96 kbps。[程序與結果](test-results/2026-12-06.md#a2-編解碼的時間細節)
-- A3 ESP-NOW 音訊保護掃描：隨機掉包冗餘 / 重送有效，連續掉包無效。[程序與結果](test-results/2026-12-06.md#a3-esp-now-音訊保護掃描)
-- A4 時間分散冗餘：11M 加 2–3 包偏移冗餘有效，延遲預算約 60–80 ms。[程序與結果](test-results/2026-12-06.md#a4-時間分散冗餘)
+- R1 ESP-NOW sync: ✅, 30/30 samples per window with the antenna attached, 1 and 5 minute calibration succeeded. [Procedure and results](test-results/2026-12-06.md#r1-esp-now-sync)
+- R2 ESP-NOW bandwidth baseline: ✅ recorded, 1M / 11M have almost no packet loss, OFDM rates have 0.5–1.2 % packet loss at -31 dBm. [Procedure and results](test-results/2026-12-06.md#r2-esp-now-bandwidth-baseline)
+- R3 Reference loss and recovery: ✅ ESP-NOW and hotspot versions, the node reconnects by itself without a reboot. [Procedure and results](test-results/2026-12-06.md#r3-reference-loss-and-recovery)
+- R4 Temperature compensation: ✅ heater procedure, it saves and loads back (coefficients match); not rerun with the new firmware. [Procedure and results](test-results/2026-12-06.md#r4-temperature-compensation)
+- R5 ESP-NOW timestamps: hardware receive timestamp jitter about 4–8 µs, no worse under load. [Procedure and results](test-results/2026-12-06.md#r5-esp-now-timestamps)
+- A1 Codec benchmark: SBC / ADPCM / Opus are feasible on the C3; LC3 cannot be used. [Procedure and results](test-results/2026-12-06.md#a1-codec-benchmark)
+- A2 Codec timing details: SBC is nearly transparent at the edges from bitpool 20; Opus needs about 96 kbps. [Procedure and results](test-results/2026-12-06.md#a2-codec-timing-details)
+- A3 ESP-NOW audio protection sweep: redundancy / retransmission works against random packet loss, not against consecutive loss. [Procedure and results](test-results/2026-12-06.md#a3-esp-now-audio-protection-sweep)
+- A4 Time-spread redundancy: at 11M, adding 2–3 packets of offset redundancy works; the latency budget is about 60–80 ms. [Procedure and results](test-results/2026-12-06.md#a4-time-spread-redundancy)
 
-### R2b. PHY 速率、訊號強度與飽和掃描（音訊封包形狀）
+### R2b. PHY rate, signal strength, and saturation sweep (audio packet shape)
 
-- 目的：替音訊參考軌選 PHY 速率。原則是「在現場訊號強度下掉包仍低於門檻的最快速率」（[decisions.md](decisions.md) 2026-12-08 決策）。要回答三個問題：
-  1. R2 在 -31 dBm 看到的 OFDM 掉包（0.5–1.2 %）是不是接收端訊號太強造成的飽和？
-  2. 各速率在不同訊號強度下的掉包率與**連續掉包長度**（冗餘只救得了隔壁 1 包，連續 2 包以上要靠補償）。
-  3. 現行 11M 是 802.11b 舊速率，12M 以上的 OFDM 能不能取代它？
-- 工具：[test/hw/espnow_bench](../test/hw/espnow_bench)（與 R2 同一套，接收端不變）。A 燒 `bw-tx-phy.yaml` 或 `bw-tx-sat.yaml`，B 燒 `bw-rx.yaml`（在那個資料夾 `esphome run`）。兩塊都要接天線。B 的 log 用 `tools/serial_log.py` 錄，每個位置、每個 suite 存成一個檔，再 `python3 bwsum.py <log>` 彙整。
-- 封包形狀固定為現行音訊串流：1322 B（7 幀 SBC + 前 1 包冗餘）、每秒 54 包，廣播（沒有 ACK、不重送）。
-- 兩個 suite：
+- Purpose: choose the PHY rate for the audio reference track. The principle is "the fastest rate whose packet loss at the on-site signal strength stays below the threshold" ([decisions.md](decisions.md) decision of 2026-12-08). It must answer three questions:
+  1. Is the OFDM packet loss (0.5–1.2 %) seen in R2 at -31 dBm caused by receiver saturation from too strong a signal?
+  2. The packet loss rate of each rate at different signal strengths, and the **consecutive packet loss length** (redundancy only recovers 1 neighboring packet; 2 or more consecutive packets need concealment).
+  3. The current 11M is an old 802.11b rate; can OFDM at 12M and above replace it?
+- Tool: [test/hw/espnow_bench](../test/hw/espnow_bench) (the same set as R2; the receiver is unchanged). Flash A with `bw-tx-phy.yaml` or `bw-tx-sat.yaml`, and B with `bw-rx.yaml` (run `esphome run` in that folder). Both boards need antennas. Record B's log with `tools/serial_log.py`, one file per location and per suite, then summarize with `python3 bwsum.py <log>`.
+- The packet shape is fixed to the current audio stream: 1322 B (7 SBC frames + the previous packet as redundancy), 54 packets per second, broadcast (no ACK, no retransmission).
+- Two suites:
 
-| suite | 內容 | 每輪 |
+| suite | Content | Per round |
 |---|---|---|
-| `phy` | 11M、6M、12M、18M、24M、36M、54M、MCS0、MCS3、MCS5、MCS7，各 20 s（約 1080 包，掉包率解析度約 0.1 %） | 約 4 分鐘 |
-| `sat` | 11M、24M、MCS7，各在發射功率上限 20 / 14 / 8 / 2 dBm 下跑 10 s | 約 2.2 分鐘 |
+| `phy` | 11M, 6M, 12M, 18M, 24M, 36M, 54M, MCS0, MCS3, MCS5, MCS7, 20 s each (about 1080 packets, packet loss resolution about 0.1 %) | About 4 minutes |
+| `sat` | 11M, 24M, MCS7, each run for 10 s at the transmit power limits 20 / 14 / 8 / 2 dBm | About 2.2 minutes |
 
-- 接收端每個情境印一行：掉包率、RSSI 平均與最低、發射功率、**連續掉包長度分布**（`bursts=1/2/3-5/6+` 各出現幾次）和最長一次（`maxgap`）。
-- 測試點以**訊號強度**區分，不記距離：用距離、牆、遮擋或發射功率，把 B 收到的 RSSI（看 11M 那一行的 `rssi_avg`）調到下表的範圍即可。測試環境比現場乾淨，現場只會更差，所以要測到比預期現場更弱的訊號，留出餘裕。
+- The receiver prints one line per scenario: packet loss rate, RSSI average and minimum, transmit power, the **consecutive packet loss length distribution** (how many times `bursts=1/2/3-5/6+` occurred) and the longest one (`maxgap`).
+- Test points are distinguished by **signal strength**, not distance: use distance, walls, obstruction, or transmit power to bring the RSSI that B receives (see `rssi_avg` on the 11M line) into the range in the table below. The test environment is cleaner than the field, and the field can only be worse, so test with weaker signals than the expected field conditions to leave margin.
 
-| 代號 | B 的 RSSI（11M） | 用途 | 跑什麼 |
+| Code | B's RSSI (11M) | Purpose | What to run |
 |---|---|---|---|
-| S1 | 約 -30 dBm（同一張桌上，重現 R2） | 飽和判斷 | `sat` ≥ 3 輪，`phy` ≥ 3 輪 |
-| S2 | 約 -55 dBm | 正常 | `phy` ≥ 3 輪 |
-| S3 | 約 -70 dBm | 偏弱 | `phy` ≥ 3 輪 |
-| S4 | 約 -80 dBm（11M 開始掉包的邊緣） | 餘裕 | `phy` ≥ 3 輪 |
-| S5（選用） | S2 的強度，同頻道上有另一支手機連熱點播影片 | 干擾 | `phy` ≥ 3 輪 |
+| S1 | About -30 dBm (same desk, reproduces R2) | Saturation check | `sat` >= 3 rounds, `phy` >= 3 rounds |
+| S2 | About -55 dBm | Normal | `phy` >= 3 rounds |
+| S3 | About -70 dBm | Weak | `phy` >= 3 rounds |
+| S4 | About -80 dBm (the edge where 11M starts losing packets) | Margin | `phy` >= 3 rounds |
+| S5 (optional) | The strength of S2, with another phone on the same channel connected to a hotspot playing video | Interference | `phy` >= 3 rounds |
 
-- 每個測試點記錄：11M 的 RSSI 平均、用什麼方式調到這個強度（牆、遮擋、發射功率…），就夠了。
-- 頻道：預設 1。選用：在 S2 把兩邊 YAML 的 `channel` 改成 6 和 11 各跑一輪 `phy`，看頻道間的差別。
-- 預估時間：S1 約 20 分鐘，其他每點約 12 分鐘，全部約 1–1.5 小時（不含移動）。
-- 判讀：
-  1. **飽和**：S1 的 `sat` 中，如果 24M / MCS7 的掉包隨發射功率降低（RSSI 往 -45 到 -60 dBm 移動）而消失，11M 不受影響，就確認是強訊號飽和；實際使用時不必顧慮，必要時基地台調低功率即可。如果功率降了掉包還在，原因另查，OFDM 暫不採用。
-  2. **選速率**：在 S3 中，掉包率 ≤ 1 %、而且連續 3 包以上（`3-5`、`6+`）幾乎不出現（暫定：每輪 ≤ 1 次）的速率裡，選最快的一個；S4 用來看它離崩潰還有多少餘裕。門檻是暫定值，實測後再定。
-  3. 和同一測試點的 11M 比較：新速率在弱訊號下不應明顯比 11M 差，否則維持 11M。
-  4. 不同速率需要的訊號強度不同，記錄「每個速率在哪個強度開始掉包」，就是之後判斷現場夠不夠用的依據。
-- 空中時間參考（每包 1322 B 加 ESP-NOW 封包頭約 43 B，每秒 54 包；只算封包本身，不含等待空檔與退避，所以比 A3 的實測佔比低；計算值）：
+- For each test point, record the average RSSI of 11M and how this strength was set (wall, obstruction, transmit power, ...); that is enough.
+- Channel: default 1. Optional: at S2, change `channel` to 6 and 11 in both YAML files and run one round of `phy` each, to see the difference between channels.
+- Estimated time: S1 about 20 minutes, the other points about 12 minutes each, about 1–1.5 hours in total (not counting moving).
+- Reading the results:
+  1. **Saturation**: in the S1 `sat` runs, if the packet loss of 24M / MCS7 disappears as the transmit power drops (RSSI moves toward -45 to -60 dBm) while 11M is unaffected, it is confirmed to be strong-signal saturation. In real use it is not a concern; the base can lower its power if needed. If the loss remains after lowering the power, investigate the cause separately, and do not adopt OFDM for now.
+  2. **Choosing a rate**: at S3, among the rates with packet loss <= 1 % and almost no consecutive loss of 3 or more packets (`3-5`, `6+`) (provisional: <= 1 time per round), choose the fastest. Use S4 to see how much margin remains before it collapses. The thresholds are provisional and will be set after measuring.
+  3. Compare with 11M at the same test point: at weak signal the new rate should not be clearly worse than 11M, otherwise keep 11M.
+  4. Different rates need different signal strengths. Recording "at what strength each rate starts losing packets" is the basis for later judging whether the field is good enough.
+- Airtime reference (each packet is 1322 B plus about 43 B of ESP-NOW packet header, 54 packets per second; only the packet itself, without idle gaps or backoff, so the share is lower than the measured one in A3; calculated):
 
-| 速率 | 每包約 | 空中時間佔比 |
+| Rate | Per packet about | Airtime share |
 |---|---|---|
-| 11M（DSSS / CCK，長前導碼） | 1185 µs | 6.4 % |
+| 11M (DSSS / CCK, long preamble) | 1185 µs | 6.4 % |
 | 6M | 1850 µs | 10.0 % |
 | 12M | 938 µs | 5.1 % |
 | 18M | 634 µs | 3.4 % |
@@ -470,13 +470,13 @@ R4 用新韌體重跑（溫度模型剔除變溫區間後尚未重跑）不在 `
 | MCS0 | 1726 µs | 9.3 % |
 | MCS3 | 466 µs | 2.5 % |
 | MCS5 | 254 µs | 1.4 % |
-| MCS7（短保護間隔） | 197 µs | 1.1 % |
+| MCS7 (short guard interval) | 197 µs | 1.1 % |
 
-- 這是無線電基準，不屬於韌體或硬體版本；不設通過門檻，結果決定音訊的預設速率。換天線、換外殼或改無線電設定時重跑。
-- 實測結果：（未測）
+- This is a radio baseline and does not belong to a firmware or hardware version. There is no pass threshold; the result decides the default audio rate. Rerun it when changing the antenna, the enclosure, or the radio settings.
+- Test result: (not tested)
 
-## 實測紀錄
+## Hardware test records
 
-實測結果寫在 `docs/test-results/<日期>.md`（一天一檔），這裡只留索引。
+Test results go in `docs/test-results/<date>.md` (one file per day); only an index is kept here.
 
-- [2026-12-06](test-results/2026-12-06.md)：第一天功能測試（兩塊 XIAO ESP32C3）；第 2、5 項、R1–R5、A1–A4 的程序與結果與原始紀錄。
+- [2026-12-06](test-results/2026-12-06.md): the first day of functional tests (two XIAO ESP32C3 boards); procedures, results, and raw records for items 2 and 5, R1–R5, and A1–A4.

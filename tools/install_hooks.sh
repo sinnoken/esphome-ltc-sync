@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 啟用 / 停用 repo 內的 git hooks（.githooks/）。  用法：tools/install_hooks.sh [--uninstall]
+# Enable / disable the git hooks in the repo (.githooks/).  Usage: tools/install_hooks.sh [--uninstall]
 set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"

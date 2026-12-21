@@ -1,54 +1,69 @@
-# esphome-ltc-sync：給 Claude 的維護說明
+# esphome-ltc-sync: maintenance notes for Claude
 
-ESPHome external component（`components/ltc_gen`）：ESP32 產生 SMPTE LTC，用手機熱點 beacon 的 TSF（或 ESP-NOW master）讓多台 node 同步。使用者用繁體中文溝通。
+ESPHome external component (`components/ltc_gen`): an ESP32 generates SMPTE LTC, and several nodes stay in sync using the TSF of a phone hotspot's beacons (or an ESP-NOW master). The user communicates in Traditional Chinese.
 
-## 開始工作前
+## Language
 
-1. 先讀 `PROGRESS.md`：目前版本、交接（下一步）、哪些已在實機驗證、功能測試清單、暫緩項目。
-2. 改到相關行為前查 `docs/decisions.md`（設計決策紀錄）。不要推翻裡面的決定，除非使用者明確要求；要改就在該表加一列新的決策與原因。
+- Reply to the user in Traditional Chinese.
+- Everything written into the repo is English: code comments, all Markdown files, commit messages. **Exception: the root `README.md` stays Traditional Chinese.**
+- Runtime strings shown to the user (e.g. prompts and reports printed by `tools/hwtest.py`) may stay Chinese; do not change them unless asked.
 
-## 進度維護規則
+## Before starting work
 
-- 每次工作有結果（功能完成、測試通過或失敗、使用者回報實測數據、決策改變），就更新 `PROGRESS.md`：狀態表、測試清單打勾並附一行結果摘要、最後更新日期。決策寫進 `docs/decisions.md`；實測原始數據寫進 `docs/test-results/<日期>.md`（一天一檔），不要堆在 PROGRESS.md。
-- 實機狀態只能依使用者提供的數據或 log 標 ✅；沒有就維持 ⬜。模擬或編譯通過不等於實機驗證。
-- 發版時同步更新 `CHANGELOG.md`、根目錄 `ltc-node.yaml` 的 `project_version`，以及 `firmware/idf/CMakeLists.txt` 的 `PROJECT_VER`。
+1. Read `PROGRESS.md` first: current version, handoff (next steps), what has been verified on hardware, the functional test list, deferred items.
+2. Before changing related behavior, check `docs/decisions.md` (design decisions). Do not overturn a decision there unless the user explicitly asks; to change one, add a new row to that table with the decision and the reason.
 
-## 結構
+## Issues and milestones
 
-- `components/ltc_gen/ltc_core.h`：不依賴 ESP-IDF 的核心（LTC 編碼、SyncClock、溫度模型、相位控制、ESP-NOW 封包），可在 PC 上測試
-- `components/ltc_gen/ltc_device.h` + `ltc_device*.cpp`：只依賴 ESP-IDF 的裝置層，按功能分檔：`ltc_device.cpp`（啟動、即時任務、RMT 輸出、loop）、`_radio`（無線電、beacon 擷取、ESP-NOW 收發、音訊接線）、`_sched`（對時視窗、電源管理、基地台）、`_settings`（設定同步）、`_status`（狀態、溫度模型存檔、LED、電池）；共用常數在 `ltc_device_priv.h`。新增 .cpp 要同步加進 `firmware/idf/main/CMakeLists.txt` 的 SRCS；ESPHome 版與原生版共用。需要外部提供的東西走 `Host`（Wi-Fi 元件開關、連線狀態、系統時間是否有效），儲存走 `ltc_params::Store`；log 經 `ltc_log.h`（在 ESPHome 裡用 ESPHome 的 log）
-- `components/ltc_gen/ltc_gen.{h,cpp}`：ESPHome 轉接層（YAML setter、HA 實體、wifi / time 元件、preferences 版 Store、lambda API 轉呼叫）
-- `components/ltc_gen/ltc_params.h`：參數定義、預設值、驗證、儲存 key 與 Store 介面（不依賴 ESPHome，供未來原生 ESP-IDF 韌體共用）
-- `components/ltc_gen/audio_core.h`：音訊參考軌的主機端核心（封包、時間軸、抖動緩衝、掉包補償、重新取樣、播放相位控制、測試訊號、DAC 時脈估計），不依賴 ESP-IDF，`test/test_audio.cpp` 測試
-- `components/ltc_gen/ltc_audio.{h,cpp}`：音訊參考軌的裝置端（ESP-IDF + esp_audio_codec SBC）：基地台送測試訊號、接收端解碼後 I2S PDM 輸出（GPIO7）；兩種韌體共用，選項 `audio: off / on`
-- `components/ltc_gen/__init__.py`：YAML schema 與驗證
-- 根目錄 `ltc-node.yaml`：唯一的產品 YAML；角色（receiver / base）、時間來源（hotspot / espnow / wifi）、電源模式（hybrid / low_power / always_online）都是每台的設定，不再分檔。型號規劃見 `docs/models.md`
-- `examples/`：`ltc-master.yaml`（沒有熱點時的基地台，經典 ESP32；自動切換時間來源完成後併入 `ltc-node.yaml`）、`secrets.example.yaml`。ESP-NOW 接收器與接 HA 的基地台已併入 `ltc-node.yaml`（角色、時間來源是選項）
-- `test/`：主機測試（`test_core.cpp`、`test_decode.cpp`、`test_sim.cpp`、`test_params.cpp`、`test_audio.cpp`、`gen_wav.cpp`）
-- `test/hw/`：實機測試與基準用的獨立 YAML 與工具（`codec_bench`、`espnow_bench`、`espnow_proto`、`espnow_ts`、`heat`）；不在 CI 的 YAML 矩陣裡
-- `firmware/idf/`：原生 ESP-IDF 韌體（不用 ESPHome），共用 `components/ltc_gen` 的核心 header（以相對路徑引用）；已接上裝置層 `ltc_device`，參數來自 Kconfig；尚未實機驗證
-- `tools/`：`ltc_compare.py`（兩顆 node 立體聲比對）、`serial_log.py`（同時錄多塊序列埠 log）、`setup_env.sh` / `env.sh`（在 repo 內 `.tools/` 建立並啟用本機 ESPHome 環境）、`draw_schematics.py`（產生 `docs/img` 的接線圖）
-- `boards/`：板子設定檔（只有腳位與板上功能，等於設定檔的 BOARD 範圍），原生版用 `import` 套用；`tools/check_boards.py` 檢查格式並確認 `ltc-node.yaml` 的腳位與載板設定檔一致。改 `ltc-node.yaml` 或 Kconfig 的預設腳位時要同步改 `boards/`
-- `hardware/`：底板 PCB（`pcb/`）與 3D 列印外殼（`enclosure/`）的產生腳本與輸出，說明見 `hardware/README.md`
-- `docs/`：`models.md`（型號與角色）、`hardware.md`、`functional-tests.md`、`verify.md`、`accuracy.md`（含測試基準 LT-*）、`audio-reference.md`、`decisions.md`（設計決策紀錄）、`investigations.md`（調查紀錄）、`power.md`（省電估算）、`test-results/`（實測原始紀錄，一天一檔）、`jlcpcb.md`（JLCPCB 選料 MCP 參考與下單前料件檢查表）、`img/`
+- Work is tracked as GitHub issues grouped by milestone: `v0.5.0-rc1`, `v0.5.0`, `hw-carrier-v0.4` (hardware track), `Backlog`. Labels: `hw-test` (needs a run on real hardware by the user), `needs-decision` (waiting for the user), `audio`, `hardware`, plus the GitHub defaults. List with `gh issue list --milestone <name>`.
+- Before starting a task, find or open its issue. Commits reference it (`Refs #n`, or `Fixes #n` when the commit completes it).
+- Results, measured data summaries, blockers and decisions go into an issue comment (English); raw data still goes into `docs/test-results/<date>.md`, and PROGRESS.md keeps the one-line status. The repo is public: never post credentials, hotspot names or anything from `local/`.
+- Subagents get the issue number in their brief, read the issue first, and report back as an issue comment as well. Only the lead session closes issues, after checking the work.
+- A `needs-decision` issue is closed only with the user's decision written in it (and a row in `docs/decisions.md` if it is a design decision).
 
-## 驗證
+## Keeping progress up to date
+
+- Whenever work produces a result (feature done, test passed or failed, user reports measured data, a decision changes), update `PROGRESS.md`: status table, tick the test list with a one-line result summary, last-updated date. Decisions go into `docs/decisions.md`; raw hardware-test data goes into `docs/test-results/<date>.md` (one file per day), not into PROGRESS.md.
+- Hardware status may be marked ✅ only from data or logs the user provides; otherwise it stays ⬜. Simulation or a passing build is not hardware verification.
+- On release, also update `CHANGELOG.md`, `project_version` in the root `ltc-node.yaml`, and `PROJECT_VER` in `firmware/idf/CMakeLists.txt`.
+
+## Layout
+
+- `components/ltc_gen/ltc_core.h`: core without ESP-IDF dependencies (LTC encoding, SyncClock, temperature model, phase control, ESP-NOW packets); testable on a PC
+- `components/ltc_gen/ltc_device.h` + `ltc_device*.cpp`: device layer that depends only on ESP-IDF, split by function: `ltc_device.cpp` (start, real-time task, RMT output, loop), `_radio` (radio, beacon capture, ESP-NOW tx/rx, audio glue), `_sched` (sync windows, power management, base), `_settings` (settings sync), `_status` (status, temperature model save, LED, battery); shared constants in `ltc_device_priv.h`. A new .cpp must also be added to SRCS in `firmware/idf/main/CMakeLists.txt`. Shared by the ESPHome and native builds. Anything supplied from outside goes through `Host` (Wi-Fi component on/off, connection state, whether system time is valid); storage goes through `ltc_params::Store`; logging through `ltc_log.h` (ESPHome's log inside ESPHome)
+- `components/ltc_gen/ltc_gen.{h,cpp}`: ESPHome adapter (YAML setters, HA entities, wifi / time components, preferences-backed Store, lambda API forwarding)
+- `components/ltc_gen/ltc_params.h`: parameter definitions, defaults, validation, storage keys and the Store interface (no ESPHome dependency; shared with the native ESP-IDF firmware)
+- `components/ltc_gen/audio_core.h`: host-side core of the audio reference track (packets, timeline, jitter buffer, loss concealment, resampling, playout phase control, test signal, DAC clock estimate); no ESP-IDF dependency; tested by `test/test_audio.cpp`
+- `components/ltc_gen/ltc_audio.{h,cpp}`: device side of the audio reference track (ESP-IDF + esp_audio_codec SBC): the base sends a test signal, the receiver decodes and plays it through I2S PDM (GPIO7); shared by both firmwares; option `audio: off / on`
+- `components/ltc_gen/__init__.py`: YAML schema and validation
+- Root `ltc-node.yaml`: the only product YAML; role (receiver / base), time source (hotspot / espnow / wifi) and power mode (hybrid / low_power / always_online) are per-node settings, not separate files. Model plan in `docs/models.md`
+- `examples/`: `ltc-master.yaml` (base without a hotspot, classic ESP32; merged into `ltc-node.yaml` once automatic time-source switching is done), `secrets.example.yaml`. The ESP-NOW receiver and the HA-connected base are already part of `ltc-node.yaml` (role and time source are options)
+- `test/`: host tests (`test_core.cpp`, `test_decode.cpp`, `test_sim.cpp`, `test_params.cpp`, `test_audio.cpp`, `gen_wav.cpp`)
+- `test/hw/`: standalone YAML and tools for hardware tests and benchmarks (`codec_bench`, `espnow_bench`, `espnow_proto`, `espnow_ts`, `heat`); not in the CI YAML matrix
+- `firmware/idf/`: native ESP-IDF firmware (no ESPHome); uses the core headers of `components/ltc_gen` by relative path; wired to the device layer `ltc_device`, parameters from Kconfig; not yet verified on hardware
+- `tools/`: `ltc_compare.py` (compare two nodes recorded as stereo), `serial_log.py` (record several serial ports at once), `setup_env.sh` / `env.sh` (create and activate a local ESPHome environment in `.tools/` inside the repo), `draw_schematics.py` (wiring diagrams in `docs/img`), `local_ci.sh` / `install_hooks.sh` (local CI, run by a pre-push hook)
+- `boards/`: board profiles (pins and on-board features only, i.e. the BOARD scope of the settings); the native build applies them with `import`; `tools/check_boards.py` checks the format and that the pins in `ltc-node.yaml` match the carrier-board profile. When changing default pins in `ltc-node.yaml` or Kconfig, update `boards/` too
+- `hardware/`: generator scripts and outputs for the carrier-board PCB (`pcb/`) and the 3D-printed enclosure (`enclosure/`); see `hardware/README.md`. `*/out/` is generated output: don't read it
+- `docs/`: `models.md` (models and roles), `hardware.md`, `functional-tests.md`, `verify.md`, `accuracy.md` (includes the LT-* test baseline), `audio-reference.md`, `decisions.md` (design decisions), `investigations.md`, `power.md` (power estimates), `test-results/` (raw hardware-test records, one file per day), `jlcpcb.md` (JLCPCB parts-selection MCP reference and pre-order parts checklist), `img/`
+- `local/` (git-ignored): private test YAMLs with hotspot credentials and raw serial logs. Ignored build caches (`.esphome/`, `.tools/`) are large: search with tools that respect `.gitignore`, not a bare `grep -r` / `find`
+
+## Verification
 
 ```bash
-cd test && make libltc && make test        # 單元測試、libltc 比對、24 h 模擬、比對工具
-esphome -s ltc_source components config ltc-node.yaml   # 根目錄 YAML 用本機元件
+cd test && make libltc && make test        # unit tests, libltc comparison, 24 h simulation, comparison tool
+esphome -s ltc_source components config ltc-node.yaml   # root YAML with the local component
 ```
 
-改到 C++ 或 YAML 之後，推上 `main` 讓 GitHub CI 完整編譯所有 YAML（本機環境可能連不到 Espressif / PlatformIO 套件庫）。用 `curl https://api.github.com/repos/sinnoken/esphome-ltc-sync/actions/runs?per_page=1` 查結果。
+After changing C++ or YAML, push to `main` so GitHub CI builds every YAML (the local environment may not reach the Espressif / PlatformIO registries). The pre-push hook runs `tools/local_ci.sh --changed` first. Check the result with `curl https://api.github.com/repos/sinnoken/esphome-ltc-sync/actions/runs?per_page=1`.
 
 ## CI
 
-- CI 只在 `components/`、根目錄 YAML、`examples/`、`test/`、`tools/`、`firmware/`、`boards/`、`ci.yml` 有變動時才跑；文件更新不會觸發。
-- 把相關修改整理成一次推送，不要為了小改動連續推很多次（每次都會跑 2 個 ESPHome 韌體編譯、1 個原生 ESP-IDF 編譯（`idf-build`，`firmware/idf`）加 1 個主機測試 job）。
-- ESPHome 版本固定在 workflow 的 `ESPHOME_VERSION`；升級要刻意做，並在 `docs/decisions.md` 記錄。
+- CI runs only when `components/`, root YAML, `examples/`, `test/`, `tools/`, `firmware/`, `boards/` or `ci.yml` change; documentation-only changes don't trigger it.
+- Bundle related changes into one push; don't push many small changes in a row (each run does 2 ESPHome firmware builds, 1 native ESP-IDF build (`idf-build`, `firmware/idf`) and 1 host-test job).
+- The ESPHome version is pinned by `ESPHOME_VERSION` in the workflow; upgrade deliberately and record it in `docs/decisions.md`.
 
 ## Git
 
-- 直接 commit 到 `main` 並推送；commit 訊息用英文。
-- 這個環境推不了 tag。發版請使用者在 GitHub 執行 *Actions → Release → Run workflow*（填 tag），workflow 會建立 tag 與 Release 並附上韌體（依晶片分檔：`ltc-node-esphome-<chip>-<tag>.*`、`ltc-node-idf-<chip>-<tag>.bin`，加上網頁燒錄用的 manifest）。新增晶片 = `release.yml` 兩個 matrix 各加一行。
-- 硬體另外發版：*Actions → Hardware release*，tag 用 `hw-…`（例如 `hw-carrier-v0.4`），附 PCB 與外殼檔，註明對應的板子設定檔與最低韌體版本。
+- Commit directly to `main` and push; commit messages in English.
+- This environment cannot push tags. For a release, ask the user to run *Actions → Release → Run workflow* on GitHub (enter the tag); the workflow creates the tag and the Release and attaches the firmware (one file set per chip: `ltc-node-esphome-<chip>-<tag>.*`, `ltc-node-idf-<chip>-<tag>.bin`, plus the manifest for web flashing). Adding a chip = one line in each of the two matrices in `release.yml`.
+- Hardware has its own release: *Actions → Hardware release*, tag `hw-…` (e.g. `hw-carrier-v0.4`), with PCB and enclosure files, noting the matching board profile and minimum firmware version.

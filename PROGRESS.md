@@ -1,200 +1,202 @@
-# 專案進度
+# Project progress
 
-最後更新：2026-12-21（文件整理與 ltc_device.cpp 拆檔）
+Last updated: 2026-12-21 (docs cleanup and ltc_device.cpp split)
 
-## 目標與原則
+## Goal and principles
 
-- **唯一硬指標**：24 小時內，多台之間的 timecode 誤差 ≤ 15 ms（兩台往相反方向飄的最壞情況，所以每台約分到 7.5 ms）。
-- **其他一律省電優先**：對時間隔、視窗長度、CPU 頻率、上線時間、LED、log 等級，只要實測還守得住 15 ms 就往省電調。
-- **drift 在最底層消除**：只有 `SyncClock`（偏移、速度、溫度）做時間判斷；波形引擎只把共同時間換成 RMT tick；LTC 編碼、輸出準位、ESPHome、設定同步只做轉換，不能影響時序。
-- **時間來源**：手機熱點 beacon 的 TSF 為主，一般 Wi-Fi AP 次之，ESP-NOW master 備用。不用 GPS。
-- **實機狀態只依實測數據標 ✅**；模擬或編譯通過不算。
-- **實體量測集中做**：電流、底噪、串音、電路準位這類類比 / 實體量測，等韌體與電路穩定後統一量一輪，不在設計還在變時零散量；在那之前只做功能確認。
+- **The only hard target**: over 24 hours, timecode error between nodes ≤ 15 ms (worst case is two nodes drifting in opposite directions, so each gets about 7.5 ms).
+- **Everything else favors low power**: sync interval, window length, CPU frequency, online time, LED, log level. Tune toward lower power as long as measurements still hold 15 ms.
+- **Eliminate drift at the lowest layer**: only `SyncClock` (offset, rate, temperature) makes timing decisions; the waveform engine only converts common time to RMT ticks; LTC encoding, output level, ESPHome, and settings sync only convert and must not affect timing.
+- **Time source**: phone-hotspot beacon TSF first, a normal Wi-Fi AP second, ESP-NOW master as backup. No GPS.
+- **Mark on-hardware status ✅ only from measured data**; simulation or a passing build does not count.
+- **Do physical measurements together**: current, noise floor, crosstalk, circuit levels and similar analog / physical measurements are done in one round after firmware and circuit are stable, not piecemeal while the design is still changing. Until then, only functional checks.
 
-## 目前版本
+## Current version
 
-- **v0.4.0**：已發布（2026-12-07 02:53 UTC，正式版、Latest；Release workflow 第一次用新版面跑成功，附 ESPHome factory / ota、原生 merged / app 四個 C3 韌體與兩份 manifest）。這版的重構部分尚未做開機冒煙確認，新功能（auto、基地台自動切換）尚未實測。前一版 v0.3.0（2026-12-06）。
-- GitHub CI：全部通過（主機測試 + 所有 YAML 完整編譯，ESP-IDF 5.5.6 / ESPHome 2026.10.2，版本已固定）。CI 只在程式碼或 YAML 變動時執行。
-- 實機：功能測試第 2、5 項與 R1–R5、A1–A4 已通過（見下方階段 1）；1、3、4（要錄音機）與 7、8（要類比電路）待測。
+- **v0.4.0**: released (2026-12-07 02:53 UTC, stable, Latest; the Release workflow ran successfully for the first time with the new layout, with four C3 firmware files (ESPHome factory / ota, native merged / app) and two manifests). The refactoring in this version has not had a boot smoke check yet, and the new features (auto, base auto-switch) have not been measured. Previous version v0.3.0 (2026-12-06).
+- GitHub CI: all passing (host tests + full build of all YAMLs, ESP-IDF 5.5.6 / ESPHome 2026.10.2, versions pinned). CI runs only when code or YAML changes.
+- On hardware: functional tests 2 and 5, R1–R5, and A1–A4 passed (see phase 1 below); 1, 3, 4 (need a recorder) and 7, 8 (need analog circuit) are pending.
 
-## 交接（2026-12-21）：下一步
+## Handoff (2026-12-21): next steps
 
-給接手的 session：照這一節的順序做；細節在下方各節與 docs/functional-tests.md。
+For the next session: follow this section in order; details are in the sections below and in docs/functional-tests.md.
 
-**原則**
-- **修正優先於新增**：明確是 bug 的先處理。新增功能延到 v0.5.0 之後，避免和實機驗證混在一起。
-- **實機驗證期間凍結功能**：只修 bug。v0.3.0 之後就沒上過實機，未驗證的改動不要再累積。
+**Tasks are tracked as GitHub issues by milestone** (`gh issue list --milestone <name>`): `v0.5.0-rc1` (#1–#3), `v0.5.0` (#4–#12), `hw-carrier-v0.4` (#13–#16), `Backlog` (#17–#20). This section is the overview; the issues hold the details and results.
 
-**目前狀態**
-- main 最新是 8c2e1a9（修正開音訊基地台每分鐘斷音），CI 四個 job 全過。
-- 已知的明確 bug 都已修完。
-- 2026-12-21 整理（使用者決定在 rc1 前做，行為不變）：`ltc_device.cpp` 按功能拆成 5 個 .cpp + `ltc_device_priv.h`（純搬移，逐行比對無增減；本機 ESPHome `ltc-node.yaml` 與原生 IDF 都編譯通過、0 警告）。文件：設計決策移到 docs/decisions.md、調查紀錄到 docs/investigations.md、省電估算到 docs/power.md、測試基準到 docs/accuracy.md、2026-12-06 實測原始紀錄到 docs/test-results/2026-12-06.md。rc1 的實機驗證會一併涵蓋這次拆檔。
-- `test/hw/espnow_bench` 的 R2b 工具（25f0f94）**還沒編譯過**。它不在 CI 裡，要在 Mac 上 `esphome compile bw-tx-phy.yaml` 和 `bw-rx.yaml`。
+**Principles**
+- **Fixes before additions**: handle clear bugs first. Defer new features until after v0.5.0 so they do not mix with hardware verification.
+- **Freeze features during hardware verification**: bug fixes only. Nothing has been on hardware since v0.3.0, so do not pile up more unverified changes.
 
-**階段 1：進實機前（不用硬體）**
-1. 在 Mac 編譯 R2b 工具（見上），有錯就修。
-2. 決定 A1 要不要在實機前做。A1 是 ESP-NOW beacon 與音訊封包加 `sync_group` 雜湊。
-   - 性質：功能沒做完整（目前只有設定封包分組；同頻道兩台基地台時，node 會在兩台之間切換）。
-   - 要改封包格式、版本號加一，新舊韌體不能混用；所以要做就在實機前做，否則要重測。
-   - **等使用者決定。**
-3. 標 v0.5.0-rc1（使用者在 GitHub 執行 Release workflow，勾 prerelease）。
+**Current state**
+- Latest main is 8c2e1a9 (fix the audio base cutting the stream every minute), all four CI jobs pass.
+- All known clear bugs are fixed.
+- 2026-12-21 cleanup (the user decided to do it before rc1; behavior unchanged): `ltc_device.cpp` was split by function into 5 .cpp files + `ltc_device_priv.h` (pure move, line-by-line comparison shows nothing added or dropped; the local ESPHome `ltc-node.yaml` and the native IDF both build, 0 warnings). Docs: design decisions moved to docs/decisions.md, investigations to docs/investigations.md, power estimates to docs/power.md, test baseline to docs/accuracy.md, raw 2026-12-06 hardware test records to docs/test-results/2026-12-06.md. The rc1 hardware verification will cover this split too.
+- The R2b tool in `test/hw/espnow_bench` (25f0f94) has **not been compiled yet**. It is not in CI; run `esphome compile bw-tx-phy.yaml` and `bw-rx.yaml` on the Mac.
 
-**階段 2：韌體實機驗證（對應 rc1，使用者動手）**
-- 順序：F1 → R2b → F2 → F3 / AU（見下方「統一實測階段」與 functional-tests.md）。
-- F1 從開機冒煙確認開始。
+**Phase 1: before going to hardware (no hardware needed)**
+1. Compile the R2b tool on the Mac (see above); fix any errors. (#1)
+2. Decide whether to do A1 before hardware. A1 adds a `sync_group` hash to ESP-NOW beacon and audio packets.
+   - Nature: a feature gap (today only the settings packet is grouped; with two bases on the same channel, a node switches between them).
+   - It changes the packet format and bumps the version number, so old and new firmware cannot be mixed; if it is to be done, do it before hardware, otherwise tests must be repeated.
+   - **Wait for the user to decide.** (#2)
+3. (#3) Tag v0.5.0-rc1 (the user runs the Release workflow on GitHub with prerelease checked).
 
-**階段 3：依結果決定，再發 v0.5.0**
-- 音訊 PHY 速率改 802.11n 的哪一階 MCS（依 R2b）。
-- `resync_interval` 等預設值。
-- `auto` 改為預設，`examples/ltc-master.yaml` 併入 `ltc-node.yaml`。
-- 熱點重開不跳號要不要做（看 F1 的實際行為）。
+**Phase 2: firmware hardware verification (for rc1, the user does the hands-on work)**
+- Order: F1 (#4) → R2b (#5) → F2 (#6) → F3 / AU (#7) (see "unified hardware test phase" below and functional-tests.md).
+- F1 starts with the boot smoke check.
 
-**硬體軌（與階段 2、3 平行，對應 hw-carrier-v0.4）**
-- H1–H3、PCB 打樣、外殼試印。
-- 跟著 H3 電流量測一起做的新增項目：上線期間 `MAX_MODEM` 省電選項、周邊時脈診斷 log。
+**Phase 3: decide from results, then release v0.5.0**
+- Which 802.11n MCS to use for the audio PHY rate (from R2b).
+- Defaults such as `resync_interval`.
+- Make `auto` the default and merge `examples/ltc-master.yaml` into `ltc-node.yaml`.
+- Whether to avoid the timecode jump on hotspot restart (depends on the actual behavior seen in F1).
 
-**新增項目（v0.5.0 之後，未排程）**
+**Hardware track (parallel to phases 2 and 3, for hw-carrier-v0.4)**
+- H1–H3, PCB prototype, enclosure test print.
+- New items to do together with the H3 current measurement: a `MAX_MODEM` power-saving option while online, and a peripheral clock diagnostic log.
 
-| 項目 | 說明 |
+**New items (after v0.5.0, not scheduled)**
+
+| Item | Description |
 |---|---|
-| A2 找不到基地台時逐頻道搜尋 | 固定頻道、沒有熱點名稱的 node 目前會守在錯的頻道上一直等 |
-| B1 改用硬體接收時間戳 | 需要持續把 `rx_ctrl.timestamp` 換算到 esp_timer，並偵測偏移跳動 |
-| B2 熱點重開時 timecode 不跳號 | 見 docs/models.md 待定項目 |
+| A2 Per-channel search when no base is found | A node with a fixed channel and no hotspot name currently stays on the wrong channel and waits forever |
+| B1 Use the hardware receive timestamp | Needs continuous conversion of `rx_ctrl.timestamp` to esp_timer and detection of offset jumps |
+| B2 No timecode jump when the hotspot restarts | See the open items in docs/models.md |
 
-暫緩：DFS 降頻、FEC / 時間分散冗餘、LE Audio、S/PDIF 輸出（見 [docs/decisions.md](docs/decisions.md)）。
+Deferred: DFS downclocking, FEC / time-spread redundancy, LE Audio, S/PDIF output (see [docs/decisions.md](docs/decisions.md)).
 
 
-## 功能狀態
+## Feature status
 
-實作、編譯（CI / Mac 本機）與主機測試除括號註明外都是 ✅（本機 CI `tools/local_ci.sh` 也已跑過）。實機欄 ✅ 只依使用者數據；⬜ 未驗證。
+Implementation, builds (CI / local Mac), and host tests are all ✅ unless noted in parentheses (local CI `tools/local_ci.sh` has also been run). A ✅ in the on-hardware column comes only from user data; ⬜ means not verified.
 
-| 功能 | 實機 |
+| Feature | On hardware |
 |---|---|
-| LTC 編碼 24 / 25 / 29.97DF / 30（RMT 輸出；與 libltc 逐位元一致） | ⬜ |
-| 熱點 beacon TSF 對時（被動、只收不發；24 h 模擬未涵蓋 TSF 擷取與排程膠水） | ✅ 第 2 項約 29 s 鎖定；R3 熱點中斷後恢復 |
-| 省電排程（開機 12 s + 1/5/15 min 校正 + 定期對時） | ✅ R1、R4、第 5 項 log 有 1、5、15 分鐘校正窗 |
-| 溫度補償 + 曲線存 flash（模擬用假設曲線） | ✅ R4：學到、存檔、重開讀回相同係數 |
-| 混合版：上線 30 min / 改設定後 2 min → 省電；USB / 充電 / OTA 保持上線（切換本身未在主機測試涵蓋） | 部分：已看到進省電（第 5 項、R3）；USB / 充電回上線待第 4 項 |
-| ESP-NOW 設定同步（fps / jam / 對時間隔 / 上線時間） | ✅ 第 5 項：fps 傳到省電中的 node、重開讀回 |
-| ESP-NOW master 模式（`time_id` 當天時刻） | ✅ R1（`time_id` 未測） |
-| 混合版 Always Online；選項 `power_mode`（hybrid / low_power / always_online，取代兩份舊 YAML） | ⬜ 第 9 項 |
-| `log_stats` 狀態行 | ⬜ 第 10 項（已在用，未正式檢查） |
-| 對時視窗提早結束 | 部分：開機到鎖定 29.3 → 26 s；常規窗筆數待第 11 項 |
-| 鎖定門檻 0.5 ms 鎖定 / 2 ms 失鎖 | ✅ 修正後 R3 熱點版重新鎖定 |
-| 重構：參數介面（`ltc_params.h`）、裝置層（`ltc_device`）與 ESPHome 解耦；LED / 電池搬進元件 | ⬜ 行為應不變、沿用既有存檔，待燒錄確認 |
-| 原生 ESP-IDF 韌體（`firmware/idf`，Kconfig、NVS、JSON 設定檔、USB 序列埠指令） | ⬜ |
-| 依晶片分檔的 release、ESP Web Tools manifest、`boards/`、硬體獨立發版（`hw-*`）；v0.4.0 Release 成功 | 瀏覽器 / 網頁燒錄需 GitHub Pages（Pages workflow 未跑）；Hardware release 未跑過 |
-| 低電量保護、LED 閃燈、沒人連線早點下線、時刻當 timecode（`time_of_day`） | ⬜ 第 17–20 項 |
-| 角色 receiver / base、時間來源 hotspot / espnow / wifi 為每台執行期選項；ESP-NOW 接收器也有上線 / 省電；上線連不到 Wi-Fi 滿 2 分鐘進省電 | ⬜ 第 12、13 項 |
-| 接收器 `source: auto`（同窗聽熱點與基地台，熱點優先；預設仍 hotspot）；基地台自動切換（有熱點跟熱點並轉播，沒有就自己當時鐘） | ⬜ |
-| 音訊參考軌第 1 步：主機端 `audio_core.h`（`test_audio`：相位 1 樣本內收斂、5 % 掉包冗餘救回 97 %） | — 第 2 步才上裝置 |
-| 音訊參考軌第 2 步：韌體（選項 `audio`；基地台送 SBC 測試訊號、接收端 GPIO7 PDM 輸出） | ⬜ AU1–AU4 |
-| mic / line 軟體切換；`tools/ltc_compare.py` | ⬜ |
-| 底板 PCB v0.4（JLCPCB 檔案，選用）／3D 列印外殼（選用） | ⬜ 未打樣 / 未試印 |
+| LTC encoding 24 / 25 / 29.97DF / 30 (RMT output; bit-exact with libltc) | ⬜ |
+| Hotspot beacon TSF sync (passive, receive only; the 24 h simulation does not cover TSF capture and the scheduling glue) | ✅ item 2: locked in about 29 s; R3: recovers after hotspot outage |
+| Low-power schedule (12 s at boot + 1/5/15 min calibration + periodic sync) | ✅ R1, R4, item 5 log shows the 1, 5, 15 min calibration windows |
+| Temperature compensation + curve saved to flash (simulation uses an assumed curve) | ✅ R4: learned, saved, same coefficients read back after reboot |
+| Hybrid: online 30 min / 2 min after a settings change → low power; USB / charging / OTA stay online (the switch itself is not covered by host tests) | Partial: entering low power seen (item 5, R3); return to online on USB / charging pending item 4 |
+| ESP-NOW settings sync (fps / jam / sync interval / online time) | ✅ item 5: fps reached a low-power node, read back after reboot |
+| ESP-NOW master mode (`time_id` as time of day) | ✅ R1 (`time_id` not tested) |
+| Hybrid Always Online; option `power_mode` (hybrid / low_power / always_online, replaces the two old YAMLs) | ⬜ item 9 |
+| `log_stats` status line | ⬜ item 10 (already in use, not formally checked) |
+| Sync window ends early | Partial: boot to lock 29.3 → 26 s; regular-window counts pending item 11 |
+| Lock threshold 0.5 ms lock / 2 ms lose lock | ✅ after the fix, the hotspot build in R3 re-locked |
+| Refactor: parameter interface (`ltc_params.h`) and device layer (`ltc_device`) decoupled from ESPHome; LED / battery moved into the component | ⬜ behavior should be unchanged and reuse existing saved data; pending flash check |
+| Native ESP-IDF firmware (`firmware/idf`, Kconfig, NVS, JSON config, USB serial commands) | ⬜ |
+| Per-chip release files, ESP Web Tools manifests, `boards/`, independent hardware releases (`hw-*`); v0.4.0 Release succeeded | Browser / web flashing needs GitHub Pages (Pages workflow not run); Hardware release never run |
+| Low-battery protection, LED blink, go offline early when nobody is connected, time of day as timecode (`time_of_day`) | ⬜ items 17–20 |
+| Roles receiver / base, time sources hotspot / espnow / wifi as per-node runtime options; ESP-NOW receivers also have online / low power; online that cannot reach Wi-Fi for 2 minutes goes to low power | ⬜ items 12, 13 |
+| Receiver `source: auto` (listens to hotspot and base in the same window, hotspot first; default is still hotspot); base auto-switch (follow and relay the hotspot if there is one, otherwise be the clock itself) | ⬜ |
+| Audio reference track step 1: host-side `audio_core.h` (`test_audio`: phase converges within 1 sample, redundancy recovers 97 % at 5 % packet loss) | — step 2 puts it on the device |
+| Audio reference track step 2: firmware (option `audio`; base sends an SBC test signal, receiver outputs PDM on GPIO7) | ⬜ AU1–AU4 |
+| mic / line software switch; `tools/ltc_compare.py` | ⬜ |
+| Carrier board PCB v0.4 (JLCPCB files, optional) / 3D-printed enclosure (optional) | ⬜ not prototyped / not test printed |
 
-## 測試基準（主線 LTC，暫定）
+## Test baseline (main-line LTC, tentative)
 
-LT-1 – LT-12 與 4 h 錄音的等價換算已移到 [docs/accuracy.md](docs/accuracy.md#測試基準主線-ltc暫定)。
+The equivalence between LT-1 – LT-12 and the 4 h recording has moved to [docs/accuracy.md](docs/accuracy.md#test-baselines-main-line-ltc-provisional).
 
-## 路線圖
+## Roadmap
 
-### 階段 1：功能測試（依序進行）
+### Phase 1: functional tests (in order)
 
-硬體用 XIAO ESP32C3 加洞洞板或麵包板（[docs/hardware.md](docs/hardware.md)）；開發期可用免元件接線。功能測試是證明功能會動，不量誤差（誤差放階段 2）。每項的準備、步驟、預期 log、通過條件與詳細實測紀錄都在 [docs/functional-tests.md](docs/functional-tests.md)（原始數據：[docs/test-results/2026-12-06.md](docs/test-results/2026-12-06.md)）；這裡只打勾、附一行摘要。
+Hardware is an XIAO ESP32C3 on perfboard or a breadboard ([docs/hardware.md](docs/hardware.md)); during development, the no-component wiring can be used. Functional tests prove the feature works; they do not measure error (error goes in phase 2). The setup, steps, expected log, pass criteria, and detailed measurement records for each item are in [docs/functional-tests.md](docs/functional-tests.md) (raw data: [docs/test-results/2026-12-06.md](docs/test-results/2026-12-06.md)); here only the checkbox and a one-line summary.
 
-- [ ] **1. LTC 輸出**：單顆 node 的 LTC 接錄音機，確認 timecode 與 fps 正確（Resolve 或 `ltc_compare.py`）。
-- [x] **2. 熱點對時**：2026-12-06 接天線後兩顆約 29.3 s 鎖定（v0.3.0 提早結束視窗後 26 s）。詳見 functional-tests.md。
-- [ ] **3. 兩顆同步**：兩顆接立體聲左右聲道錄 ≥ 30 分鐘，用 `ltc_compare.py` 記下 offset 範圍與 trend。
-- [ ] **4. 混合版切換**：上線 → 省電 → 插 USB 回到上線，LTC 全程不中斷（可與第 3 項同時錄）。
-- [x] **5. 設定同步**：2026-12-06 改 fps 傳到省電中的 B（約 9.5 分鐘後），重開機都讀回。詳見 functional-tests.md。
-- [~] **6. OTA**：略過專門測試（ESPHome 內建；只多一個「OTA 中不進省電」旗標），實際使用時順便確認。
-- [ ] **7. 輸出電平**：功能測試階段只確認切換 mic / line 後 LTC 能解碼、設定重開機後保留；電壓（mic 約 15 mV p-p、line 約 0.6 V p-p）等統一量測時再量。
-- [ ] **8. 麥克風直通雜訊**：麥克風接好不出聲，比較 node 關機 / 自己跑 / 對時中三段的右聲道底噪。
-- [x] **R1. ESP-NOW 對時**：2026-12-06，每窗 30／30 筆 beacon，1、5 分鐘校正成功。詳見 [test-results/2026-12-06.md](docs/test-results/2026-12-06.md)。
-- [x] **R2. ESP-NOW 頻寬基準**：2026-12-06，1M 灌滿約 0.54–0.78 Mbps、MCS7 約 3.1–14.2 Mbps；OFDM 近距離掉包 0.5–1.2 %（待 R2b）。詳見 [test-results/2026-12-06.md](docs/test-results/2026-12-06.md)。
-- [ ] **R2b. PHY 速率 × 訊號強度 × 發射功率掃描**（音訊封包 1322 B、54 包/秒，判斷 OFDM 掉包是否為接收飽和）：工具 `test/hw/espnow_bench` 的 `phy` / `sat` suite（2026-12-08，**尚未編譯驗證**）；步驟見 functional-tests.md R2b；結果決定音訊預設速率。
-- [x] **R3. 參考中斷與恢復**：2026-12-06，ESP-NOW 與熱點版都通過（熱點版找到 BSSID bug，7934855 修正）。詳見 [test-results/2026-12-06.md](docs/test-results/2026-12-06.md)。
-- [x] **R4. 溫度補償功能**：2026-12-06，學到溫度項、30 分鐘存檔、重開讀回相同係數。詳見 [test-results/2026-12-06.md](docs/test-results/2026-12-06.md)。
-- [x] **R5. ESP-NOW 時間戳**：2026-12-06，硬體接收戳抖動約 4–8 µs。詳見 [test-results/2026-12-06.md](docs/test-results/2026-12-06.md)。
-- [x] **A1. 編解碼跑分**：2026-12-06，SBC 約 10 % CPU、Opus 編碼 36–42 %、LC3 不採用。詳見 [test-results/2026-12-06.md](docs/test-results/2026-12-06.md)。
-- [x] **A2. 編解碼的時間細節**：2026-12-06，SBC bitpool ≥ 20 邊緣誤差約 ±1 µs；Opus 要約 96 kbps。詳見 [test-results/2026-12-06.md](docs/test-results/2026-12-06.md)。
-- [x] **A3. ESP-NOW 音訊保護掃描**：2026-12-06，冗餘 / 重送把 5 % 隨機掉包降到 1 % 以下，對連續掉包無效。詳見 [test-results/2026-12-06.md](docs/test-results/2026-12-06.md)。
-- [x] **A4. 時間分散冗餘**：2026-12-06，11M 夾前 2–3 包使 20 ms 連續掉包從約 5 % 降到 0.3–0.7 %。詳見 [test-results/2026-12-06.md](docs/test-results/2026-12-06.md)。
+- [ ] **1. LTC output**: connect one node's LTC to a recorder and confirm timecode and fps are correct (Resolve or `ltc_compare.py`).
+- [x] **2. Hotspot sync**: 2026-12-06, two units locked in about 29.3 s after the antenna was attached (26 s after v0.3.0 ended the window early). See functional-tests.md.
+- [ ] **3. Two units in sync**: two units on the left and right channels of a stereo recorder for ≥ 30 minutes; note the offset range and trend with `ltc_compare.py`.
+- [ ] **4. Hybrid switch**: online → low power → plug in USB and return to online, with LTC uninterrupted throughout (can be recorded together with item 3).
+- [x] **5. Settings sync**: 2026-12-06, changing fps reached B in low power (after about 9.5 minutes), and both read it back after reboot. See functional-tests.md.
+- [~] **6. OTA**: no dedicated test (built into ESPHome; it only adds a "no low power during OTA" flag); confirm it during actual use.
+- [ ] **7. Output level**: in the functional test phase, only confirm LTC still decodes after switching mic / line and that the setting survives a reboot; voltages (mic about 15 mV p-p, line about 0.6 V p-p) are measured in the unified measurement.
+- [ ] **8. Mic passthrough noise**: with the mic connected and silent, compare the right-channel noise floor with the node off / running by itself / syncing.
+- [x] **R1. ESP-NOW sync**: 2026-12-06, 30/30 beacons per window, 1 and 5 minute calibrations succeeded. See [test-results/2026-12-06.md](docs/test-results/2026-12-06.md).
+- [x] **R2. ESP-NOW bandwidth baseline**: 2026-12-06, 1M saturated at about 0.54–0.78 Mbps, MCS7 about 3.1–14.2 Mbps; OFDM close-range packet loss 0.5–1.2 % (pending R2b). See [test-results/2026-12-06.md](docs/test-results/2026-12-06.md).
+- [ ] **R2b. PHY rate × signal strength × transmit power sweep** (audio packet 1322 B, 54 packets/s, to tell whether OFDM packet loss is receiver saturation): tool is the `phy` / `sat` suites of `test/hw/espnow_bench` (2026-12-08, **not yet build-verified**); steps in functional-tests.md R2b; the result decides the default audio rate.
+- [x] **R3. Reference outage and recovery**: 2026-12-06, passed for both ESP-NOW and hotspot builds (the hotspot build found a BSSID bug, fixed in 7934855). See [test-results/2026-12-06.md](docs/test-results/2026-12-06.md).
+- [x] **R4. Temperature compensation function**: 2026-12-06, temperature term learned, saved after 30 minutes, same coefficients read back after reboot. See [test-results/2026-12-06.md](docs/test-results/2026-12-06.md).
+- [x] **R5. ESP-NOW timestamp**: 2026-12-06, hardware receive timestamp jitter about 4–8 µs. See [test-results/2026-12-06.md](docs/test-results/2026-12-06.md).
+- [x] **A1. Codec benchmark**: 2026-12-06, SBC about 10 % CPU, Opus encode 36–42 %, LC3 not adopted. See [test-results/2026-12-06.md](docs/test-results/2026-12-06.md).
+- [x] **A2. Codec timing details**: 2026-12-06, SBC bitpool ≥ 20 edge error about ±1 µs; Opus needs about 96 kbps. See [test-results/2026-12-06.md](docs/test-results/2026-12-06.md).
+- [x] **A3. ESP-NOW audio protection sweep**: 2026-12-06, redundancy / retransmit cut 5 % random loss to under 1 %, no effect on burst loss. See [test-results/2026-12-06.md](docs/test-results/2026-12-06.md).
+- [x] **A4. Time-spread redundancy**: 2026-12-06, 11M with the previous 2–3 packets piggybacked cut 20 ms burst loss from about 5 % to 0.3–0.7 %. See [test-results/2026-12-06.md](docs/test-results/2026-12-06.md).
 
-### 階段 1b：韌體功能測試（依韌體版本；硬體到位時一次做）
+### Phase 1b: firmware functional tests (per firmware version; done in one go when hardware is ready)
 
-尚未實機測的韌體項目集中成一次實測，用 `tools/hwtest.py` 跑，結果記在**韌體版本**上（目前 v0.4.0）。總覽、順序、每項的腳本檢查見 [docs/functional-tests.md#統一實測階段2026-12-07-起](docs/functional-tests.md#統一實測階段2026-12-07-起)；實機狀態只依該次的 `results.md` 與 log 標 ✅。
+The firmware items not yet tested on hardware are combined into one test run with `tools/hwtest.py`, and results are recorded against the **firmware version** (currently v0.4.0). For the overview, order, and per-item script checks see [functional-tests.md: Unified hardware test phase](docs/functional-tests.md#unified-hardware-test-phase-from-2026-12-07); mark on-hardware status ✅ only from that run's `results.md` and logs.
 
-- [ ] **批次 F1**：兩塊 XIAO + 手機熱點 + Mac（全部可腳本）：開機冒煙確認（含第 2 項 regression）、5、R1、9、9b、10、11、12、13、14、15、16、19、20；R4 用新韌體重跑（不在腳本內）。
-- [ ] **批次 F2**：錄音介面 / 立體聲錄音機（`ltc_compare`）：第 1、3、4 項。
+- [ ] **Batch F1**: two XIAO + phone hotspot + Mac (all scriptable): boot smoke check (including an item 2 regression), 5, R1, 9, 9b, 10, 11, 12, 13, 14, 15, 16, 19, 20; rerun R4 with the new firmware (not in the script).
+- [ ] **Batch F2**: audio interface / stereo recorder (`ltc_compare`): items 1, 3, 4.
 
-### 階段 1c：電路與硬體測試（依硬體版本；每改一版硬體重做）
+### Phase 1c: circuit and hardware tests (per hardware version; redo with each hardware revision)
 
-電路與 PCB / 外殼的測試獨立於韌體，結果記在**硬體版本**（`hw-*` tag + 板子設定檔，目前待測 `hw-carrier-v0.4` = `boards/xiao-esp32c3-carrier-v0.4.json`），`tools/hwtest.py --track hw` 支援可腳本化的部分。見 [docs/functional-tests.md#電路與硬體測試依硬體版本](docs/functional-tests.md#電路與硬體測試依硬體版本)。
+Circuit, PCB, and enclosure tests are independent of firmware and results are recorded against the **hardware version** (`hw-*` tag + board config file; currently `hw-carrier-v0.4` = `boards/xiao-esp32c3-carrier-v0.4.json` is pending). `tools/hwtest.py --track hw` supports the scriptable part. See [functional-tests.md: Circuit and hardware tests](docs/functional-tests.md#circuit-and-hardware-tests-by-hardware-version).
 
-- [ ] **批次 H1**：載板 + 可調電源供應器：第 17 項低電量門檻、電池電壓讀值準確度、USB / 充電偵測腳、第 18 項 LED 閃燈亮法與亮度。
-- [ ] **批次 H2**：示波器 / 錄音介面：第 7 項輸出電平、第 8 項麥克風直通雜訊（統一量測）。
-- [ ] **批次 H3**：電流計 / 外殼 / PCB：耗電（對應階段 2 的電流項目）、外殼連接器位置、「選用：硬體打樣」的 PCB 檢查項目。
+- [ ] **Batch H1**: carrier board + adjustable power supply: item 17 low-battery threshold, battery voltage reading accuracy, USB / charging detection pin, item 18 LED blink style and brightness.
+- [ ] **Batch H2**: oscilloscope / audio interface: item 7 output level, item 8 mic passthrough noise (unified measurement).
+- [ ] **Batch H3**: current meter / enclosure / PCB: power consumption (matches the current items in phase 2), enclosure connector positions, the PCB checks in "Optional: hardware prototype".
 
-### 階段 2：量測基準（現行設定，作為之後優化的比較基準）
+### Phase 2: measurement baseline (current settings, as the comparison baseline for later optimization)
 
-- [ ] **電流**：電池端接 USB 電流計，量 80 MHz 下 ltc_gen 正常 / 拿掉 ltc_gen / 拔掉 LED 三種情況，以及對時視窗、混合版上線期間的電流。
-- [ ] **周邊時脈診斷**：加一行 log，進入省電模式時印出 `SYSTEM_PERIP_CLK_EN0/EN1` 和 Wi-Fi 時脈暫存器（程式碼靜態檢查已做，見 [docs/investigations.md](docs/investigations.md)）。
-- [ ] **漂移與抖動**：用 `ltc_compare.py` 記錄每次對時時量到的偏差（= 上一段的實際漂移）與幀邊緣抖動。
-- [ ] **溫度補償實測**：先在不同溫度下跑定期對時學曲線 → 改成只校正一次、關掉熱點跑數小時，中間換幾次環境（室內 ↔ 室外）→ 重開熱點，看重新對時那一刻的跳動量。
-  - 只在要拉長對時間隔時才需要。外推限制、剔除快速變溫樣本、略過存檔 log 已在 432f905 實作，效果待實測。基準係數見 [docs/decisions.md](docs/decisions.md) 2026-12-06。
+- [ ] **Current**: USB current meter on the battery side; measure at 80 MHz with ltc_gen normal / ltc_gen removed / LED unplugged, plus current during the sync window and during the hybrid online period.
+- [ ] **Peripheral clock diagnostic**: add a log line that prints `SYSTEM_PERIP_CLK_EN0/EN1` and the Wi-Fi clock registers on entering low power (static code inspection is done, see [docs/investigations.md](docs/investigations.md)).
+- [ ] **Drift and jitter**: use `ltc_compare.py` to record the deviation measured at each sync (= actual drift over the previous interval) and frame-edge jitter.
+- [ ] **Temperature compensation measurement**: first run periodic sync at different temperatures to learn the curve → then calibrate only once and turn off the hotspot for several hours, changing environment a few times (indoor ↔ outdoor) → turn the hotspot back on and look at the jump at the moment of re-sync.
+  - Only needed when lengthening the sync interval. Extrapolation limit, discarding fast-changing-temperature samples, and skipping the save log are implemented in 432f905; the effect is pending measurement. Baseline coefficients are in [docs/decisions.md](docs/decisions.md) 2026-12-06.
 
-### 階段 3：省電優化（每一步都要確認仍守得住 15 ms）
+### Phase 3: low-power optimization (each step must confirm 15 ms still holds)
 
-- [ ] **動態降頻（DFS）**：閒置降頻、Wi-Fi 開時自動升頻；預設關閉，用 YAML 選項開啟；預期（估計）約 15 mA → 9–11 mA（40 MHz）。**暫緩**（2026-12-07，使用者決定：效益估計不高）。做法與要實測的項目見 [docs/power.md](docs/power.md)；預估電流表也在那裡。
-- [x] **沒人用就早點下線**（`online_idle_timeout` 預設 5 分鐘）、**鎖定 LED 閃燈**（`led_mode: blink`，每 2 秒閃 60 ms）、**低電量保護**（3.5 V 警告、3.3 V 停止輸出並深睡）：2026-12-07 實作，尚未實測（第 17–20 項）；細節見 [docs/decisions.md](docs/decisions.md)。
-- [ ] **無線電依需要開**：對時視窗收到足夠 beacon 就提早結束已做（v0.3.0）；待做：對時間隔依「預估累積誤差」排程（用每次對時的漂移加溫度變化估殘餘 ppm，預估誤差達約 5 ms 前對時；溫度劇變提早對時）。
-- [ ] 依實測決定 `resync_interval` 等預設值（以最差情況為準）。
+- [ ] **Dynamic frequency scaling (DFS)**: downclock when idle, raise automatically when Wi-Fi is on; off by default, enabled by a YAML option; expected (estimate) about 15 mA → 9–11 mA (40 MHz). **Deferred** (2026-12-07, user decision: estimated benefit is low). Approach and items to measure are in [docs/power.md](docs/power.md), which also has the estimated current table.
+- [x] **Go offline early when nobody uses it** (`online_idle_timeout`, default 5 minutes), **lock LED blink** (`led_mode: blink`, 60 ms every 2 seconds), **low-battery protection** (3.5 V warning, 3.3 V stop output and deep sleep): implemented 2026-12-07, not yet measured (items 17–20); details in [docs/decisions.md](docs/decisions.md).
+- [ ] **Radio on only when needed**: ending the sync window early once enough beacons are received is done (v0.3.0); to do: schedule the sync interval from "predicted accumulated error" (estimate residual ppm from each sync's drift plus temperature change, and sync before the predicted error reaches about 5 ms; sync earlier on sharp temperature changes).
+- [ ] Decide defaults such as `resync_interval` from measurements (based on the worst case).
 
-### 階段 4：新功能
+### Phase 4: new features
 
-- [x] **熱點模式的 time-of-day timecode（`time_of_day`）**（2026-12-07 實作，尚未實測）：LTC 數字等於當天時刻，時間來源沿用 ESPHome `time:`（`sntp` 或 `homeassistant`）；上線中的節點每分鐘比對群組起點與當天時刻，差超過 2 幀就把起點當同步設定發出（「重新錨定起點」，見 [docs/decisions.md](docs/decisions.md) 2026-12-07）；沒有 SNTP 時維持 TSF 換算的 timecode。原本的線性換算設計（TOD = a + b·TSF）已被取代，記在 [docs/investigations.md](docs/investigations.md)。
+- [x] **Time-of-day timecode in hotspot mode (`time_of_day`)** (implemented 2026-12-07, not yet measured): the LTC digits equal the time of day, and the time source keeps using ESPHome `time:` (`sntp` or `homeassistant`); an online node compares the group start with the time of day every minute, and if they differ by more than 2 frames it sends the start as a sync setting ("re-anchor the start", see [docs/decisions.md](docs/decisions.md) 2026-12-07); without SNTP the TSF-derived timecode is kept. The original linear conversion design (TOD = a + b·TSF) was superseded and is recorded in [docs/investigations.md](docs/investigations.md).
 
-### 選用：硬體打樣（功能測試完成後再決定）
+### Optional: hardware prototype (decide after functional tests are done)
 
-檢查清單已移到 [hardware/README.md](hardware/README.md#打樣前後的確認選用)；全部未做。
+The checklist has moved to [hardware/README.md](hardware/README.md#confirmations-around-prototyping-optional); none of it is done.
 
-## 之後可能做
+## Possible later work
 
-- RMT 連續串流：改用 callback / simple encoder 讓輸出成為不中斷的長交易，消除交易之間約 10 µs 的空檔（目前輸出路徑裡唯一不由 tick 數學決定的部分）。看階段 2 的抖動數據再決定。
-- C6 LP 核心產生 LTC（主核心深睡，LP 核心用 XTAL_D2 時脈翻 LP IO）：理論上可降到數 mA，但需換晶片、改純 ESP-IDF、重畫底板。只有「200 mAh 撐 24 小時」成為需求時才考慮，先做最小實驗量電流與頻率準度。
-- XIAO ESP32-C5（雙頻 Wi-Fi）：如果熱點必須設 2.4 GHz 造成困擾再評估（需確認 ESPHome 支援、5 GHz 下的 TSF 行為、另購雙頻天線）。
+- RMT continuous streaming: use a callback / simple encoder so the output is one uninterrupted long transaction, removing the gap of about 10 µs between transactions (currently the only part of the output path not decided by tick math). Decide after the phase 2 jitter data.
+- Generate LTC on the C6 LP core (main core in deep sleep, the LP core toggles an LP IO using the XTAL_D2 clock): in theory down to a few mA, but needs a chip change, pure ESP-IDF, and a new carrier board. Consider only if "24 hours on 200 mAh" becomes a requirement; first run a minimal experiment measuring current and frequency accuracy.
+- XIAO ESP32-C5 (dual-band Wi-Fi): evaluate if the hotspot having to be 2.4 GHz becomes a problem (need to confirm ESPHome support, TSF behavior on 5 GHz, and buy a dual-band antenna).
 - 23.976 fps
-- 讓上線中的 node 回報其他 node 的狀態（目前省電中的 node 不發射，所以看不到）
-- ESP Web Tools 網頁一鍵燒錄頁面（類似 Athom）
+- Let an online node report the state of other nodes (currently a node in low power does not transmit, so it cannot be seen)
+- ESP Web Tools one-click flashing web page (like Athom)
 
-## 音訊參考軌模式（規劃中，設計見 [docs/audio-reference.md](docs/audio-reference.md)）
+## Audio reference track mode (planned; design in [docs/audio-reference.md](docs/audio-reference.md))
 
-L 軌照舊 LTC，R 軌放 ESP-NOW 廣播來的導播音當參考軌；沿用 XIAO C3、不加模組（I2S PDM + RC 濾波）；音訊固定延後 D 播出。編碼、速率、保護方式的決定見 [docs/decisions.md](docs/decisions.md)；排在階段 4 之後。第 1、2 步已實作，待測項目：
+The L track stays LTC; the R track carries the director audio broadcast over ESP-NOW as a reference track. It keeps the XIAO C3 and adds no module (I2S PDM + RC filter); audio is always played out delayed by D. The decisions on codec, rate, and protection are in [docs/decisions.md](docs/decisions.md); it is scheduled after phase 4. Steps 1 and 2 are implemented; items to test:
 
-- [ ] 統計超過延遲 D 才到的封包（`primary>D`、late、lost、margin min）的實機數據。
-- [ ] 實機試聽掉包補償（重複上一包加交叉淡化）；master 送出鎖（`tx_acquire_`）實機確認。
-- [ ] node 在 Wi-Fi 常開接收時的解碼負擔，以及降到 80 MHz 是否跑得動。
-- [ ] 音訊模式下 LTC 的相位抖動是否仍在預算內（RMT 與 I2S 共存）。
-- [ ] 散熱：裸板無線電滿載 90 秒內超過 80 °C；音訊模式無線電常開，外殼要留意。
-- 硬體接收時間戳換算見交接的 B1（不是 bug）。
+- [ ] On-hardware numbers for packets arriving later than the delay D (`primary>D`, late, lost, margin min).
+- [ ] Listen on hardware to packet-loss concealment (repeat the previous packet with a crossfade); confirm the master send lock (`tx_acquire_`) on hardware.
+- [ ] Decode load on a node with Wi-Fi always on for receiving, and whether it runs at 80 MHz.
+- [ ] Whether LTC phase jitter stays within budget in audio mode (RMT and I2S coexisting).
+- [ ] Heat: a bare board with the radio at full load exceeds 80 °C within 90 seconds; in audio mode the radio is always on, so watch the enclosure.
+- For the hardware receive timestamp conversion see B1 in the handoff (not a bug).
 
-## 預估數字與調查紀錄
+## Estimates and investigations
 
-- 預估電流等數字：[docs/power.md](docs/power.md)。
-- 調查紀錄（過熱、天線、BSSID 卡住、locked 門檻、開音訊基地台斷音等）：[docs/investigations.md](docs/investigations.md)。
+- Estimated current and similar numbers: [docs/power.md](docs/power.md).
+- Investigations (overheating, antenna, stuck BSSID, locked threshold, audio base cutting the stream, etc.): [docs/investigations.md](docs/investigations.md).
 
-## 已知限制
+## Known limitations
 
-- 所有 node 必須用同一個 2.4 GHz 熱點；熱點重開會讓 timecode 跳號。
-- master 重開機也會讓 timecode 跳號（master 從 start_timecode 重新開始）。
-- 同步來的設定（fps、對時間隔、上線時間）優先於各 node 的 YAML 值。
-- iPhone 熱點在沒有裝置連線時可能隱藏，Android 要關掉自動關閉熱點。
-- 純省電版的熱點名稱是編譯時決定的；混合版可以在上線時學到熱點名稱。
-- 一般 USB 充電器（沒有資料連線）要接分壓到 GPIO10 才偵測得到。
-- 熱點模式目前的 timecode 不是當天時刻（見階段 4）。
+- All nodes must use the same 2.4 GHz hotspot; restarting the hotspot makes the timecode jump.
+- Rebooting the master also makes the timecode jump (the master restarts from start_timecode).
+- Synced settings (fps, sync interval, online time) take priority over each node's YAML values.
+- An iPhone hotspot may hide itself when no device is connected; on Android, turn off auto-off for the hotspot.
+- In the pure low-power build the hotspot name is fixed at compile time; the hybrid build can learn the hotspot name while online.
+- A normal USB charger (no data connection) must be wired through a divider to GPIO10 to be detected.
+- In hotspot mode the timecode is currently not the time of day (see phase 4).
 
 
-## 設計決策紀錄
+## Design decisions
 
-全部移到 [docs/decisions.md](docs/decisions.md)。不要推翻裡面的決定，除非使用者明確要求；要改就在那張表加一列新的決策與原因。
+All moved to [docs/decisions.md](docs/decisions.md). Do not overturn the decisions there unless the user explicitly asks; to change one, add a new row to that table with the new decision and the reason.

@@ -30,7 +30,7 @@ class Link {
   virtual bool send(const uint8_t *data, size_t len) = 0;
 };
 
-// Stream format (docs/audio-reference.md "建議預設值"): SBC 48 kHz dual
+// Stream format (docs/audio-reference.md "Recommended defaults"): SBC 48 kHz dual
 // channel, bitpool 20, 8 subbands, 16 blocks (128 samples / frame), 7 frames
 // per packet (896 samples = 18.7 ms), 1 redundant copy, D = 60 ms.
 constexpr int CH = 2;

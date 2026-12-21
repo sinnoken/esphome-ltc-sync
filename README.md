@@ -8,7 +8,7 @@
 
 ## 快速開始
 
-1. **準備**：XIAO ESP32C3（建議 3 塊：兩塊當 node 互相比對、一塊備用；**一定要接隨附的 U.FL 天線**，板上沒有天線）、LiPo 電池；開發期功能測試不用任何電阻電容，見 [docs/verify.md 的免元件接線](docs/verify.md#開發期的免元件接線只做功能測試)。正式接相機時再照 [docs/hardware.md](docs/hardware.md) 加電阻分壓與隔直電容（220 kΩ、4.7 kΩ、1 kΩ、22 nF、1 µF、3.5 mm 插座）。
+1. **準備**：XIAO ESP32C3（建議 3 塊：兩塊當 node 互相比對、一塊備用；**一定要接隨附的 U.FL 天線**，板上沒有天線）、LiPo 電池；開發期功能測試不用任何電阻電容，見 [docs/verify.md 的免元件接線](docs/verify.md#component-free-wiring-for-development-functional-tests-only)。正式接相機時再照 [docs/hardware.md](docs/hardware.md) 加電阻分壓與隔直電容（220 kΩ、4.7 kΩ、1 kΩ、22 nF、1 µF、3.5 mm 插座）。
 2. **燒錄**：到 [GitHub Releases](https://github.com/sinnoken/esphome-ltc-sync/releases) 下載 `ltc-node-vX.Y.Z.factory.bin`（混合版），用 [web.esphome.io](https://web.esphome.io) 燒進去；或自己編譯（見下方「燒錄」）。Release 只附 `ltc-node.yaml` 的韌體；要改預設的電源模式（`power_mode`）或其他 substitutions 就自己編，或燒錄後在 HA 改。
 3. **設定 Wi-Fi（混合版第一次）**：用 [web.esphome.io](https://web.esphome.io) 的 improv（USB），或連 node 自己開的備援熱點（ESPHome 預設名稱，含裝置名稱），把 Wi-Fi 設成你的手機熱點；node 上線時會學到熱點名稱，之後 `power_mode: low_power` 也不用再上線。
 4. **開熱點**：手機熱點設成 2.4 GHz，node 開機後約 30 秒鎖定（LED 亮，實測 26–29 秒：初始視窗 12 秒加 Wi-Fi 連線）。
@@ -61,7 +61,7 @@ repo 根目錄只有一份「產品 YAML」`ltc-node.yaml`，可調的東西都�
 
 | 電源模式（`power_mode`） | 行為 | 電流（估計） |
 |---|---|---|
-| `hybrid`（預設） | 開機上線 30 分鐘（HA、網頁、OTA），之後自動進省電模式；開機後 5 分鐘內沒有 HA 連進來就提早進省電（`online_idle_timeout`） | 上線時較高，省電時約 16 mA（鎖定 LED 預設閃燈，平均約 0.1 mA；常亮另加約 4 mA；[估計](docs/hardware.md#電池估計值請實測)） |
+| `hybrid`（預設） | 開機上線 30 分鐘（HA、網頁、OTA），之後自動進省電模式；開機後 5 分鐘內沒有 HA 連進來就提早進省電（`online_idle_timeout`） | 上線時較高，省電時約 16 mA（鎖定 LED 預設閃燈，平均約 0.1 mA；常亮另加約 4 mA；[估計](docs/hardware.md#battery-estimates-measure-them-yourself)） |
 | `low_power` | 開機後不上線，一直省電。只有還不知道熱點名稱時會先上線一次學名稱；插電腦 USB、「充電」偵測腳為高、OTA 進行中仍會保持上線 | 約 16 mA（LED 常亮約 20 mA；估計） |
 | `always_online` | 一直上線、不進省電，連著熱點，iPhone 就不會把熱點收起來 | 約 2 倍以上 |
 
@@ -184,7 +184,7 @@ repo 根目錄只有一份「產品 YAML」`ltc-node.yaml`，可調的東西都�
 - **完整安裝會動到設定**：整包映像（ESPHome 的 `.factory.bin`、原生版 offset 0x0 的 `.bin`）會重寫整個 flash，包含存放設定的區域，所以已存的設定（同步設定、電源模式、角色與時間來源、溫度模型；原生版的設定檔）可能被清除，燒完要重新設定。
 - **更新請用增量檔**：ESPHome 版用 OTA（`.ota.bin`）；原生版用 `.app.bin`（寫到 0x10000，設定保留）。
 - **ESPHome 版與原生版互換**：必須完整安裝，且設定要重設（兩者的設定存放方式不同，不會互相沿用）。
-- 硬體（PCB、外殼）另外用 `hw-*` tag 發版（例如 `hw-carrier-v0.4`），Release 說明會寫對應的板子設定檔與最低韌體版本。見 [docs/models.md](docs/models.md#發版)。
+- 硬體（PCB、外殼）另外用 `hw-*` tag 發版（例如 `hw-carrier-v0.4`），Release 說明會寫對應的板子設定檔與最低韌體版本。見 [docs/models.md](docs/models.md#releases)。
 
 ### 拍攝現場
 

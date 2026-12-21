@@ -1,99 +1,99 @@
-# 硬體：板子、電池與接線
+# Hardware: boards, battery and wiring
 
-> 這份講麵包板 / 洞洞板階段的板子、電池、接線與電平。可選的底板 PCB 與 3D 列印外殼在 [hardware/README.md](../hardware/README.md)。
+> This page covers the breadboard / perfboard stage: boards, battery, wiring and signal levels. The optional carrier PCB and 3D-printed enclosure are in [hardware/README.md](../hardware/README.md).
 
-## 板子
+## Boards
 
-| 用途 | 建議 | 備註 |
+| Use | Recommended | Notes |
 |---|---|---|
-| node | **Seeed XIAO ESP32C3** | 內建 LiPo 充電、附 U.FL 外接天線（**板上沒有天線，一定要接**）、有溫度感測器 |
-| node（替代） | XIAO ESP32C6 / XIAO ESP32S3 | 都有溫度感測器；同樣只用 2.4 GHz |
-| 基地台（`role: base`，ESP-NOW 模式） | 任何 ESP32（例：M5StickC Plus2） | 一直開著無線電，請接 USB 或行動電源 |
+| node | **Seeed XIAO ESP32C3** | built-in LiPo charging, comes with a U.FL external antenna (**there is no antenna on the board, you must connect one**), has a temperature sensor |
+| node (alternative) | XIAO ESP32C6 / XIAO ESP32S3 | both have a temperature sensor; also 2.4 GHz only |
+| base (`role: base`, ESP-NOW mode) | any ESP32 (example: M5StickC Plus2) | the radio is always on, so use USB or a power bank |
 
-原版 ESP32 沒有可用的內建溫度感測器，當 node 時會自動關閉溫度補償。
+The original ESP32 has no usable built-in temperature sensor, so temperature compensation is turned off automatically when it runs as a node.
 
-## 電池（估計值，請實測）
+## Battery (estimates, measure them yourself)
 
-| 狀態 | 電流 |
+| State | Current |
 |---|---|
-| 自己跑（CPU 80 MHz + RMT） | 約 15 mA |
-| 對時視窗（3 s / 10 min，平均） | 約 0.4 mA |
-| 雜項 | 約 0.5 mA |
-| 小計（不含 LED） | 約 16 mA |
-| 鎖定 LED 閃燈（`led_mode: blink`，預設；每 2 秒閃 60 ms，平均，計算值） | 約 0.1 mA |
-| 鎖定 LED 常亮（`led_mode: steady`；3.3 V、330 Ω、紅光，計算值） | 約 4 mA |
-| **合計（預設閃燈）** | **約 16 mA** |
-| 合計（LED 常亮） | 約 20 mA |
+| Free-run (CPU 80 MHz + RMT) | about 15 mA |
+| Sync window (3 s / 10 min, average) | about 0.4 mA |
+| Misc. | about 0.5 mA |
+| Subtotal (without LED) | about 16 mA |
+| Locked LED blinking (`led_mode: blink`, default; 60 ms every 2 seconds, average, calculated) | about 0.1 mA |
+| Locked LED steady (`led_mode: steady`; 3.3 V, 330 Ω, red, calculated) | about 4 mA |
+| **Total (default blink)** | **about 16 mA** |
+| Total (LED steady) | about 20 mA |
 
-以上都是估計值，沒有實測。可用時數 ≈ 容量 × 0.85 ÷ 電流：預設閃燈（約 16 mA）時 500 mAh 約 26 h，**1000 mAh 約 53 h（建議）**；LED 常亮（約 20 mA）時 500 mAh 約 21 h、1000 mAh 約 42 h。
+All of these are estimates and have not been measured. Run time ≈ capacity × 0.85 ÷ current: with the default blink (about 16 mA), 500 mAh gives about 26 h and **1000 mAh gives about 53 h (recommended)**; with the LED steady (about 20 mA), 500 mAh gives about 21 h and 1000 mAh about 42 h.
 
-### 低電量保護（尚未實機測試）
+### Low-battery protection (not yet tested on hardware)
 
-沒有自己保護電路的鋰電池，深度放電會損壞。韌體用 `battery_pin` 量電池電壓（VBAT ÷ 2）：
+A LiPo cell without its own protection circuit is damaged by deep discharge. The firmware measures the battery voltage (VBAT ÷ 2) with `battery_pin`:
 
-- 低於 `low_battery_warning`（預設 3.5 V）：HA 的「Low Battery」變 on，log「Low battery: X V」。
-- 連續 3 次讀值（間隔 5 秒）低於 `low_battery_cutoff`（預設 3.3 V）：停止 LTC 與 LED、所有輸出腳高阻抗，進沒有喚醒來源的 deep sleep。要充電後 reset 或重新接電才會醒。
-- 接著電腦 USB、「充電」偵測腳為高、讀值低於 0.5 V（沒接電池）時不套用。
-- 兩個值都設 `0` 就關閉。分壓電阻沒接好時讀值沒有意義，不要在那種板子上開停機。
-- 深度睡眠本身還是會消耗一點電流，電池放很久還是要拔掉或關開關。
+- Below `low_battery_warning` (default 3.5 V): "Low Battery" in HA turns on and the log prints "Low battery: X V".
+- Three consecutive readings (5 seconds apart) below `low_battery_cutoff` (default 3.3 V): LTC and LED stop, all output pins go high impedance, and the node enters deep sleep with no wake-up source. It wakes only after charging and a reset or reconnecting power.
+- It does not apply when USB from a computer is connected (the "charging" detect pin is high) and the reading is below 0.5 V (no battery connected).
+- Setting both values to `0` turns it off. The reading is meaningless if the divider resistors are not connected, so do not enable the cutoff on such a board.
+- Deep sleep itself still draws a little current, so unplug the battery or use the switch if it will sit for a long time.
 
-## LTC 輸出接線
+## LTC output wiring
 
-GPIO 輸出 0 / 3.3 V 方波。相機要 mic level，錄音機要 line level，所以要衰減，並且一定要**隔直流**（相機 mic 孔常帶 2–5 V 的 plug-in power）。
+The GPIO outputs a 0 / 3.3 V square wave. A camera needs mic level and a recorder needs line level, so it has to be attenuated, and it must be **DC-blocked** (camera mic jacks often carry 2–5 V plug-in power).
 
-### mic / line 由軟體切換（建議接法）
+### mic / line switched in software (recommended wiring)
 
-![LTC 輸出級：兩個電阻抽頭](img/ltc-output.png)
+![LTC output stage: two resistor taps](img/ltc-output.png)
 
-| 元件 | 值 | 作用 |
+| Part | Value | Purpose |
 |---|---|---|
-| R1 | 220 kΩ | mic 抽頭（GPIO5 / D3） |
-| R2 | 4.7 kΩ | line 抽頭（GPIO6 / D4） |
-| R3 | 1 kΩ | 下拉，決定輸出阻抗（約 1 kΩ） |
-| C2 | 22 nF | 柔化邊緣：時間常數約 22 µs（R3 1 kΩ × 22 nF），10–90% 上升時間約 48 µs，比 SMPTE 建議的 25 ± 5 µs 慢（一般仍可解碼）。若要落在建議範圍內可改 10 nF（mic 抽頭約 22 µs、line 抽頭約 18 µs），等統一量測後再決定 |
-| C1 | 1 µF | 隔直流，擋住相機的 plug-in power |
+| R1 | 220 kΩ | mic tap (GPIO5 / D3) |
+| R2 | 4.7 kΩ | line tap (GPIO6 / D4) |
+| R3 | 1 kΩ | pull-down, sets the output impedance (about 1 kΩ) |
+| C2 | 22 nF | softens the edges: time constant about 22 µs (R3 1 kΩ × 22 nF), 10–90 % rise time about 48 µs, slower than the 25 ± 5 µs SMPTE recommends (it usually still decodes). To fall inside the recommended range, change it to 10 nF (about 22 µs on the mic tap, about 18 µs on the line tap); decide after the unified measurement |
+| C1 | 1 µF | DC blocking, blocks the camera's plug-in power |
 
-- 軟體一次只讓一隻腳輸出 LTC，另一隻腳設成高阻抗（輸入模式）。浮空的那顆電阻沒有電流，不影響輸出。
-  - **mic**：約 15 mV p-p，給相機的 mic 輸入。
-  - **line**：約 0.6 V p-p（約 -10 dBV），給錄音機或相機的 line 輸入。
-- 切換方式：在 HA 或網頁的「Output Level」下拉選單；要固定在某個位準就用 `ltc-node.yaml` 的 `output_level:` 設初始值。每台各自記在 flash，**不會同步**（相機和錄音機要的不一樣）。
-- 切換時 LTC 會中斷約 0.1 秒，請在架設時切，不要在錄影中切。
-- 相機上把該聲道錄音電平調到峰值約 -20 dBFS，**關掉 AGC / 自動電平**。LTC 只放一個聲道，另一聲道可以留給機頭收音。
-- 只需要一種電平時，只接那一顆電阻，YAML 裡不設 `line_pin` 即可（只接 R1 = 固定 mic）。
-- 圖由 [`tools/draw_schematics.py`](../tools/draw_schematics.py)（schemdraw）產生，改電路請改腳本再重畫。
+- The software drives only one pin with LTC at a time and sets the other to high impedance (input mode). The floating resistor carries no current and does not affect the output.
+  - **mic**: about 15 mV p-p, for a camera's mic input.
+  - **line**: about 0.6 V p-p (about -10 dBV), for a recorder or a camera's line input.
+- How to switch: use the "Output Level" drop-down in HA or the web page; to fix a level, set the initial value with `output_level:` in `ltc-node.yaml`. Each unit stores it in its own flash and it is **not synced** (a camera and a recorder need different levels).
+- LTC is interrupted for about 0.1 second when switching, so switch during setup and not while recording.
+- On the camera, set the recording level of that channel to a peak of about -20 dBFS and **turn off AGC / auto level**. LTC uses only one channel; the other channel can be left for the on-camera mic.
+- If you need only one level, connect only that resistor and do not set `line_pin` in the YAML (only R1 = fixed mic).
+- The diagram is generated by [`tools/draw_schematics.py`](../tools/draw_schematics.py) (schemdraw); to change the circuit, change the script and redraw.
 
-### 麥克風直通（3.5 mm TRS 進 → 換掉 L → 出）
+### Microphone passthrough (3.5 mm TRS in → replace L → out)
 
-像 Tentacle Sync E 一樣：外接麥克風插進 node 的輸入孔，右聲道（Ring）和地（Sleeve）**用銅線直接穿過**，左聲道（Tip）換成 LTC。
+Like the Tentacle Sync E: an external microphone plugs into the node's input jack, the right channel (Ring) and ground (Sleeve) **pass straight through on copper wire**, and the left channel (Tip) is replaced with LTC.
 
-![麥克風直通接線](img/mic-passthrough.png)
+![Microphone passthrough wiring](img/mic-passthrough.png)
 
-重點：
+Key points:
 
-- 相機的 plug-in power 會照常經過 Ring 供應給麥克風；Tip 上有 1 µF 隔直電容擋著。
-- 麥克風路徑上**完全沒有主動元件**，ESP32 壞掉或沒電時，麥克風照樣能錄。
-- **省電模式下 node 只接收、從不發射**：被動掃描、被動收 beacon，ESP-NOW 設定也是被動收。所以不會有手機那種「嗒嗒嗒」的發射干擾。⚠️ 混合版在**上線期間**（開機後 30 分鐘、插著 USB 時）會連 Wi-Fi 並發射（連不到 Wi-Fi 滿 2 分鐘就會自己進省電模式），錄音前請確認已進省電模式（HA 裡裝置變成離線 / unavailable，或序列埠 log 出現 `Entering low-power mode`），或在 `ltc-node.yaml` 設 `power_mode: low_power`（開機後不上線；只有還不知道熱點名稱時會先上線一次學名稱）。⚠️ `power_mode: always_online` 時也會一直上線、一直發射。剩下可能的雜訊來源：
-  1. **對時視窗的接收電流**（15 → 85 mA 的跳變）：電池浮接，而且只在一點接地，電流不會流過 Sleeve，所以理論上影響很小。如果實測聽得到，就改成 `resync_interval: 0s`，校正完之後無線電就不會再開。
-  2. **LTC 串音到 R 聲道**：LTC 電平開低（相機上約 -30 到 -20 dBFS 就夠解碼），加上 C2（22 nF）讓邊緣變緩、減少高頻諧波。
-  3. **CPU 的時脈雜訊**：音訊線盡量短，用隔離線；必要時在輸出線套一顆磁環。
-- 外殼用塑膠（天線要露出來）；需要的話，在音訊那一段內側貼銅箔，並接到 Sleeve。
+- The camera's plug-in power still reaches the microphone through the Ring; the 1 µF DC-blocking capacitor on the Tip blocks it.
+- There are **no active components at all** in the microphone path, so the microphone still records if the ESP32 fails or loses power.
+- **In low-power mode the node only receives and never transmits**: passive scan, passive beacon reception, and ESP-NOW settings are also received passively. So there is no phone-style "tick-tick-tick" transmit interference. ⚠️ The hybrid version connects to Wi-Fi and transmits **while online** (the 30 minutes after boot, or while USB is plugged in; if it cannot connect to Wi-Fi for 2 minutes it enters low-power mode by itself). Before recording, confirm it has entered low-power mode (the device becomes offline / unavailable in HA, or the serial log shows `Entering low-power mode`), or set `power_mode: low_power` in `ltc-node.yaml` (does not go online after boot; it goes online once to learn the name only if it does not yet know the hotspot name). ⚠️ With `power_mode: always_online` it is also always online and always transmitting. Other possible noise sources:
+  1. **Receive current of the sync window** (a jump from 15 to 85 mA): the battery floats and is grounded at only one point, so the current does not flow through the Sleeve and the effect should be small in theory. If you can hear it in a hardware test, change to `resync_interval: 0s` so the radio never turns on again after calibration.
+  2. **LTC crosstalk into the R channel**: keep the LTC level low (about -30 to -20 dBFS on the camera is enough to decode), and use C2 (22 nF) to slow the edges and reduce high-frequency harmonics.
+  3. **CPU clock noise**: keep the audio cable short, use shielded cable, and if needed put a ferrite bead on the output cable.
+- Use a plastic enclosure (the antenna must be exposed); if needed, put copper foil on the inside of the audio section and connect it to the Sleeve.
 
-**驗證方法**：麥克風接好但不出聲，把 `resync_interval` 暫時設成 1–2 分鐘，錄 15 分鐘，用序列埠 log 的時間點對照錄音找出對時視窗。比較 R 聲道在 (a) node 關機、(b) 自己跑、(c) 對時視窗中這三段的底噪。如果 (b)、(c) 都沒有高過麥克風本身的底噪，就可以正式使用。
+**How to verify**: connect the microphone but make no sound, temporarily set `resync_interval` to 1–2 minutes, record for 15 minutes, and use the times in the serial log to find the sync windows in the recording. Compare the R channel noise floor in three parts: (a) node off, (b) free-run, (c) during a sync window. If neither (b) nor (c) is higher than the microphone's own noise floor, it is ready for real use.
 
-### 雜訊與接地
+### Noise and grounding
 
-- 盡量讓 node **用自己的電池**。從相機 USB / D-tap 取電同時又接音訊，容易形成接地迴路，錄進嗡嗡聲或數位雜訊。
-- 必須共用電源時，在音訊路徑串一顆 1:1 音訊隔離變壓器。
-- 天線不要被相機機身或金屬兔籠擋住；XIAO 的 U.FL 天線可以貼在兔籠外側。
+- Let the node **run on its own battery** whenever possible. Powering it from the camera's USB / D-tap while also connecting audio easily creates a ground loop and records hum or digital noise.
+- If you must share power, put a 1:1 audio isolation transformer in the audio path.
+- Do not let the camera body or a metal cage block the antenna; the XIAO's U.FL antenna can be stuck on the outside of the cage.
 
-## 腳位（範例 YAML，與 [底板 PCB](../hardware/README.md) 一致）
+## Pins (example YAML, same as the [carrier PCB](../hardware/README.md))
 
-| XIAO 腳位 | GPIO | 用途 |
+| XIAO pin | GPIO | Use |
 |---|---|---|
-| D3 | GPIO5 | LTC 輸出（mic 抽頭，220 kΩ） |
-| D4 | GPIO6 | LTC 輸出（line 抽頭，4.7 kΩ） |
-| D7 | GPIO20 | 鎖定 LED（經 330 Ω 接 LED 到 GND；YAML `led_pin`，元件直接驅動） |
-| D1 | GPIO3 | 電池電壓（VBAT ÷ 2，ADC；YAML `battery_pin`、`battery_voltage`，不要再另外加 `adc` sensor） |
-| D10 | GPIO10 | USB 供電偵測（5V ÷ 2） |
+| D3 | GPIO5 | LTC output (mic tap, 220 kΩ) |
+| D4 | GPIO6 | LTC output (line tap, 4.7 kΩ) |
+| D7 | GPIO20 | lock LED (LED to GND through 330 Ω; YAML `led_pin`, driven directly by the component) |
+| D1 | GPIO3 | battery voltage (VBAT ÷ 2, ADC; YAML `battery_pin`, `battery_voltage`; do not add a separate `adc` sensor) |
+| D10 | GPIO10 | USB power detect (5V ÷ 2) |
 
-避免使用 strapping pin（C3 的 GPIO2、8、9）當 LTC 輸出。
+Do not use strapping pins (GPIO2, 8, 9 on the C3) as the LTC output.

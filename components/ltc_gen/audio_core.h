@@ -25,7 +25,7 @@ namespace audio_core {
 
 // ---------------------------------------------------------------------------
 // Configuration (all of this is a parameter; the defaults are the proposal in
-// docs/audio-reference.md "建議預設值")
+// docs/audio-reference.md "Recommended defaults")
 // ---------------------------------------------------------------------------
 enum class Codec : uint8_t { PCM16 = 0, SBC = 1, OPUS = 2, ADPCM = 3 };
 

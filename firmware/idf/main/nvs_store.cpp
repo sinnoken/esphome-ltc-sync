@@ -7,8 +7,8 @@
 
 static const char *TAG = "ltc_nvs";
 
-// NVS key 最長 15 字元，ltc_params::keys 較長；
-// 用 fnv1_hash(key) 的 8 位十六進位當 key（與 ESPHome 的 preference id 同一個雜湊）。
+// NVS keys are at most 15 characters, ltc_params::keys are longer;
+// use the 8-digit hex of fnv1_hash(key) as the key (same hash as the ESPHome preference id).
 static void nvs_key(const char *key, char out[9]) {
   snprintf(out, 9, "%08x", (unsigned) ltc_params::fnv1_hash(key));
 }

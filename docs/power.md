@@ -1,26 +1,26 @@
-# 省電與耗電估計
+# Power and consumption estimates
 
-由 PROGRESS.md 移出。數字都是估計，量到實測值後在旁邊補。
+Moved out of PROGRESS.md. All numbers are estimates; add measured values next to them once measured.
 
-## 動態降頻（DFS）細節（階段 3，暫緩）
+## Dynamic frequency scaling (DFS) details (phase 3, deferred)
 
-- [ ] **動態降頻（DFS）**：ESP-IDF 電源管理，閒置降頻、Wi-Fi 開時自動升頻；預設關閉，用 YAML 選項開啟。預期（估計）約 15 mA → 9–11 mA（40 MHz）。
-  - 暫緩（2026-12-07，使用者決定）：效益估計不高，先不排。若要做，放在共用的 `ltc_device`，兩種韌體一起受惠；原生版較好控制（沒有 ESPHome 元件拉住電源鎖、可調 tick），做完兩種各量一次電流比較。
-  - RMT 時脈來源改成 XTAL（APB 來源會持有電源管理鎖，CPU 降不下來）；40 MHz ÷ 4 維持 10 MHz 解析度。
-  - 比較 `min_freq_mhz` 40 / 20 / 10 MHz（C3 允許 XTAL 整數除頻；溫度感測器用 XTAL / RC，不受影響）。
-  - 要實測：幀結束 ISR 時間戳的額外抖動（切頻時中斷延遲最多約 40 µs）；ESPHome 其他元件是否持有鎖。
-  - 一起做：每幀路徑（RMT ISR、幀編碼）放 IRAM；溫度感測器只在讀值時 enable；評估調低 FreeRTOS tick（1000 Hz）。
-  - 周邊時脈若有多開就關掉（規格書：80 MHz 閒置時全關 13 mA、全開 18 mA）。
+- [ ] **Dynamic frequency scaling (DFS)**: ESP-IDF power management, downclock when idle and raise automatically when Wi-Fi is on; off by default, enabled by a YAML option. Expected (estimate) about 15 mA → 9–11 mA (40 MHz).
+  - Deferred (2026-12-07, user decision): the estimated benefit is low, so it is not scheduled. If done, put it in the shared `ltc_device` so both firmwares benefit; the native build is easier to control (no ESPHome component holding power locks, adjustable tick), and after it is done, measure current on each and compare.
+  - Change the RMT clock source to XTAL (the APB source holds a power management lock, so the CPU cannot downclock); 40 MHz ÷ 4 keeps the 10 MHz resolution.
+  - Compare `min_freq_mhz` 40 / 20 / 10 MHz (the C3 allows integer division of XTAL; the temperature sensor uses XTAL / RC and is unaffected).
+  - To measure: extra jitter on the frame-end ISR timestamp (interrupt latency while switching frequency is up to about 40 µs); whether other ESPHome components hold the lock.
+  - Do together: put the per-frame path (RMT ISR, frame encoding) in IRAM; enable the temperature sensor only while reading; evaluate lowering the FreeRTOS tick (1000 Hz).
+  - Turn off peripheral clocks that are enabled unnecessarily (datasheet: at 80 MHz idle, 13 mA with all off, 18 mA with all on).
 
-## 預估數字（待實測，量到後在旁邊補實測值）
+## Estimated numbers (pending measurement; add the measured value next to each once measured)
 
-| 項目 | 估計 | 依據 |
+| Item | Estimate | Basis |
 |---|---|---|
-| 80 MHz 省電模式平均電流 | 自己跑約 15 mA；含對時視窗與雜項約 16 mA；加常亮 LED 約 20 mA | C3 規格書 80 MHz 閒置 13–18 mA；LED 為計算值 |
-| 40 MHz（DFS） | 約 9–11 mA | 推估（規格書沒列） |
-| DFS 10–20 MHz + 周邊時脈 + IRAM | 約 6–8 mA | 多層推估 |
-| 對時視窗（3 s / 10 min） | 平均約 0.4 mA | Wi-Fi 接收約 80 mA |
-| 混合版開機上線 30 min | 每次約十幾 mAh | 推估 |
-| line 輸出分壓 | 約 0.3 mA；mic 可忽略 | 4.7k + 1k |
-| 殘餘漂移 vs 最長對時間隔（每台 7.5 ms 預算） | 1 ppm ≈ 2 h、0.5 ppm ≈ 4 h、0.2 ppm ≈ 10 h、0.087 ppm ≈ 24 h | 1 ppm ≈ 一天 86 ms |
-| 參考：Tentacle Sync E mkII / mkI | 約 8 / 11 mA | 400 mAh、50 / 35 h |
+| 80 MHz low-power average current | about 15 mA free-running; about 16 mA with sync windows and overhead; about 20 mA with a steady LED | C3 datasheet 80 MHz idle 13–18 mA; LED is a calculated value |
+| 40 MHz (DFS) | about 9–11 mA | Estimate (not in the datasheet) |
+| DFS 10–20 MHz + peripheral clocks + IRAM | about 6–8 mA | Multi-layer estimate |
+| Sync window (3 s / 10 min) | about 0.4 mA average | Wi-Fi receive about 80 mA |
+| Hybrid online for 30 min at boot | a dozen or so mAh each time | Estimate |
+| line output divider | about 0.3 mA; mic negligible | 4.7k + 1k |
+| Residual drift vs longest sync interval (7.5 ms budget per node) | 1 ppm ≈ 2 h, 0.5 ppm ≈ 4 h, 0.2 ppm ≈ 10 h, 0.087 ppm ≈ 24 h | 1 ppm ≈ 86 ms per day |
+| Reference: Tentacle Sync E mkII / mkI | about 8 / 11 mA | 400 mAh, 50 / 35 h |
