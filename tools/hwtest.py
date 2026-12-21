@@ -357,10 +357,20 @@ TESTS.append(T("1", "LTC 輸出（各 fps）", "fw", "F2", 15, [
 ], requires="錄音介面或立體聲錄音機；不需要序列埠", doc="#1-ltc-output"))
 
 TESTS.append(T("3", "兩顆同步（錄 30 分鐘以上）", "fw", "F2", 45, [
-    P("A 接左聲道、B 接右聲道，用同一台錄音機。板子用行動電源 / 電池供電（不接電腦 USB，省電模式才會生效），共地靠音訊線。錄 >= 30 分鐘，存成 WAV。"),
+    P("A 接左聲道、B 接右聲道，用同一台錄音機。板子用行動電源 / 電池供電（不接電腦 USB，省電模式才會生效），共地靠音訊線。"
+      "錄音機調成 line、增益讓 LTC 峰值約 -6 dBFS 不削波（S/N 測試要用）。**先錄 30 秒兩塊都不通電（底噪）**，再開機，錄 >= 30 分鐘，存成 WAV。"),
     CMP("3", "兩顆同步", fps=25, min_match=99.0, max_p2p=15000, warn_p2p=1000),
     ASK("對照 serial log 的「Saved temperature model」時間點，offset 沒有尖峰或掉幀？（沒有 log 就略過）", soft=True),
 ], requires="錄音機；LT-3 / LT-5", long=True, doc="#3-two-nodes-in-sync"))
+
+TESTS.append(T("sn", "LTC 錄音的 S/N（第 3 項同一份錄音）", "fw", "F2", 10, [
+    P("用音訊軟體開第 3 項的 WAV：量開頭 30 秒（兩塊不通電）每個聲道的 RMS（dBFS），再量中間任一段 30 秒 LTC 的 RMS。"),
+    INP("ltc_rms_dbfs", "LTC 段 RMS（dBFS，左右取較低的一邊）"),
+    INP("floor_rms_dbfs", "底噪段 RMS（dBFS，左右取較高的一邊）"),
+    INP("ltc_snr_db", "S/N（dB）= LTC RMS - 底噪 RMS"),
+    ASK("LTC 段沒有削波（峰值 < 0 dBFS）？"),
+    ASK("（選做）對時視窗的時間點（serial log 的 sync window）在 LTC 聲道上聽不到 / 看不到額外雜訊？", soft=True),
+], requires="第 3 項的錄音（開頭含 30 秒不通電）", doc="#batch-f2-one-stereo-recording-items-1-3-4-listen-for-8"))
 
 TESTS.append(T("4", "混合版切換：上線 -> 省電 -> 插 USB 回上線", "fw", "F2", 45, [
     P("可和第 3 項同時錄。B 開機上線，按「Enter Low Power」（或等 online_timeout）進省電，錄音繼續；最後插上電腦 USB 資料線。"),
@@ -415,6 +425,15 @@ TESTS.append(T("AU3", "音訊：基地台重開機後恢復（AR-7）", "fw", "F
     X("B", AU_PLAY, 60, rel="prev", label="B 恢復播放（AR-7：基地台恢復後 <= 5 s 出聲；這裡含重新對時）"),
     X("B", r"stats: .*locked yes", 120, soft=True, label="B 的 LTC 仍鎖定（基地台重開機 timecode 會跳號，已知）"),
 ], requires="AU1 之後", doc="#batch-f3-audio-reference-track-step-2-bare-xiao-no-analog-circuit-needed"))
+
+TESTS.append(T("AU5", "（選做）音訊參考軌輸出的 S/N", "fw", "F3", 10, [
+    P("B 的 GPIO7 (D5) 經 1 kΩ + 100 nF 低通（電容接地）接到錄音機 line-in 的一個聲道，GND 接 Sleeve。"
+      "錄 30 秒測試訊號（播放中），然後在 A 把 Audio 關掉，再錄 30 秒（B 輸出靜音），存成 WAV。"),
+    INP("au_tone_rms_dbfs", "播放段 RMS（dBFS）", soft=True),
+    INP("au_floor_rms_dbfs", "靜音段 RMS（dBFS）", soft=True),
+    INP("au_snr_db", "S/N（dB）= 播放 RMS - 靜音 RMS", soft=True),
+    ASK("播放段聽起來沒有明顯的嘶聲、爆音或斷續？", soft=True),
+], requires="AU1 之後（B 播放中）；RC 低通 + 錄音機", doc="#batch-f3-audio-reference-track-step-2-bare-xiao-no-analog-circuit-needed"))
 
 TESTS.append(T("AU4", "音訊：兩塊接收器的 click 對齊（AR-3）", "fw", "F3", 10, [
     P("第三塊 C 同 B 的設定，兩塊都用 audio_click_pin（例如 GPIO4 = D2）的韌體；兩塊的 click 腳與 GND 接到邏輯分析儀"

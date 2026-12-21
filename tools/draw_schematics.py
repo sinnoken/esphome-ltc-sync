@@ -5,12 +5,15 @@
     python3 tools/draw_schematics.py
 """
 
+import ast
 from pathlib import Path
 
 import schemdraw
 import schemdraw.elements as elm
 
-OUT = Path(__file__).resolve().parent.parent / "docs" / "img"
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "docs" / "img"
+PCB_V04 = ROOT / "hardware" / "pcb" / "ltc_node_pcb.py"
 
 
 def output_stage(d, x0=0.0, y0=0.0, tip_label="Tip → camera / recorder", ground=True):
@@ -236,50 +239,267 @@ def draw_dev_test(path, backend):
         d.save(str(path), dpi=200) if backend == "matplotlib" else d.save(str(path))
 
 
-def draw_bare_xiao(path, backend):
-    """One bare XIAO ESP32C3 (no carrier board): every connection it needs, with
-    boards/xiao-esp32c3-bare.json. LTC goes straight into a LINE input; GPIO7 is the
-    optional audio reference track output (PDM) through an RC low-pass."""
+# ---------------------------------------------------------------------------
+# per-version wiring diagrams: one complete diagram per board profile
+# ---------------------------------------------------------------------------
+def box(d, x0, y0, x1, y1, title=None, dashed=False, title_loc="top"):
+    """Rectangle from four lines, optional title above (or inside) it."""
+    ls = "--" if dashed else "-"
+    for a, b in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
+        d += elm.Line().at(a).to(b).linestyle(ls).linewidth(1.2 if dashed else 2)
+    if title:
+        if title_loc == "top":
+            d += elm.Label().at((x0, max(y0, y1) + 0.35)).label(title, halign="left", valign="bottom")
+        else:
+            d += elm.Label().at((x0 + 0.3, max(y0, y1) - 0.3)).label(title, halign="left", valign="top")
+
+
+def xiao(d, pins, top, bottom, x=0.0, width=5.2):
+    """XIAO ESP32C3 as a box whose right edge is x; pins: [(y, label)] on that edge.
+    U.FL antenna drawn on top, USB-C noted on the left. Returns {label: (x, y)}."""
+    box(d, x - width, top, x, bottom)
+    d += elm.Label().at((x - width / 2, top - 0.5)).label("Seeed XIAO\nESP32C3", valign="top", fontsize=12)
+    out = {}
+    for y, label in pins:
+        d += elm.Dot(open=True).at((x, y))
+        d += elm.Label().at((x - 0.25, y)).label(label, halign="right")
+        out[label] = (x, y)
+    ax = x - width + 1.0
+    d += elm.Line().at((ax, top)).up(0.8)
+    d += elm.Antenna().label("U.FL antenna\nREQUIRED (none on the board)", loc="right", ofst=(0.3, 0))
+    d += elm.Label().at((x - width - 0.3, (top + bottom) / 2)).label(
+        "USB-C\npower in\n+ charging\n+ serial log", halign="right")
+    return out
+
+
+def pcb_netlist(path=PCB_V04):
+    """Parts and nets of the carrier board, read from the PCB generator's source
+    (ast only, so shapely is not needed). Returns ({ref: value}, {net: [ref.pin]})."""
+    tree = ast.parse(path.read_text())
+    values, pinnets = {}, {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "xiao_nets" for t in node.targets):
+            pinnets["U1"] = ast.literal_eval(node.value)
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                and node.args and isinstance(node.args[0], ast.Constant)):
+            continue  # skips the generic place() call inside r0603()
+        if node.func.id == "r0603":
+            ref, value, _, _, _, n1, n2 = (ast.literal_eval(a) for a in node.args[:7])
+            values[ref], pinnets[ref] = value, {"1": n1, "2": n2}
+        elif node.func.id == "place":
+            ref, value = ast.literal_eval(node.args[0]), ast.literal_eval(node.args[1])
+            values[ref] = value
+            if ref != "U1":
+                pinnets[ref] = ast.literal_eval(node.args[7])
+    nets = {}
+    for ref, pins in pinnets.items():
+        for pin, net in pins.items():
+            if net:
+                nets.setdefault(net, []).append(f"{ref}.{pin}")
+    return values, {k: sorted(v) for k, v in nets.items()}
+
+
+# The carrier v0.4 diagram below is drawn by hand from this net list. If
+# ltc_node_pcb.py changes, the check fails: redraw, or add a new hardware
+# version with its own profile and diagram.
+CARRIER_V04_NETS = {
+    "BAT+": ["J3.1", "SW1.1"],
+    "BSENSE": ["R8.2", "R9.1", "U1.2"],
+    "GND": ["C2.1", "D1.1", "J1.S", "J2.S", "J3.2", "R3.1", "R5.1", "R9.2", "U1.13", "U1.22"],
+    "LED_A": ["D1.2", "R7.2"],
+    "LED_DRV": ["R7.1", "U1.8"],
+    "LTC_LINE": ["R2.2", "U1.5"],
+    "LTC_MIC": ["R1.2", "U1.4"],
+    "NODE": ["C1.2", "C2.2", "R1.1", "R2.1", "R3.2"],
+    "RING": ["J1.R", "J2.R"],
+    "TIP_OUT": ["C1.1", "J1.T"],
+    "VBAT": ["R8.1", "SW1.2", "U1.21"],
+    "VBUS": ["R4.2", "U1.14"],
+    "VBUS_SENSE": ["R4.1", "R5.2", "U1.11"],
+}
+
+
+def nice(value):
+    """'220k' -> '220 kΩ', '22nF' -> '22 nF', '1uF' -> '1 µF', '330' -> '330 Ω'."""
+    for suf, unit in (("nF", " nF"), ("uF", " µF"), ("pF", " pF")):
+        if value.endswith(suf):
+            return value[: -len(suf)] + unit
+    if value[-1] in "kM":
+        return value[:-1] + " " + value[-1] + "Ω"
+    if value.replace(".", "").isdigit():
+        return value + " Ω"
+    return value
+
+
+def jack(d, x, ys, title):
+    """3.5 mm jack: terminals [(y, name, note)] at x, dashed box to the right."""
+    for y, name, note in ys:
+        d += elm.Dot(open=True).at((x, y)).label(f"{name}  {note}" if note else name, loc="right", ofst=(0.15, 0))
+    top, bot = max(y for y, _, _ in ys) + 0.7, min(y for y, _, _ in ys) - 0.7
+    box(d, x - 0.4, top, x + 7.6, bot, title=title, dashed=True)
+
+
+def draw_wiring_bare(path, backend):
+    """Bare XIAO ESP32C3 (no carrier board), profile boards/xiao-esp32c3-bare.json:
+    only the connections the board itself has. No test-only parts."""
     schemdraw.use(backend)
     with schemdraw.Drawing(show=False) as d:
         d.config(unit=2.4, fontsize=11, bgcolor="white")
-        x_in = 9.0
-        # LTC -> line-in
-        g5 = elm.Dot(open=True).at((0, 0)).label("GPIO5 (D3)\nLTC out", loc="left")
-        d += g5
-        d += elm.Line().right().tox(x_in).at(g5.center)
-        d += elm.Dot(open=True).label("Tip (L)", loc="right")
-        gnd = elm.Dot(open=True).at((0, -1.6)).label("GND", loc="left")
-        d += gnd
-        d += elm.Line().right().tox(x_in).at(gnd.center)
-        d += elm.Dot(open=True).label("Sleeve (GND)", loc="right")
-        d += elm.Label().at((x_in + 0.2, 1.3)).label("recorder / PC  LINE-IN", halign="left")
-        # GPIO6 not connected
-        g6 = elm.Dot(open=True).at((0, -3.2)).label("GPIO6 (D4)", loc="left")
-        d += g6
-        d += elm.Label().at((0.4, -3.2)).label("not connected (line tap, carrier board only)", halign="left")
-        # GPIO7 PDM -> RC low-pass -> headphones / scope (optional)
-        g7 = elm.Dot(open=True).at((0, -5.0)).label("GPIO7 (D5)\naudio PDM\n(optional)", loc="left")
-        d += g7
-        r = elm.Resistor().right().at(g7.center).label("1 kΩ")
-        d += r
-        n = elm.Dot()
-        d += n
-        d += elm.Capacitor().down().at(n.center).label("100 nF", loc="bottom")
-        d += elm.Ground()
-        d += elm.Line().right().tox(x_in).at(n.center)
-        d += elm.Dot(open=True).label("headphones / scope\n(tip; sleeve to GND)\naudio test AU only", loc="right")
-        # board-level notes
-        d += elm.Label().at((-2.6, -9.6)).label(
-            "XIAO ESP32C3, no carrier board (boards/xiao-esp32c3-bare.json).\n"
-            "U.FL antenna: REQUIRED (no antenna on the board).  USB-C: power + serial log.\n"
-            "LINE input only (3.3 V p-p square wave). NEVER a camera MIC input or anything with plug-in power.\n"
-            "No battery divider: set low_battery_cutoff: 0 and low_battery_warning: 0 in ltc_gen:.\n"
-            "No LED, no USB detect pin. Two boards in one recorder: second GPIO5 to Ring (R), shared GND.",
-            halign="left",
-        )
+        d += elm.Label().at((-7.5, 5.2)).label(
+            "Bare XIAO ESP32C3, no carrier board  ·  profile xiao-esp32c3-bare",
+            halign="left", fontsize=14)
+        pins = xiao(d, [(0.0, "D3  GPIO5"), (-1.6, "GND"), (-3.4, "D4  GPIO6"), (-5.0, "D5  GPIO7")],
+                    top=1.4, bottom=-6.0)
+        xj = 7.0
+        d += elm.Line().at(pins["D3  GPIO5"]).right().tox(xj)
+        d += elm.Label().at((1.2, 0.35)).label("LTC, 3.3 V p-p", halign="left", valign="bottom")
+        d += elm.Line().at(pins["GND"]).right().tox(xj)
+        jack(d, xj, [(0.0, "Tip", "LTC"), (-1.6, "Sleeve", "GND")],
+             "3.5 mm plug → recorder / PC  LINE input")
+        d += elm.Label().at((0.6, -3.4)).label("not connected (line tap: carrier board only)", halign="left")
+        d += elm.Line().at(pins["D5  GPIO7"]).right(1.2)
+        d += elm.Dot(open=True)
+        d += elm.Label().at((1.6, -5.0)).label(
+            "audio reference track output (optional, see audio test);\nnothing connected for LTC", halign="left")
+        d += elm.Label().at((-7.5, -7.4)).label(
+            "LINE inputs only. NEVER a camera MIC input or anything with plug-in power:\n"
+            "its 2–5 V bias would be driven into the GPIO (use the carrier board for cameras).\n"
+            "No battery divider: set low_battery_cutoff: 0 and low_battery_warning: 0 under ltc_gen:.\n"
+            "No LED, no USB detect pin, no mic passthrough.  Profile: boards/xiao-esp32c3-bare.json.",
+            halign="left", valign="top")
         d.save(str(path), dpi=200) if backend == "matplotlib" else d.save(str(path))
 
+
+def draw_wiring_carrier_v04(path, backend):
+    """Carrier board hw-carrier-v0.4 (hardware/pcb/ltc_node_pcb.py), profile
+    boards/xiao-esp32c3-carrier-v0.4.json: every part and net on the PCB."""
+    values, nets = pcb_netlist()
+    if nets != CARRIER_V04_NETS:
+        raise SystemExit(f"{PCB_V04.name}: nets differ from CARRIER_V04_NETS; redraw the carrier diagram\n{nets}")
+    v = {k: nice(x) for k, x in values.items()}
+    schemdraw.use(backend)
+    with schemdraw.Drawing(show=False) as d:
+        d.config(unit=2.4, fontsize=11, bgcolor="white")
+        d += elm.Label().at((-8.0, 10.6)).label(
+            "Carrier board hw-carrier-v0.4  ·  profile xiao-esp32c3-carrier-v0.4",
+            halign="left", fontsize=14)
+        d += elm.Label().at((-8.0, 9.9)).label(
+            "nets from hardware/pcb/ltc_node_pcb.py  ·  every ground symbol is the same GND net (ground pour)",
+            halign="left", valign="top")
+        y5, y6, y7, y3, y20, y10, y5v, yvb, ygnd, ybm = 0.0, -2.4, -6.8, -9.4, -12.6, -15.4, -17.8, -20.6, -22.4, -23.8
+        pins = xiao(d, [(y5, "D3  GPIO5"), (y6, "D4  GPIO6"), (y7, "D5  GPIO7"), (y3, "D1  GPIO3"),
+                        (y20, "D7  GPIO20"), (y10, "D10  GPIO10"), (y5v, "5V  (VBUS)"),
+                        (yvb, "BAT+ pad\n(under module)"), (ygnd, "GND"), (ybm, "BAT− pad\n(under module)")],
+                    top=1.6, bottom=-24.8, width=5.6)
+
+        # ---- output stage: R1 mic tap, R2 line tap, R3 // C2 shunt, C1 DC block
+        xn = 4.4
+        d += elm.Line().at(pins["D3  GPIO5"]).right(0.8)
+        d += elm.Resistor().right().label(f"R1 {v['R1']}\nmic tap")
+        d += elm.Line().right().tox(xn)
+        node = elm.Dot()
+        d += node
+        d += elm.Line().at(pins["D4  GPIO6"]).right(0.8)
+        d += elm.Resistor().right().label(f"R2 {v['R2']}\nline tap")
+        d += elm.Line().right().tox(xn)
+        p = elm.Dot()
+        d += p
+        d += elm.Line().at(p.center).up().toy(y5)
+        d += elm.Resistor().down().at(p.center).label(f"R3 {v['R3']}", loc="top")
+        d += elm.Ground()
+        d += elm.Line().at(p.center).right(2.2)
+        d += elm.Capacitor().down().label(f"C2 {v['C2']}", loc="bottom")
+        d += elm.Ground()
+        d += elm.Line().at(node.center).right(1.0)
+        d += elm.Capacitor().right().label(f"C1 {v['C1']}\nDC block")
+        xj = 13.0
+        d += elm.Line().right().tox(xj)
+
+        # ---- jacks: J1 OUT to camera, J2 IN from microphone; Ring passes straight through
+        yr1, ys1 = 2.0, -1.6
+        yt2, ys2, yr2 = 7.0, 5.8, 4.4
+        jack(d, xj, [(yr1, "Ring (R)", "mic audio, passed through"), (y5, "Tip (L)", "LTC"),
+                     (ys1, "Sleeve", "GND")], "J1  OUT → camera  (3.5 mm TRS, CUI SJ1-3533NG)")
+        jack(d, xj, [(yt2, "Tip", "not connected"), (ys2, "Sleeve", "GND"), (yr2, "Ring", "from microphone")],
+             "J2  IN ← microphone  (3.5 mm TRS, CUI SJ1-3533NG)")
+        xb = xj - 1.6
+        d += elm.Line().at((xj, yr2)).left().tox(xb)
+        d += elm.Line().down().toy(yr1)
+        d += elm.Line().right().tox(xj)
+        d += elm.Line().at((xj, ys2)).left(0.8)
+        d += elm.Ground()
+        d += elm.Line().at((xj, ys1)).left(0.8)
+        d += elm.Ground()
+        d += elm.Label().at((xb - 0.2, (yr1 + yr2) / 2)).label(
+            "RING: copper only,\ncamera plug-in power\nreaches the mic", halign="right")
+
+        # ---- GPIO7: reserved audio output, nothing on the v0.4 PCB
+        d += elm.Line().at(pins["D5  GPIO7"]).right(0.8)
+        d += elm.Dot(open=True)
+        d += elm.Label().at((1.2, y7)).label(
+            "audio reference track output (audio_pin, optional)\n"
+            "v0.4 PCB: pad NOT connected, no parts.  The planned passive network\n"
+            "(not fitted unless audio is used): docs/dev/audio-reference.md",
+            halign="left")
+
+        # ---- battery divider VBAT/2 -> GPIO3
+        xd = 4.4
+        d += elm.Line().at(pins["D1  GPIO3"]).right().tox(xd)
+        bs = elm.Dot()
+        d += bs
+        d += elm.Resistor().right().at(bs.center).label(f"R8 {v['R8']}")
+        d += elm.Line().right(0.6)
+        d += elm.Dot(open=True).label("VBAT", loc="right")
+        d += elm.Resistor().down().at(bs.center).label(f"R9 {v['R9']}", loc="bottom")
+        d += elm.Ground()
+        d += elm.Label().at((7.0, y3 - 1.3)).label("battery voltage ÷ 2 (ADC)", halign="left")
+
+        # ---- lock LED
+        d += elm.Line().at(pins["D7  GPIO20"]).right(0.8)
+        d += elm.Resistor().right().label(f"R7 {v['R7']}")
+        d += elm.LED().right().label(f"D1 {v['D1']}\nlock LED")
+        d += elm.Ground().right()
+
+        # ---- USB power detect 5V/2 -> GPIO10
+        d += elm.Line().at(pins["D10  GPIO10"]).right().tox(xd)
+        vs = elm.Dot()
+        d += vs
+        d += elm.Resistor().right().at(vs.center).label(f"R5 {v['R5']}")
+        d += elm.Ground().right()
+        d += elm.Resistor().down().at(vs.center).toy(y5v).label(f"R4 {v['R4']}", loc="bottom")
+        d += elm.Dot()
+        d += elm.Line().at(pins["5V  (VBUS)"]).right().tox(xd)
+        d += elm.Label().at((7.4, y10 - 1.2)).label("USB power present: 5 V ÷ 2", halign="left")
+
+        # ---- battery: J3 -> SW1 -> BAT+ pad (VBAT)
+        d += elm.Line().at(pins["BAT+ pad\n(under module)"]).right(1.6)
+        vb = elm.Dot().label("VBAT\n(to R8)", loc="bottom")
+        d += vb
+        d += elm.Line().right(0.6)
+        d += elm.Switch().right().label("SW1 power\n(slide, pin 3 n.c.)")
+        d += elm.Line().right(0.8).label("BAT+", loc="top")
+        xj3 = d.here[0] + 0.8
+        d += elm.Line().right().tox(xj3)
+        d += elm.Dot(open=True).label("1  +", loc="right")
+        yj2 = yvb - 1.4
+        d += elm.Dot(open=True).at((xj3, yj2)).label("2  −", loc="right")
+        d += elm.Line().at((xj3, yj2)).left(0.8)
+        d += elm.Ground()
+        box(d, xj3 - 0.4, yvb + 0.8, xj3 + 5.2, yj2 - 0.8,
+            title="J3  battery, JST-PH 2.0\n1-cell LiPo (1000 mAh 503450)", dashed=True)
+        d += elm.Line().at(pins["GND"]).right(0.8)
+        d += elm.Ground()
+        d += elm.Line().at(pins["BAT− pad\n(under module)"]).right(0.8)
+        d += elm.Ground()
+
+        d += elm.Label().at((-8.0, -26.6)).label(
+            "mic : only GPIO5 drives, GPIO6 high-impedance → ≈ 15 mV p-p into the camera mic input\n"
+            "line: only GPIO6 drives, GPIO5 high-impedance → ≈ 0.6 V p-p (≈ -10 dBV)\n"
+            "SW1 sits between the battery and the XIAO charger: charging needs SW1 ON. Check the battery's +/− before plugging in.\n"
+            "Unused XIAO pins: D0 GPIO2, D2 GPIO4, D5 GPIO7, D6 GPIO21, D8 GPIO8, D9 GPIO9, 3V3.\n"
+            "Profile boards/xiao-esp32c3-carrier-v0.4.json: pin 5, line_pin 6, led_pin 20, battery_pin 3 (divider 2.0), audio_pin 7.",
+            halign="left", valign="top")
+        d.save(str(path), dpi=200) if backend == "matplotlib" else d.save(str(path))
 
 def flatten_white(path):
     """schemdraw's matplotlib backend saves a transparent PNG; put it on white
@@ -294,14 +514,17 @@ def flatten_white(path):
 def main():
     import sys
     OUT.mkdir(parents=True, exist_ok=True)
-    only = set(sys.argv[1:])  # optional: names to draw, e.g. bare-xiao
+    only = set(sys.argv[1:])  # optional: names to draw, e.g. wiring-xiao-esp32c3-bare
     for name, fn in (
         ("ltc-output", draw_output),
         ("mic-passthrough", draw_passthrough),
         ("audio-reference", draw_audio_reference),
         ("audio-l-tap", draw_audio_l_tap),
         ("dev-test", draw_dev_test),
-        ("bare-xiao", draw_bare_xiao),
+        # one complete diagram per board profile (boards/<profile>.json); a new
+        # hardware version adds a new entry, old ones stay
+        ("wiring-xiao-esp32c3-bare", draw_wiring_bare),
+        ("wiring-xiao-esp32c3-carrier-v0.4", draw_wiring_carrier_v04),
     ):
         if only and name not in only:
             continue

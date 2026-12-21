@@ -16,6 +16,7 @@ A profile contains only the keys in the `components/ltc_gen/ltc_settings.h` para
 | `led_pin` | lock LED; -1 = none |
 | `battery_pin` | ADC GPIO of the battery divider; -1 = none |
 | `battery_divider` | battery voltage = ADC voltage × this value (1..10, written as a string, for example `"2.0"`) |
+| `audio_pin` | audio reference track output (PDM); -1 = none |
 
 The file is a **partial profile**: the format is the same as the native firmware's `export`, and `ltc_params::from_json` reads it directly;
 keys that are not written stay unchanged. JSON cannot hold comments, so all explanations are in this README. One GPIO cannot be given to two functions;
@@ -23,10 +24,12 @@ avoid strapping pins (GPIO2, 8, 9 on the C3).
 
 ## Existing profiles
 
-| File | Hardware | Pins |
-|---|---|---|
-| `xiao-esp32c3-carrier-v0.4.json` | XIAO ESP32C3 plus the [carrier PCB](../hardware/README.md) (not yet prototyped) | pin GPIO5 (D3), line_pin GPIO6 (D4), led_pin GPIO20 (D7), battery_pin GPIO3 (D1, divider 2.0), pps not used |
-| `xiao-esp32c3-bare.json` | XIAO only, perfboard wiring ([docs/manual/hardware.md](../docs/manual/hardware.md), [component-free wiring](../docs/dev/verify.md#component-free-wiring-for-development-functional-tests-only)) | pin GPIO5, line_pin GPIO6 (used when switching to line in functional tests), everything else -1: no LED, no battery divider |
+| File | Hardware | Pins | Wiring diagram |
+|---|---|---|---|
+| `xiao-esp32c3-carrier-v0.4.json` | XIAO ESP32C3 plus the [carrier PCB](../hardware/README.md) `hw-carrier-v0.4` (not yet prototyped) | pin GPIO5 (D3), line_pin GPIO6 (D4), led_pin GPIO20 (D7), battery_pin GPIO3 (D1, divider 2.0), audio_pin GPIO7 (D5, no parts on v0.4), pps not used | [wiring-xiao-esp32c3-carrier-v0.4.png](../docs/img/wiring-xiao-esp32c3-carrier-v0.4.png) |
+| `xiao-esp32c3-bare.json` | XIAO only, perfboard wiring ([docs/manual/hardware.md](../docs/manual/hardware.md), [component-free wiring](../docs/dev/verify.md#component-free-wiring-for-development-functional-tests-only)) | pin GPIO5, line_pin GPIO6 (used when switching to line in functional tests), audio_pin GPIO7, everything else -1: no LED, no battery divider | [wiring-xiao-esp32c3-bare.png](../docs/img/wiring-xiao-esp32c3-bare.png) |
+
+**One profile, one wiring diagram.** A new hardware version adds a new profile and a new `docs/img/wiring-<profile>.png` (drawn by `tools/draw_schematics.py`); the profiles and diagrams of older versions stay.
 
 The defaults of `ltc-node.yaml` and of the native firmware's Kconfig both equal `xiao-esp32c3-carrier-v0.4.json`.
 `tools/check_boards.py` (run by CI) checks: only BOARD keys, `pin` is present, no duplicate GPIOs, values are in range,
@@ -67,4 +70,4 @@ The defaults are already the carrier board; change them only when moving to anot
 
 1. Copy the closest JSON, then change the file name (`<module>-<board>-v<version>.json`) and the values.
 2. Run `python3 tools/check_boards.py`.
-3. Add a row to the table above; when releasing the hardware (`hw-*` tag, see [docs/dev/models.md](../docs/dev/models.md)), name the matching profile in the Release notes.
+3. Add a `draw_wiring_*` function and entry for `wiring-<profile>` in `tools/draw_schematics.py`, run it, and add a row (with the diagram link) to the table above; when releasing the hardware (`hw-*` tag, see [docs/dev/models.md](../docs/dev/models.md)), name the matching profile in the Release notes.

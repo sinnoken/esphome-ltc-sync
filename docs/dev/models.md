@@ -6,7 +6,7 @@
 
 | Model | What it is | Made of |
 |---|---|---|
-| **Receiver** | Mounted on each camera / recorder, outputs LTC (reference audio later) | XIAO ESP32C3 + U.FL antenna + carrier board: LTC output (mic / line), microphone passthrough, battery, LED, USB and battery detection; the 9 passive parts for reference audio are reserved and not soldered when not needed |
+| **Receiver** | Mounted on each camera / recorder, outputs LTC (reference audio later) | XIAO ESP32C3 + U.FL antenna + carrier board: LTC output (mic / line), microphone passthrough, battery, LED, USB and battery detection; the passive parts for the reference audio are **not on the v0.4 PCB** (GPIO7 unconnected), see #24 |
 | **Base** | Placed at the center of the venue, broadcasts the time (reference audio later); permanently powered | Time broadcast only: any ESP32, no carrier board. Reference audio broadcast: XIAO ESP32C3 + line-in (I2S ADC module or S3 USB host, decided when audio is implemented) |
 
 Only the receiver needs a PCB; all receivers use the same board.

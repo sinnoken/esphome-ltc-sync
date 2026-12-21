@@ -52,7 +52,7 @@ No release candidate tag (user, 2026-12-21: too few changes since v0.4.0). Hardw
 - Make `auto` the default and merge `examples/ltc-master.yaml` into `ltc-node.yaml`.
 - Whether to avoid the timecode jump on hotspot restart (depends on the actual behavior seen in F1).
 
-**Hardware track (parallel to phases 2 and 3, for hw-carrier-v0.4)**
+**Hardware track (for hw-carrier-v0.4; starts after the bare-XIAO tests #4–#7 are done, user decision 2026-12-21)**
 - H1–H3, PCB prototype, enclosure test print.
 - New items to do together with the H3 current measurement: a `MAX_MODEM` power-saving option while online, and a peripheral clock diagnostic log.
 

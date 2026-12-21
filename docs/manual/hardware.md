@@ -45,28 +45,34 @@ A LiPo cell without its own protection circuit is damaged by deep discharge. The
 | LTC output | GPIO5 straight into a **line** input | mic / line taps, DC-blocked (below) |
 | Mic passthrough, battery reading, lock LED, USB detect | no | yes |
 | Use | development, functional tests, recorder line inputs | cameras and recorders in the field |
-| Details | below | [hardware/README.md](../../hardware/README.md) |
+| Wiring diagram | [wiring-xiao-esp32c3-bare.png](../img/wiring-xiao-esp32c3-bare.png) | [wiring-xiao-esp32c3-carrier-v0.4.png](../img/wiring-xiao-esp32c3-carrier-v0.4.png) |
+| Details | below | below and [hardware/README.md](../../hardware/README.md) |
+
+Each hardware version has its own board profile and its own complete wiring diagram (`docs/img/wiring-<profile>.png`); a new version adds both, old ones stay.
 
 ## Wiring: bare XIAO (no carrier board)
 
-![Bare XIAO wiring](../img/bare-xiao.png)
+![Bare XIAO wiring (profile xiao-esp32c3-bare)](../img/wiring-xiao-esp32c3-bare.png)
 
 | XIAO | GPIO | Connect to |
 |---|---|---|
 | D3 | GPIO5 | LTC: Tip of a 3.5 mm plug into a recorder / PC **line** input |
 | GND | — | Sleeve |
 | D4 | GPIO6 | nothing (the line tap exists only on the carrier board) |
-| D5 | GPIO7 | optional, audio reference track test only: 1 kΩ + 100 nF low-pass to headphones or a scope |
+| D5 | GPIO7 | audio reference track output (optional, see the audio test); nothing for LTC |
 | U.FL | — | antenna, **required** |
 | USB-C | — | power and serial log |
 
 - **Line inputs only.** The output is a 3.3 V p-p square wave. Never connect it to a camera mic input or anything with plug-in power: the 2–5 V bias would be driven into the GPIO. For a camera, use the carrier board (or the output stage below).
 - There is no battery divider, so add `low_battery_cutoff: 0` and `low_battery_warning: 0` under `ltc_gen:`; otherwise the floating reading can shut the node down when it is not on USB.
+- Listening to GPIO7 during the audio test: see the test steps in [audio-reference.md](../dev/audio-reference.md#step-2-firmware-2026-12-07-compiled-not-on-hardware).
 - Two nodes into one stereo recorder (comparison tests): the second node's GPIO5 to Ring (R), both GNDs to Sleeve, both boards on the same computer / USB hub. See [verify.md](../dev/verify.md).
 
 ## Wiring: carrier board
 
-The carrier board has the output stage, mic passthrough, battery, LED and USB detection below on one PCB; layout, parts and ordering are in [hardware/README.md](../../hardware/README.md).
+![Carrier board hw-carrier-v0.4 wiring (profile xiao-esp32c3-carrier-v0.4)](../img/wiring-xiao-esp32c3-carrier-v0.4.png)
+
+The complete board as built by [`hardware/pcb/ltc_node_pcb.py`](../../hardware/pcb/ltc_node_pcb.py): output stage, mic passthrough, battery switch, battery divider, LED and USB detection. GPIO7 (audio reference output) has no parts on v0.4. The output stage and passthrough are explained in detail below; layout, parts and ordering are in [hardware/README.md](../../hardware/README.md).
 
 ## LTC output wiring
 
@@ -104,7 +110,7 @@ Key points:
 - The camera's plug-in power still reaches the microphone through the Ring; the 1 µF DC-blocking capacitor on the Tip blocks it.
 - There are **no active components at all** in the microphone path, so the microphone still records if the ESP32 fails or loses power.
 - **In low-power mode the node only receives and never transmits**: passive scan, passive beacon reception, and ESP-NOW settings are also received passively. So there is no phone-style "tick-tick-tick" transmit interference. ⚠️ The hybrid version connects to Wi-Fi and transmits **while online** (the 30 minutes after boot, or while USB is plugged in; if it cannot connect to Wi-Fi for 2 minutes it enters low-power mode by itself). Before recording, confirm it has entered low-power mode (the device becomes offline / unavailable in HA, or the serial log shows `Entering low-power mode`), or set `power_mode: low_power` in `ltc-node.yaml` (does not go online after boot; it goes online once to learn the name only if it does not yet know the hotspot name). ⚠️ With `power_mode: always_online` it is also always online and always transmitting. Other possible noise sources:
-  1. **Receive current of the sync window** (a jump from 15 to 85 mA): the battery floats and is grounded at only one point, so the current does not flow through the Sleeve and the effect should be small in theory. If you can hear it in a hardware test, change to `resync_interval: 0s` so the radio never turns on again after calibration.
+  1. **Receive current of the sync window** (a jump from 15 to 85 mA): the battery floats and is grounded at only one point, so the current does not flow through the Sleeve (assumption: the v0.4 PCB uses a ground pour for all GND, not a single point, so this is unverified; see #25) and the effect should be small in theory. If you can hear it in a hardware test, change to `resync_interval: 0s` so the radio never turns on again after calibration.
   2. **LTC crosstalk into the R channel**: keep the LTC level low (about -30 to -20 dBFS on the camera is enough to decode), and use C2 (22 nF) to slow the edges and reduce high-frequency harmonics.
   3. **CPU clock noise**: keep the audio cable short, use shielded cable, and if needed put a ferrite bead on the output cable.
 - Use a plastic enclosure (the antenna must be exposed); if needed, put copper foil on the inside of the audio section and connect it to the Sleeve.
