@@ -53,6 +53,8 @@ substitutions:
   cpu_frequency: 80MHZ          # audio on: 160MHZ until SBC decoding at 80 MHz is measured
   # Network
   wifi_power_save: light
+  channel: "0"                  # 0 = not set (AP: scanned). Base without an AP: 1-13 makes it stand-alone
+                                # (own radio on this channel 30 s after boot; HA/OTA only while connected)
   timezone: ""                  # system clock only; the timecode uses utc_offset
   utc_offset: "+08:00"          # time_of_day: UTC offset of the whole group, first-boot default ("UTC Offset" in HA); no DST
   # Logging
@@ -121,6 +123,7 @@ ltc_gen:
   id: ltc
   role: ${role}
   source: ${source}             # AP: name learned while online
+  channel: ${channel}
   time_id: sntp_time            # time source for time_of_day
   time_of_day: ${time_of_day}   # on: online receivers and bases with SNTP set the group's origin
   utc_offset: "${utc_offset}"

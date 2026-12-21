@@ -229,8 +229,9 @@ CONFIG_SCHEMA = cv.All(
             # nodes with the same sync_group share fps / jam / intervals over ESP-NOW
             cv.Optional(CONF_SETTINGS_SYNC, default=True): cv.boolean,
             cv.Optional(CONF_SYNC_GROUP, default="ltc"): cv.string_strict,
-            # AP: optional (scanned when omitted); espnow: must match the base
-            cv.Optional(CONF_CHANNEL): cv.int_range(min=1, max=13),
+            # AP: optional (scanned when omitted); espnow: must match the base;
+            # base without an AP name: set = stand-alone on this channel. 0 = not set
+            cv.Optional(CONF_CHANNEL): cv.int_range(min=0, max=13),
             cv.Optional(CONF_INITIAL_WINDOW, default="12s"): cv.All(
                 cv.positive_time_period_milliseconds,
                 cv.Range(min=cv.TimePeriod(seconds=9)),

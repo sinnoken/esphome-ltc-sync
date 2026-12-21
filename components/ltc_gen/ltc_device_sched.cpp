@@ -597,9 +597,11 @@ void LtcDevice::base_manager_() {
   if (hosted) {
     // no network: a scanning Wi-Fi stack hops channels, so run the radio
     // ourselves on the broadcast channel. With an AP name it is looked for
-    // now and then (back to the network once heard); without one the base
-    // stays on its own radio, like a base without Wi-Fi (#57)
-    if (now - base_lost_ms_ >= BASE_NO_WIFI_MS && win_state_ == WinState::IDLE) {
+    // now and then (back to the network once heard). Without one only when
+    // `channel:` is set (a stand-alone base, it then stays on its own radio,
+    // #57); otherwise keep Wi-Fi, HA, OTA and the setup portal reachable
+    bool own_radio_ok = !ap_ssid_.empty() || cfg_.channel != 0;
+    if (own_radio_ok && now - base_lost_ms_ >= BASE_NO_WIFI_MS && win_state_ == WinState::IDLE) {
       if (base_probing_) {
         base_probing_ = false;  // the measurement needs the network: stop it quietly
         Event e = {};

@@ -74,13 +74,14 @@ for one board, taken from its profile, so there is no separate YAML per board:
 
 ```bash
 python3 tools/esphome_target.py --list                 # esp32c3 esp32-base
-python3 tools/esphome_target.py esp32-base compile     # classic ESP32 base: board esp32dev, esp32dev-bare.json, role base
+python3 tools/esphome_target.py esp32-base compile     # classic ESP32 base: board esp32dev, esp32dev-bare.json, role base, channel 1
 python3 tools/esphome_target.py esp32-base --args      # print the esphome command (to use the substitutions elsewhere)
 ```
 
-The `esp32-base` target has no AP name: 30 s after boot it switches off Wi-Fi and broadcasts on its own radio on
-`channel:` (default 1), like the former `examples/ltc-master.yaml`. Give it Wi-Fi credentials (or let it learn an AP)
-to keep Home Assistant and OTA.
+The `esp32-base` target sets `channel: 1` (override: `python3 tools/esphome_target.py esp32-base -s channel 6 compile`),
+which makes it a stand-alone base: without an AP name it switches off Wi-Fi 30 s after boot and broadcasts on its own
+radio on that channel, like the former `examples/ltc-master.yaml`. With `-s channel 0` (not set) a base without an AP
+name keeps Wi-Fi and keeps trying to connect (Home Assistant, OTA and the setup portal stay reachable).
 
 ## Adding a board
 

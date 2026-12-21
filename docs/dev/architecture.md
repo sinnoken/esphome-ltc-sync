@@ -199,7 +199,7 @@ stateDiagram-v2
     BootRadio --> Standalone : own_wifi_
     HostedWait --> HostedConn : wifi_connected
     HostedConn --> HostedWait : connection lost
-    HostedWait --> OwnRadio : 30 s without Wi-Fi, window IDLE (no SSID: stays, no probes)
+    HostedWait --> OwnRadio : 30 s without Wi-Fi, window IDLE, SSID known or channel set (no SSID: stays, no probes)
     OwnRadio --> ProbeScan : every 60 s, no audio
     OwnRadio --> ProbeListen : every 60 s, audio_tx_
     Standalone --> ProbeScan : every 60 s unless following with channel known
@@ -226,8 +226,8 @@ stateDiagram-v2
 | Transition | Trigger / condition | Function (file:line) |
 |---|---|---|
 | Hosted connected → measure the AP in the background | `!base_on_ap_`, `!base_probing_` and no failed attempt in the last `BASE_PROBE_MS` = 60 s: `base_probe_(true)`; output, beacons and session stay on the own clock; switch only after a window succeeds (see 2b). Without memory for `probe_clock_`: `base_start_tsf_()` as before #55 | `sched.cpp:576-584` |
-| Hosted → own radio | `now - base_lost_ms_ >= BASE_NO_WIFI_MS` (30 s), `win_state_ == IDLE`: a running background measurement is stopped quietly, `win_radio_off_()`, `base_espnow_down_()`, `wifi_disable()`, `base_radio_up_()` on `channel:` (or the last AP channel, or 1) | `sched.cpp:597-616` |
-| Hosted without SSID (#57) | same switch after 30 s; with no AP name the own-radio branch never probes, so it stays on its own radio until reboot (no endless reconnect, no channel hopping): the behaviour of the former `examples/ltc-master.yaml` | `sched.cpp:597-616`, `:640` |
+| Hosted → own radio | AP name known or `channel:` set, `now - base_lost_ms_ >= BASE_NO_WIFI_MS` (30 s), `win_state_ == IDLE`: a running background measurement is stopped quietly, `win_radio_off_()`, `base_espnow_down_()`, `wifi_disable()`, `base_radio_up_()` on `channel:` (or the last AP channel, or 1) | `sched.cpp:597-616` |
+| Hosted without SSID (#57) | only when `channel:` is set explicitly (`cfg_.channel != 0`): same switch after 30 s; with no AP name the own-radio branch never probes, so it stays on its own radio until reboot (the former `examples/ltc-master.yaml`). Without `channel:` it stays hosted and keeps reconnecting (HA, OTA, setup portal reachable) | `sched.cpp:597-618`, `:642` |
 | Own radio → hosted | probe found / heard the AP, or windows hear it (`base_on_ap_ && ap_channel_known_`): `base_reconnect_()` = ESP-NOW down, `esp_wifi_stop()`, `base_own_radio_ = false`, `wifi_enable()` | `sched.cpp:450-457`, called from `:573`, `:585`, `:602` |
 | Stand-alone probe found (#57) | set channel; if not following, `base_follow_ap_()`: measure in the background like a hosted base (`base_probe_(true)`), `probe_channel_` = the broadcast channel before the scan; no probes while `base_probing_` | `sched.cpp:630-635`, `:660-670` |
 | Stand-alone, following | no probes while `base_on_ap_ && ap_channel_known_` | `sched.cpp:581` |
