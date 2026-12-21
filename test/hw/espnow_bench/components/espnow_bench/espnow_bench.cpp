@@ -1,4 +1,4 @@
-// ESP-NOW bandwidth test (docs/functional-tests.md, tests R2 and R2b). Not product code.
+// ESP-NOW bandwidth test (docs/dev/functional-tests.md, tests R2 and R2b). Not product code.
 // TX broadcasts its suite in rounds:
 //  - base (R2, 12 cases x 5 s): flood (next packet after the send callback) at
 //    1M / 11M / 24M / MCS7 with 250 B and 1470 B payloads (v2), then paced

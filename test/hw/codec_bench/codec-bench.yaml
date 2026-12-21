@@ -1,4 +1,4 @@
-# Codec bench on one XIAO ESP32C3 (docs/test-results/2026-12-06.md, test A1).
+# Codec bench on one XIAO ESP32C3 (docs/dev/test-results/2026-12-06.md, test A1).
 # Not a product config. Prints one "RESULT" line per configuration, then
 # "codec bench done". Needs the Espressif component registry (esp_audio_codec).
 esphome:

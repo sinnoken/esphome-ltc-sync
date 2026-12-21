@@ -11,19 +11,19 @@ ESPHome external component (`components/ltc_gen`): an ESP32 generates SMPTE LTC,
 ## Before starting work
 
 1. Read `PROGRESS.md` first: current version, handoff (next steps), what has been verified on hardware, the functional test list, deferred items.
-2. Before changing related behavior, check `docs/decisions.md` (design decisions). Do not overturn a decision there unless the user explicitly asks; to change one, add a new row to that table with the decision and the reason.
+2. Before changing related behavior, check `docs/dev/decisions.md` (design decisions). Do not overturn a decision there unless the user explicitly asks; to change one, add a new row to that table with the decision and the reason.
 
 ## Issues and milestones
 
 - Work is tracked as GitHub issues grouped by milestone: `v0.5.0`, `hw-carrier-v0.4` (hardware track), `Backlog`. Labels: `hw-test` (needs a run on real hardware by the user), `needs-decision` (waiting for the user), `audio`, `hardware`, plus the GitHub defaults. List with `gh issue list --milestone <name>`.
 - Before starting a task, find or open its issue. Commits reference it (`Refs #n`, or `Fixes #n` when the commit completes it).
-- Results, measured data summaries, blockers and decisions go into an issue comment (English); raw data still goes into `docs/test-results/<date>.md`, and PROGRESS.md keeps the one-line status. The repo is public: never post credentials, hotspot names or anything from `local/`.
+- Results, measured data summaries, blockers and decisions go into an issue comment (English); raw data still goes into `docs/dev/test-results/<date>.md`, and PROGRESS.md keeps the one-line status. The repo is public: never post credentials, hotspot names or anything from `local/`.
 - Subagents get the issue number in their brief, read the issue first, and report back as an issue comment as well. Only the lead session closes issues, after checking the work.
-- A `needs-decision` issue is closed only with the user's decision written in it (and a row in `docs/decisions.md` if it is a design decision).
+- A `needs-decision` issue is closed only with the user's decision written in it (and a row in `docs/dev/decisions.md` if it is a design decision).
 
 ## Keeping progress up to date
 
-- Whenever work produces a result (feature done, test passed or failed, user reports measured data, a decision changes), update `PROGRESS.md`: status table, tick the test list with a one-line result summary, last-updated date. Decisions go into `docs/decisions.md`; raw hardware-test data goes into `docs/test-results/<date>.md` (one file per day), not into PROGRESS.md.
+- Whenever work produces a result (feature done, test passed or failed, user reports measured data, a decision changes), update `PROGRESS.md`: status table, tick the test list with a one-line result summary, last-updated date. Decisions go into `docs/dev/decisions.md`; raw hardware-test data goes into `docs/dev/test-results/<date>.md` (one file per day), not into PROGRESS.md.
 - Hardware status may be marked ✅ only from data or logs the user provides; otherwise it stays ⬜. Simulation or a passing build is not hardware verification.
 - On release, also update `CHANGELOG.md`, `project_version` in the root `ltc-node.yaml`, and `PROJECT_VER` in `firmware/idf/CMakeLists.txt`.
 
@@ -36,7 +36,7 @@ ESPHome external component (`components/ltc_gen`): an ESP32 generates SMPTE LTC,
 - `components/ltc_gen/audio_core.h`: host-side core of the audio reference track (packets, timeline, jitter buffer, loss concealment, resampling, playout phase control, test signal, DAC clock estimate); no ESP-IDF dependency; tested by `test/test_audio.cpp`
 - `components/ltc_gen/ltc_audio.{h,cpp}`: device side of the audio reference track (ESP-IDF + esp_audio_codec SBC): the base sends a test signal, the receiver decodes and plays it through I2S PDM (GPIO7); shared by both firmwares; option `audio: off / on`
 - `components/ltc_gen/__init__.py`: YAML schema and validation
-- Root `ltc-node.yaml`: the only product YAML; role (receiver / base), time source (hotspot / espnow / wifi) and power mode (hybrid / low_power / always_online) are per-node settings, not separate files. Model plan in `docs/models.md`
+- Root `ltc-node.yaml`: the only product YAML; role (receiver / base), time source (hotspot / espnow / wifi) and power mode (hybrid / low_power / always_online) are per-node settings, not separate files. Model plan in `docs/dev/models.md`
 - `examples/`: `ltc-master.yaml` (base without a hotspot, classic ESP32; merged into `ltc-node.yaml` once automatic time-source switching is done), `secrets.example.yaml`. The ESP-NOW receiver and the HA-connected base are already part of `ltc-node.yaml` (role and time source are options)
 - `test/`: host tests (`test_core.cpp`, `test_decode.cpp`, `test_sim.cpp`, `test_params.cpp`, `test_audio.cpp`, `gen_wav.cpp`)
 - `test/hw/`: standalone YAML and tools for hardware tests and benchmarks (`codec_bench`, `espnow_bench`, `espnow_proto`, `espnow_ts`, `heat`); not in the CI YAML matrix
@@ -44,7 +44,9 @@ ESPHome external component (`components/ltc_gen`): an ESP32 generates SMPTE LTC,
 - `tools/`: `ltc_compare.py` (compare two nodes recorded as stereo), `serial_log.py` (record several serial ports at once), `setup_env.sh` / `env.sh` (create and activate a local ESPHome environment in `.tools/` inside the repo), `draw_schematics.py` (wiring diagrams in `docs/img`), `local_ci.sh` / `install_hooks.sh` (local CI, run by a pre-push hook)
 - `boards/`: board profiles (pins and on-board features only, i.e. the BOARD scope of the settings); the native build applies them with `import`; `tools/check_boards.py` checks the format and that the pins in `ltc-node.yaml` match the carrier-board profile. When changing default pins in `ltc-node.yaml` or Kconfig, update `boards/` too
 - `hardware/`: generator scripts and outputs for the carrier-board PCB (`pcb/`) and the 3D-printed enclosure (`enclosure/`); see `hardware/README.md`. `*/out/` is generated output: don't read it
-- `docs/`: `models.md` (models and roles), `hardware.md`, `functional-tests.md`, `verify.md`, `accuracy.md` (includes the LT-* test baseline), `audio-reference.md`, `decisions.md` (design decisions), `investigations.md`, `power.md` (power estimates), `test-results/` (raw hardware-test records, one file per day), `jlcpcb.md` (JLCPCB parts-selection MCP reference and pre-order parts checklist), `img/`
+- `docs/manual/` (**user manual**: how to wire, configure and use it): `usage.md` (modes, roles, behavior), `config-reference.md` (every YAML option, lambda API), `hardware.md` (wiring, battery, pins)
+- `docs/dev/` (**developer docs**: design, tests, records): `models.md` (models, roles, implementation status), `functional-tests.md`, `test-results/` (raw hardware-test records, one file per day), `verify.md`, `accuracy.md` (incl. the LT-* baseline), `audio-reference.md`, `decisions.md` (design decisions), `investigations.md`, `power.md` (power estimates), `jlcpcb.md`, `development.md` (local CI, toolchain)
+- `docs/img/`: images shared by both. Put new user-facing text in `docs/manual/`, everything else in `docs/dev/`; do not mix them
 - `local/` (git-ignored): private test YAMLs with hotspot credentials and raw serial logs. Ignored build caches (`.esphome/`, `.tools/`) are large: search with tools that respect `.gitignore`, not a bare `grep -r` / `find`
 
 ## Verification
@@ -60,7 +62,7 @@ After changing C++ or YAML, push to `main` so GitHub CI builds every YAML (the l
 
 - CI runs only when `components/`, root YAML, `examples/`, `test/`, `tools/`, `firmware/`, `boards/` or `ci.yml` change; documentation-only changes don't trigger it.
 - Bundle related changes into one push; don't push many small changes in a row (each run does 2 ESPHome firmware builds, 1 native ESP-IDF build (`idf-build`, `firmware/idf`) and 1 host-test job).
-- The ESPHome version is pinned by `ESPHOME_VERSION` in the workflow; upgrade deliberately and record it in `docs/decisions.md`.
+- The ESPHome version is pinned by `ESPHOME_VERSION` in the workflow; upgrade deliberately and record it in `docs/dev/decisions.md`.
 
 ## Git
 

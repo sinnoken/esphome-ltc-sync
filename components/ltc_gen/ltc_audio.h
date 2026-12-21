@@ -1,5 +1,5 @@
 #pragma once
-// Audio reference track on the device (step 2, docs/audio-reference.md):
+// Audio reference track on the device (step 2, docs/dev/audio-reference.md):
 // the base sends a test signal (SBC over ESP-NOW), a receiver decodes it and
 // plays it through I2S PDM. Only ESP-IDF + esp_audio_codec; the timing logic
 // is in audio_core.h (host-tested), the time base comes from LtcDevice
@@ -30,7 +30,7 @@ class Link {
   virtual bool send(const uint8_t *data, size_t len) = 0;
 };
 
-// Stream format (docs/audio-reference.md "Recommended defaults"): SBC 48 kHz dual
+// Stream format (docs/dev/audio-reference.md "Recommended defaults"): SBC 48 kHz dual
 // channel, bitpool 20, 8 subbands, 16 blocks (128 samples / frame), 7 frames
 // per packet (896 samples = 18.7 ms), 1 redundant copy, D = 60 ms.
 constexpr int CH = 2;

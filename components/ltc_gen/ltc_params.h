@@ -36,7 +36,7 @@ enum class Source : uint8_t { HOTSPOT = 0, ESPNOW = 1, WIFI = 2, AUTO = 3 };
 enum class PowerMode : uint8_t { HYBRID = 0, LOW_POWER = 1, ALWAYS_ONLINE = 2 };
 // Locked LED: always on while locked (~4 mA), or a short blink every 2 s.
 enum class LedMode : uint8_t { STEADY = 0, BLINK = 1 };
-// Audio reference track (docs/audio-reference.md), per node, applied at boot.
+// Audio reference track (docs/dev/audio-reference.md), per node, applied at boot.
 // One option for both roles: on a base ON = send (test signal for now), on a
 // receiver ON = receive and play on audio_pin. Independent of the LTC output.
 enum class Audio : uint8_t { OFF = 0, ON = 1 };

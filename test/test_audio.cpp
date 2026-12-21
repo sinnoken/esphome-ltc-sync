@@ -1,6 +1,6 @@
 // Host tests for audio_core.h: packet format, timeline, jitter buffer, loss
 // concealment, resampler / phase control and an end-to-end channel simulation.
-// The numbers printed here are quoted in docs/audio-reference.md.
+// The numbers printed here are quoted in docs/dev/audio-reference.md.
 #include "../components/ltc_gen/audio_core.h"
 
 #include <algorithm>

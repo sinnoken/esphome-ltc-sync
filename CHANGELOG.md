@@ -29,7 +29,7 @@
 - `components/ltc_gen/ltc_settings.h`: the full parameter table (types, ranges, scopes, text and JSON form), the source of the native settings file; key names equal the YAML options (checked in CI).
 - Native firmware: settings file (JSON in NVS over the Kconfig defaults) and a USB-serial console (`show`, `get`, `set`, `save`, `export`, `import`, `reset`, `status`, `jam`, `sync`, `restart`).
 
-- `ltc-node-lowpower.yaml` and `ltc-node-online.yaml` are deprecated (removed in the next release): use `ltc-node.yaml` with `online_timeout: 0s` or the Always Online switch. Model and role plan in docs/models.md (receiver / base, one firmware, automatic time-source failover).
+- `ltc-node-lowpower.yaml` and `ltc-node-online.yaml` are deprecated (removed in the next release): use `ltc-node.yaml` with `online_timeout: 0s` or the Always Online switch. Model and role plan in docs/dev/models.md (receiver / base, one firmware, automatic time-source failover).
 - Hybrid node: `always_online` option and "Always Online" switch (per node, saved, not synced, off by default): the node never goes to low power and stays connected to the hotspot, which also keeps an iPhone hotspot from hiding. "Enter Low Power" turns it off.
 - Parameters decoupled from ESPHome: `components/ltc_gen/ltc_params.h` holds the option list, defaults, validation, name parsing, storage keys and record layouts and a small `Store` interface, with host tests (`test_params`, and a check that the list matches the YAML schema). The ESPHome component fills a `Config` and implements `Store` on its preferences; storage ids are unchanged, so saved settings and temperature models carry over. Groundwork for a native ESP-IDF firmware.
 - Device layer split out of the ESPHome component: `components/ltc_gen/ltc_device.{h,cpp}` (RMT output, radio, real-time task, sync schedule, hybrid power, settings sync, temperature model) depends only on ESP-IDF; ESPHome-only pieces go through a small `Host` interface (wifi component, time component). `ltc_gen` is now a thin adapter (YAML, entities, preferences). No behavior change intended.
@@ -64,7 +64,7 @@
 - First hardware tests (2026-12-06, two XIAO ESP32C3): hotspot sync and
   ESP-NOW sync work; ESP-NOW bandwidth baseline recorded. Functional tests,
   setup notes (the XIAO ESP32C3 needs its U.FL antenna) and results are
-  collected in docs/functional-tests.md; docs/verify.md keeps the measuring
+  collected in docs/dev/functional-tests.md; docs/dev/verify.md keeps the measuring
   methods.
 - `test/hw/espnow_ts`: ESP-NOW timestamp check (two-step TX callback time vs hardware and software RX stamps under load).
 - `test/hw/espnow_bench`: ESP-NOW broadcast bandwidth test (rates, payload
@@ -73,7 +73,7 @@
 - Software-switchable output level: second resistor tap on `line_pin`
   (GPIO6 / D4), `output_level: mic | line`, "Output Level" select in HA.
   Per node, saved in flash, not synced. New divider values (220 k / 4.7 k /
-  1 k, 22 nF), see docs/hardware.md.
+  1 k, 22 nF), see docs/manual/hardware.md.
 - Wiring diagrams drawn with schemdraw (`tools/draw_schematics.py`).
 - Carrier PCB v0.4 (`hardware/pcb`, optional until functional tests):
   XIAO ESP32C3 soldered flat, output stage, mic pass-through, JST-PH battery +
@@ -104,8 +104,8 @@
 - Synced settings, the output level and the learned hotspot name are written
   to flash immediately instead of within `flash_write_interval`.
 - Docs: functional-test steps per item and zero-component dev wiring
-  (docs/verify.md), design notes for a planned audio reference mode
-  (docs/audio-reference.md), white-background wiring diagrams.
+  (docs/dev/verify.md), design notes for a planned audio reference mode
+  (docs/dev/audio-reference.md), white-background wiring diagrams.
 
 ## v0.2.0 (2026-11-16) — first test release, NOT yet verified on hardware
 

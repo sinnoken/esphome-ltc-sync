@@ -236,6 +236,51 @@ def draw_dev_test(path, backend):
         d.save(str(path), dpi=200) if backend == "matplotlib" else d.save(str(path))
 
 
+def draw_bare_xiao(path, backend):
+    """One bare XIAO ESP32C3 (no carrier board): every connection it needs, with
+    boards/xiao-esp32c3-bare.json. LTC goes straight into a LINE input; GPIO7 is the
+    optional audio reference track output (PDM) through an RC low-pass."""
+    schemdraw.use(backend)
+    with schemdraw.Drawing(show=False) as d:
+        d.config(unit=2.4, fontsize=11, bgcolor="white")
+        x_in = 9.0
+        # LTC -> line-in
+        g5 = elm.Dot(open=True).at((0, 0)).label("GPIO5 (D3)\nLTC out", loc="left")
+        d += g5
+        d += elm.Line().right().tox(x_in).at(g5.center)
+        d += elm.Dot(open=True).label("Tip (L)", loc="right")
+        gnd = elm.Dot(open=True).at((0, -1.6)).label("GND", loc="left")
+        d += gnd
+        d += elm.Line().right().tox(x_in).at(gnd.center)
+        d += elm.Dot(open=True).label("Sleeve (GND)", loc="right")
+        d += elm.Label().at((x_in + 0.2, 1.3)).label("recorder / PC  LINE-IN", halign="left")
+        # GPIO6 not connected
+        g6 = elm.Dot(open=True).at((0, -3.2)).label("GPIO6 (D4)", loc="left")
+        d += g6
+        d += elm.Label().at((0.4, -3.2)).label("not connected (line tap, carrier board only)", halign="left")
+        # GPIO7 PDM -> RC low-pass -> headphones / scope (optional)
+        g7 = elm.Dot(open=True).at((0, -5.0)).label("GPIO7 (D5)\naudio PDM\n(optional)", loc="left")
+        d += g7
+        r = elm.Resistor().right().at(g7.center).label("1 kΩ")
+        d += r
+        n = elm.Dot()
+        d += n
+        d += elm.Capacitor().down().at(n.center).label("100 nF", loc="bottom")
+        d += elm.Ground()
+        d += elm.Line().right().tox(x_in).at(n.center)
+        d += elm.Dot(open=True).label("headphones / scope\n(tip; sleeve to GND)\naudio test AU only", loc="right")
+        # board-level notes
+        d += elm.Label().at((-2.6, -9.6)).label(
+            "XIAO ESP32C3, no carrier board (boards/xiao-esp32c3-bare.json).\n"
+            "U.FL antenna: REQUIRED (no antenna on the board).  USB-C: power + serial log.\n"
+            "LINE input only (3.3 V p-p square wave). NEVER a camera MIC input or anything with plug-in power.\n"
+            "No battery divider: set low_battery_cutoff: 0 and low_battery_warning: 0 in ltc_gen:.\n"
+            "No LED, no USB detect pin. Two boards in one recorder: second GPIO5 to Ring (R), shared GND.",
+            halign="left",
+        )
+        d.save(str(path), dpi=200) if backend == "matplotlib" else d.save(str(path))
+
+
 def flatten_white(path):
     """schemdraw's matplotlib backend saves a transparent PNG; put it on white
     so it stays readable in dark mode."""
@@ -247,14 +292,19 @@ def flatten_white(path):
 
 
 def main():
+    import sys
     OUT.mkdir(parents=True, exist_ok=True)
+    only = set(sys.argv[1:])  # optional: names to draw, e.g. bare-xiao
     for name, fn in (
         ("ltc-output", draw_output),
         ("mic-passthrough", draw_passthrough),
         ("audio-reference", draw_audio_reference),
         ("audio-l-tap", draw_audio_l_tap),
         ("dev-test", draw_dev_test),
+        ("bare-xiao", draw_bare_xiao),
     ):
+        if only and name not in only:
+            continue
         fn(OUT / f"{name}.svg", "svg")
         fn(OUT / f"{name}.png", "matplotlib")
         flatten_white(OUT / f"{name}.png")

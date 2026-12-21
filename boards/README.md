@@ -26,7 +26,7 @@ avoid strapping pins (GPIO2, 8, 9 on the C3).
 | File | Hardware | Pins |
 |---|---|---|
 | `xiao-esp32c3-carrier-v0.4.json` | XIAO ESP32C3 plus the [carrier PCB](../hardware/README.md) (not yet prototyped) | pin GPIO5 (D3), line_pin GPIO6 (D4), led_pin GPIO20 (D7), battery_pin GPIO3 (D1, divider 2.0), pps not used |
-| `xiao-esp32c3-bare.json` | XIAO only, perfboard wiring ([docs/hardware.md](../docs/hardware.md), [component-free wiring](../docs/verify.md#component-free-wiring-for-development-functional-tests-only)) | pin GPIO5, line_pin GPIO6 (used when switching to line in functional tests), everything else -1: no LED, no battery divider |
+| `xiao-esp32c3-bare.json` | XIAO only, perfboard wiring ([docs/manual/hardware.md](../docs/manual/hardware.md), [component-free wiring](../docs/dev/verify.md#component-free-wiring-for-development-functional-tests-only)) | pin GPIO5, line_pin GPIO6 (used when switching to line in functional tests), everything else -1: no LED, no battery divider |
 
 The defaults of `ltc-node.yaml` and of the native firmware's Kconfig both equal `xiao-esp32c3-carrier-v0.4.json`.
 `tools/check_boards.py` (run by CI) checks: only BOARD keys, `pin` is present, no duplicate GPIOs, values are in range,
@@ -67,4 +67,4 @@ The defaults are already the carrier board; change them only when moving to anot
 
 1. Copy the closest JSON, then change the file name (`<module>-<board>-v<version>.json`) and the values.
 2. Run `python3 tools/check_boards.py`.
-3. Add a row to the table above; when releasing the hardware (`hw-*` tag, see [docs/models.md](../docs/models.md)), name the matching profile in the Release notes.
+3. Add a row to the table above; when releasing the hardware (`hw-*` tag, see [docs/dev/models.md](../docs/dev/models.md)), name the matching profile in the Release notes.

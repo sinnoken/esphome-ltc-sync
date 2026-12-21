@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Hardware test runner: serial-log driven checks for docs/functional-tests.md.
+"""Hardware test runner: serial-log driven checks for docs/dev/functional-tests.md.
 
-Two separate tracks (see "unified hardware test phase" in docs/functional-tests.md):
+Two separate tracks (see "unified hardware test phase" in docs/dev/functional-tests.md):
 
   fw  firmware functional tests, recorded per firmware version
-        batch F1: two bare XIAO ESP32C3 + phone hotspot + Mac (scripted)
-        batch F2: LTC recordings (tests 1, 3, 4); runs tools/ltc_compare.py on the WAV
+        batch F1: two bare XIAO ESP32C3 + phone hotspot + Mac (scripted): smoke, 14, 16, 15
+                  (other F1-track tests stay runnable with --test)
+        batch F2: one >= 30 min stereo recording (tests 1, 3, 4, listen for 8); runs tools/ltc_compare.py on the WAV
         batch F3: audio reference track step 2 (base + 1-2 receivers, bare XIAO)
   hw  circuit / hardware tests, recorded per hardware version (hw-* tag + boards/ profile)
-        batch H1: carrier board + bench supply (battery, low battery, LED, USB detect)
-        batch H2: recorder / scope (output level, mic noise)
-        batch H3: meter / fit checks (current, enclosure, PCB), checklists only
+        batch H1: carrier board + bench supply (battery reading, item 17 low battery)
+        batch H2: scope / recorder (item 7 output level)
+        batch H3: backlog / optional (USB detect, LED, current, enclosure, PCB), checklists only
 
     python3 tools/hwtest.py --list
     python3 tools/hwtest.py --port A=/dev/cu.usbmodem12201 --port B=/dev/cu.usbmodem12401 \\
@@ -33,7 +34,7 @@ arrival: use it for "what happened when", not for board-to-board timing).
 
 Output (logs/hwtest-YYYYmmdd-HHMMSS/): log_<board>.txt (every line, host epoch
 first, same format as serial_log.py), runner.log and results.md (table ready to
-paste into docs/test-results/<date>.md, one file per day). Wi-Fi credentials are never needed,
+paste into docs/dev/test-results/<date>.md, one file per day). Wi-Fi credentials are never needed,
 printed or stored (the runner does not read them; the board logs do not print them).
 
 Requires pyserial (not needed with --simulate) and, for compare steps, numpy.
@@ -52,7 +53,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 # ---------------------------------------------------------------------------
-# log patterns (strings from components/ltc_gen/ltc_device*.cpp, docs/verify.md)
+# log patterns (strings from components/ltc_gen/ltc_device*.cpp, docs/dev/verify.md)
 # ---------------------------------------------------------------------------
 # ESPHome's first log lines after a (re)boot. Assumption: ESPHome 2026.10 prints
 # one of these; adjust here if the real boot log differs.
@@ -158,7 +159,7 @@ TESTS = []
 
 # ---- firmware track, batch F1 (order matters: state carries over, see "requires") ----
 TESTS.append(T("smoke", "v0.4.0 boot smoke check (+ test 2 regression)", "fw", "F1", 4, [
-    P("兩塊都接 Mac USB，手機熱點已開（2.4 GHz、停在熱點畫面）。不要開任何 HA / 網頁（接著要做第 19 項）。按 Enter 後程式會重設兩塊。"),
+    P("兩塊都接 Mac USB，手機熱點已開（2.4 GHz、停在熱點畫面）。不要開任何 HA / 網頁（接著要做 14 的準備步驟時才開）。按 Enter 後程式會重設兩塊。"),
     R("A"), R("B"),
     X("A", BOOT, 20, label="A boot log"), X("B", BOOT, 20, label="B boot log"),
     X("A", SYNCED, 45, label="A 鎖定 <= 45 s (LT-2: 30 s)"), X("B", SYNCED, 45, label="B 鎖定 <= 45 s"),
@@ -169,7 +170,7 @@ TESTS.append(T("smoke", "v0.4.0 boot smoke check (+ test 2 regression)", "fw", "
     X("A", r"Restored synced settings rev \d+", 60, soft=True, anyorder=True, label="A 讀回同步設定（有改過才有）"),
     ASK("LED 有亮嗎？（沒接 LED 就按 s 略過；LED 亮法屬電路測試 18）", soft=True),
     ASK("網頁 / HA 的 Battery Voltage 有數值嗎？（沒接分壓就按 s 略過；準確度屬電路測試）", soft=True),
-], doc="docs/decisions.md 2026-12-07「重構類的變更只做開機冒煙確認」；第 2 項"))
+], doc="docs/dev/decisions.md 2026-12-07「重構類的變更只做開機冒煙確認」；第 2 項"))
 
 TESTS.append(T("19", "沒人連線 5 分鐘進省電", "fw", "F1", 8, [
     NOTE("接續 smoke，同一次開機、沒有任何 HA / 網頁連線。"),
@@ -221,7 +222,7 @@ TESTS.append(T("R1", "ESP-NOW 對時（A 基地台、B espnow 接收器；regres
     X("B", r"Time source: espnow \(applied after restart\)", 15), X("B", BOOT, 30, rel="prev"),
     X("B", SYNCED, 120, label="B 聽到基地台並鎖定"),
     X("B", r"stats: .*locked yes", 120, label="B locked yes"),
-], requires="A、B 上線，手機熱點開著", doc="docs/test-results/2026-12-06.md#r1-esp-now-sync"))
+], requires="A、B 上線，手機熱點開著", doc="docs/dev/test-results/2026-12-06.md#r1-esp-now-sync"))
 
 TESTS.append(T("12", "Role / Time Source 切換", "fw", "F1", 15, [
     NOTE("接續 R1：A = base、B = espnow。"),
@@ -286,14 +287,17 @@ TESTS.append(T("13", "連不到 Wi-Fi 滿 2 分鐘進省電", "fw", "F1", 12, [
     doc="#13-low-power-after-2-minutes-without-wi-fi"))
 
 TESTS.append(T("14", "接收器 auto：熱點與基地台切換", "fw", "F1", 20, [
-    P("A 是 base、跟著手機熱點（狀態「base, hotspot timeline」）。在 B 把 Time Source 選成 auto，按 Enter。"),
+    P("準備（精簡版 F1 從 smoke 直接接到這裡，沒有 R1 / 12 的設定）：手機熱點開著；在 A 的網頁 / HA 把 Role 選成 base（會自動重開機），"
+      "按 Enter。若 A 已經是 base、跟著熱點，直接按 Enter。"),
+    X("A", r"stats: base, hotspot timeline, tc", 180, label="A 基地台跟著熱點（狀態 base, hotspot timeline）"),
+    P("在 B 的網頁 / HA 確認 Role = receiver、Time Source = hotspot（smoke 後的預設）；然後把 Time Source 選成 auto，按 Enter。"),
     X("B", r"Time source: auto \(applied after restart\)", 15), X("B", BOOT, 30, rel="prev"),
     X("B", r"waiting for hotspot or base", 60, soft=True, label="還沒對到時的狀態字串"),
     X("B", r"Time source: following the hotspot", 120, label="先跟熱點"),
     P("關掉手機熱點，按 Enter（等 B 改跟基地台，最長 15 分鐘）。這一項結束時熱點保持關閉，接著做 16。"),
     X("B", r"Time source: following the base \(ESP-NOW\)", 900, label="熱點消失後改跟基地台"),
     X("B", r"free-run \(\d+ min since sync, base\)", 300, label="Sync State 後面有 , base", soft=True),
-], requires="12 之後（A base、B hotspot、熱點開）；結束時熱點關著", long=True,
+], requires="smoke 之後（A、B 同一次開機、熱點開）；開頭的準備步驟把 A 設成 base（取代 R1 / 12）；結束時熱點關著", long=True,
     doc="#14-receiver-auto-hotspot-and-base-switching"))
 
 TESTS.append(T("16", "基地台：熱點消失後沿用時間軸", "fw", "F1", 16, [
@@ -455,13 +459,13 @@ TESTS.append(T("17", "低電量保護門檻", "hw", "H1", 20, [
     ASK("BAT 不接（讀值 < 0.5 V）時不會進 deep sleep？", soft=True),
 ], requires="載板 + 可調電源 + UART log（或手動）", doc="#17-low-battery-protection"))
 
-TESTS.append(T("usb", "USB / 充電偵測腳（GPIO10）", "hw", "H1", 5, [
+TESTS.append(T("usb", "USB / 充電偵測腳（GPIO10）", "hw", "H3", 5, [
     P("載板用電池或電源供電，不接電腦 USB；韌體已啟用 USB Power 的 binary_sensor（ltc-node.yaml 註解的那段）。"),
     ASK("接上 USB 充電頭（沒有資料線）：USB Power 變 on、混合版回到上線？"),
     ASK("拔掉：USB Power 變 off？"),
 ], requires="載板", doc="#circuit-and-hardware-tests-by-hardware-version"))
 
-TESTS.append(T("18", "LED 閃燈", "hw", "H1", 5, [
+TESTS.append(T("18", "LED 閃燈", "hw", "H3", 5, [
     P("載板的 LED（GPIO20）接好；node 已鎖定。"),
     ASK("鎖定後 LED 每 2 秒閃一下（約 60 ms）？"),
     ASK("未鎖定（開機最初幾秒或沒有熱點）時 LED 熄滅？"),
@@ -477,7 +481,7 @@ TESTS.append(T("7", "輸出電平（mic / line）", "hw", "H2", 15, [
     CMP("7", "（選用）line 電平錄音解碼", fps=25, pair=False),
 ], requires="載板 + 示波器 / 錄音介面", doc="#7-output-level"))
 
-TESTS.append(T("8", "麥克風直通雜訊", "hw", "H2", 20, [
+TESTS.append(T("8", "麥克風直通雜訊（在 F2 錄音裡聽）", "hw", "F2", 20, [
     P("麥克風接好不出聲，R 軌錄音：node 關機 60 秒。"),
     P("node 開機自己跑 60 秒（對時視窗之外）。"),
     P("對時中 60 秒。錄完存成 WAV，用音訊軟體量三段底噪（RMS dBFS）。"),
@@ -506,14 +510,17 @@ TESTS.append(T("pcb", "底板 PCB 打樣檢查", "hw", "H3", 30, [
 
 BATCHES = {
     "F1": "韌體：兩塊 XIAO + 手機熱點 + Mac（腳本）",
-    "F2": "韌體：錄音介面 / 立體聲錄音機（ltc_compare）",
+    "F2": "韌體：一份 >= 30 分鐘立體聲錄音（項目 1、3、4；有載板時順便聽項目 8）",
     "F3": "韌體：音訊參考軌第 2 步（基地台 + 1–2 塊接收器，裸 XIAO；AU4 要邏輯分析儀）",
-    "H1": "硬體：載板 + 可調電源供應器",
-    "H2": "硬體：示波器 / 錄音介面",
-    "H3": "硬體：電流計 / 外殼 / PCB（清單）",
+    "H1": "硬體：載板 + 可調電源供應器（電池電壓讀值 + 項目 17 低電量保護）",
+    "H2": "硬體：示波器 / 錄音介面（項目 7 輸出電平）",
+    "H3": "硬體（Backlog，選用）：電流計 / 外殼 / PCB（清單）",
 }
 # run order inside F1 (state carries over between tests)
-F1_ORDER = ["smoke", "19", "19b", "10", "5", "R1", "12", "11", "9", "13", "14", "16", "15", "20", "9b"]
+# F1 batch = boot smoke check + hotspot/base switching scenario (decision 2026-12-21); the other F1-track
+# tests stay in the catalogue and run with --test, but are not in the batch.
+F1_ORDER = ["smoke", "14", "16", "15"]
+F1_OPTIONAL = ["19", "19b", "10", "5", "R1", "12", "11", "9", "13", "20", "9b"]  # not in the batch
 
 
 def test_by_id(i):
@@ -526,6 +533,7 @@ def test_by_id(i):
 def batch_tests(b):
     ts = [t for t in TESTS if t["batch"] == b]
     if b == "F1":
+        ts = [t for t in ts if t["id"] in F1_ORDER]
         ts.sort(key=lambda t: F1_ORDER.index(t["id"]))
     return ts
 
@@ -1043,7 +1051,7 @@ def write_results(r, args, results, outdir, started, aborted):
             for l in e[:2]:
                 lines.append(f"    - `{l}`")
     lines.append("")
-    lines.append("結果回填：到 docs/test-results/<日期>.md（一天一檔，並在 docs/functional-tests.md 的實測紀錄加索引），並更新對應項目的「實測結果」與狀態表、PROGRESS.md 階段 1b / 1c 打勾；"
+    lines.append("結果回填：到 docs/dev/test-results/<日期>.md（一天一檔，並在 docs/dev/functional-tests.md 的實測紀錄加索引），並更新對應項目的「實測結果」與狀態表、PROGRESS.md 階段 1b / 1c 打勾；"
                  + ("模擬結果不可標 ✅。" if r.sim else "只有 ✅（PASS）且有證據的才標 ✅。"))
     with open(os.path.join(outdir, "results.md"), "w") as f:
         f.write("\n".join(lines) + "\n")

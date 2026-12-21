@@ -6,7 +6,7 @@
 //   sender:   PCM -> encoder -> Packetizer::make() -> ESP-NOW
 //   receiver: packet_parse() -> ingest_packet(decoder) -> JitterBuffer
 //             -> Concealer -> Resampler -> DAC   (all wired up in Playout)
-// Design and defaults: docs/audio-reference.md. Host tests: test/test_audio.cpp.
+// Design and defaults: docs/dev/audio-reference.md. Host tests: test/test_audio.cpp.
 //
 // Time model: the sender numbers samples on a common timeline, sample 0 is net
 // time `origin` (the same net time as ltc_core::SyncClock). Sample i plays on
@@ -25,7 +25,7 @@ namespace audio_core {
 
 // ---------------------------------------------------------------------------
 // Configuration (all of this is a parameter; the defaults are the proposal in
-// docs/audio-reference.md "Recommended defaults")
+// docs/dev/audio-reference.md "Recommended defaults")
 // ---------------------------------------------------------------------------
 enum class Codec : uint8_t { PCM16 = 0, SBC = 1, OPUS = 2, ADPCM = 3 };
 

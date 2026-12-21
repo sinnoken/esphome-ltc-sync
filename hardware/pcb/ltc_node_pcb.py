@@ -213,7 +213,7 @@ place("J3", "Battery JST-PH", "JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical", 18.7, 3.5
 place("SW1", "Power", "SW_Slide_1P2T_CK_OS102011MS2Q", 25.0, 3.0, 0, SW_PADS,
       {"1": "BAT+", "2": "VBAT", "3": None, "M1": None, "M2": None}, mpn="C&K OS102011MS2QN1", smt=False)
 
-# output stage (docs/hardware.md): R1 mic tap, R2 line tap, R3 shunt, C2 edge, C1 DC block
+# output stage (docs/manual/hardware.md): R1 mic tap, R2 line tap, R3 shunt, C2 edge, C1 DC block
 r0603("R1", "220k", 24.0, 29.4, 0, "NODE", "LTC_MIC", "C22961")
 r0603("R2", "4.7k", 24.0, 27.8, 0, "NODE", "LTC_LINE", "C23162")
 r0603("R3", "1k", 20.6, 25.0, 0, "GND", "NODE", "C21190")

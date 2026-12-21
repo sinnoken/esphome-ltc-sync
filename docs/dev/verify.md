@@ -6,13 +6,13 @@ This page is the measurement method: component-free wiring for development, comp
 
 - Two boards flashed with the node firmware (the same firmware is fine; the name gets a MAC suffix automatically)
 - A recorder that can record stereo, or a computer's line-in (48 kHz or higher); a handheld recorder can act as a USB sound card (two-channel input) on a Mac, recorded with `ffmpeg -f avfoundation`. Turn off plug-in power on the recorder input, and set it to line if you can choose
-- Two attenuation cables (line-level version, see [hardware.md](hardware.md)); not needed for development-stage functional tests only, see the component-free wiring below
+- Two attenuation cables (line-level version, see [hardware.md](../manual/hardware.md)); not needed for development-stage functional tests only, see the component-free wiring below
 
 ## Component-free wiring for development (functional tests only)
 
 During development and functional tests you can connect no resistors or capacitors at all, with the GPIO going straight into the recorder's or computer's **line-in**:
 
-![Development: GPIO straight into line-in](img/dev-test.png)
+![Development: GPIO straight into line-in](../img/dev-test.png)
 
 - **Noise, signal-to-noise ratio and level are not considered**; only function is checked: whether LTC decodes, whether the two units are in sync, mode switching, settings sync, OTA. Physical measurements such as noise floor, crosstalk and level are done together once the circuit is stable, using the real output stage.
 - Connect to a **line input** only (3.3 V p-p square wave; clipping does not affect LTC decoding).

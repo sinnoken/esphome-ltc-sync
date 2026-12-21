@@ -1,4 +1,4 @@
-# ESP-NOW bandwidth test, sender (docs/test-results/2026-12-06.md, test R2).
+# ESP-NOW bandwidth test, sender (docs/dev/test-results/2026-12-06.md, test R2).
 # Not a product config. Board A. Build: esphome run bw-tx.yaml
 esphome:
   name: bw-tx

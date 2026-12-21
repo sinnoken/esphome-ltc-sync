@@ -6,7 +6,7 @@ __pycache__/
 *.wav
 .esphome/
 
-# private test configs (Wi-Fi credentials) and serial logs, see docs/functional-tests.md
+# private test configs (Wi-Fi credentials) and serial logs, see docs/dev/functional-tests.md
 local/
 log_*.txt
 test/hw/codec_bench/components/codec_bench/ltc_core.h

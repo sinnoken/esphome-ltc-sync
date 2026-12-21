@@ -76,7 +76,7 @@ def main():
         i = f"`ltc-node-idf-{chip}-{tag}.bin`, `.app.bin`" if chip in images["idf"] else "-"
         notes.append(f"| {CHIP_FAMILY.get(chip, chip)} | {e} | {i} |")
     notes += ["", "- `manifest-esphome.json` / `manifest-idf.json`: [ESP Web Tools](https://esphome.github.io/esp-web-tools/) manifests listing these images per chip.",
-              f"- Docs: [README]({repo}/blob/{tag}/README.md) (flashing), [docs/models.md]({repo}/blob/{tag}/docs/models.md), "
+              f"- Docs: [README]({repo}/blob/{tag}/README.md) (flashing), [docs/dev/models.md]({repo}/blob/{tag}/docs/models.md), "
               f"[boards/]({repo}/tree/{tag}/boards) (board profiles), [firmware/idf/README.md]({repo}/blob/{tag}/firmware/idf/README.md).",
               "- Hardware (PCB, enclosure) is released separately with `hw-*` tags."]
     (ROOT / "notes.md").write_text("\n".join(notes) + "\n", encoding="utf-8")

@@ -1,4 +1,4 @@
-// ESP-NOW audio protection sweep (docs/test-results/2026-12-06.md, test A3; docs/audio-reference.md
+// ESP-NOW audio protection sweep (docs/dev/test-results/2026-12-06.md, test A3; docs/dev/audio-reference.md
 // experiment 3, radio part only). Not product code.
 //
 // TX sends a stream shaped like the real codec output, one transmission at a

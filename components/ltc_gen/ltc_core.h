@@ -11,7 +11,7 @@
 //           an AP's TSF (source: wifi) or the master's esp_timer broadcast over
 //           ESP-NOW (source: espnow). Nodes learn offset + rate (+ temperature)
 //           during short sync windows and free-run on that model with the
-//           radio switched off in between (see docs/accuracy.md).
+//           radio switched off in between (see docs/dev/accuracy.md).
 #pragma once
 
 #include <algorithm>

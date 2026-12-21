@@ -163,7 +163,7 @@ CONFIG_SCHEMA = cv.All(
             cv.GenerateID(): cv.declare_id(LtcGen),
             cv.Required(CONF_PIN): pins.internal_gpio_output_pin_schema,
             cv.Optional(CONF_PPS_PIN): pins.internal_gpio_output_pin_schema,
-            # second resistor tap for line level (docs/hardware.md); `pin` is the mic tap
+            # second resistor tap for line level (docs/manual/hardware.md); `pin` is the mic tap
             cv.Optional(CONF_LINE_PIN): pins.internal_gpio_output_pin_schema,
             # "locked" LED (on = locked), driven by the component (same on the native firmware)
             cv.Optional(CONF_LED_PIN): pins.internal_gpio_output_pin_schema,

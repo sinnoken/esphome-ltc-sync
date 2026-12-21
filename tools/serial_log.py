@@ -7,7 +7,7 @@
 Writes log_A.txt, log_B.txt, ... (appends). Each line starts with the host
 time in seconds. Host timestamps carry USB / OS latency (ms level): use them to
 see *what* happened, not to measure timing between boards (see
-docs/functional-tests.md). Opening the port may reset an ESP32-C3 (USB
+docs/dev/functional-tests.md). Opening the port may reset an ESP32-C3 (USB
 Serial/JTAG); the boot log is then captured too.
 """
 import sys

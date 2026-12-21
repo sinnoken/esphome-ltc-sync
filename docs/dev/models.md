@@ -24,28 +24,9 @@ Only the receiver needs a PCB; all receivers use the same board.
 | fps, sync interval, online time | — | Synced across the group |
 | Reference audio | on / off, output mode 1 / 2, which track to play | To be implemented later |
 
-## Where the time comes from (step 2, implemented and compiled, not yet tested on hardware)
+## Where the time comes from; two ways to use it
 
-> The behavior below is written into the code and compiles, but has **not been tested on hardware** (see items 14–16 in [functional-tests.md](functional-tests.md) for the test items). The receiver's `source: auto` is optional and the default is still `hotspot`; the default will not change until the hardware tests pass. An ESP-NOW receiver has `power_mode` just like a hotspot receiver: while online it listens for the base on the hotspot's channel; in low power it listens with its own radio (the channel learned while online, otherwise `channel:`, otherwise 1).
-
-- **Receiver (`source: auto`)**: every sync window listens for both the phone hotspot's beacon (TSF) and the base's ESP-NOW broadcast.
-  - If a hotspot beacon is received in the window, that window uses only the hotspot; the base is used only when there is no hotspot.
-  - The timeline follows the source: hotspot → this group's synced settings (`start_timecode` / the synced start, fps); base → what the base broadcasts. Switching between the two makes the timecode jump once.
-  - Channel when there is no hotspot: the channel of the last hotspot, otherwise `channel:`, otherwise 1. While following the base, it scans for the hotspot only every 6th sync window (one scan takes about 2 seconds).
-  - If neither can be heard → it keeps running on the frequency and temperature compensation it has learned (existing behavior).
-- **Base (`role: base`)**:
-  - With a hotspot (ESPHome: Wi-Fi connected to the hotspot; or found by name with its own radio) → it disciplines its own clock to the hotspot's timeline (runs sync windows like a receiver, ESP-NOW broadcasts continue as usual) and broadcasts using the hotspot time; it remembers the hotspot name and channel. Receivers following the base and receivers following the hotspot are on the same timeline. On the hotspot timeline the base takes part in settings sync (an fps it changes is stored and synced, and Jam restarts the whole group); if `time_id` (SNTP) is set and the group has no start yet, it sets the start to the local time of day once.
-  - Hotspot later disappears → free-run along the hotspot timeline, no timecode jump.
-  - Never saw a hotspot after boot → it acts as its own clock (as before) and broadcasts on the last hotspot's channel (otherwise `channel:`, otherwise 1).
-  - ESPHome base with no Wi-Fi connection for 30 seconds → turns off the Wi-Fi component (a scanning Wi-Fi keeps changing channels) and broadcasts with its own radio; after that it passively scans for the hotspot by name every 60 seconds (broadcast pauses for about 2 seconds). When found → ESPHome reconnects (Home Assistant comes back too); the native firmware follows the hotspot on its own radio.
-  - The first switch from its own clock to the hotspot timeline: the base's LTC output pauses until the first sync window succeeds (about 12 seconds) and the whole group jumps once (there is only ever one timeline; confirmed by the user on 2026-12-07), and receivers re-pair automatically (new broadcast session).
-  - With no hotspot name at all (not set and not learned) → it never scans and behaves as the original master (`examples/ltc-master.yaml` is exactly this now).
-- Known limitation: when a receiver can hear the hotspot but the base cannot (and the base has never seen the hotspot since boot), the group is split into two timelines until the base finds the hotspot; place the base where it can receive the hotspot.
-
-## Two ways to use it
-
-- **Phone mode**: N receivers plus a phone with its hotspot on. An iPhone may shut down the hotspot when no device is connected: keep the phone on the hotspot screen, or set one receiver's Power Mode to `always_online`.
-- **Base mode**: N receivers plus one base; with a phone hotspot the base is a backup, without a phone the base is the clock. For reference audio use a base with line-in.
+User-facing behavior of `source: auto` and the base, and the phone / base usage modes: [manual/usage.md](../manual/usage.md#where-the-time-comes-from-auto-and-the-base). Hardware test: items 14–16 (#4).
 
 ## Mapping to existing files (transition)
 
@@ -75,7 +56,9 @@ Both firmwares use the same sync group hash and ESP-NOW packets, so they interop
 
 - **Firmware is split by chip**: features, roles, power modes and pins are all configuration, so firmware files depend only on the chip. Each `v*` tag's Release attaches `ltc-node-<platform>-<chip>-<tag>` files (platform: `esphome`, `idf`), plus two ESP Web Tools manifests. Currently only `esp32c3`; S3, classic ESP32 and others are added when there is hardware, and adding a chip takes one line in each of the two matrices in `release.yml` (the manifest and the Release notes follow automatically).
 - **Hardware is released separately**: PCB and enclosure use `hw-*` tags (for example `hw-carrier-v0.4`); run *Actions → Hardware release* by hand, which attaches `<tag>-pcb.zip` and `<tag>-enclosure.zip`, and the notes give the matching board profile and the minimum firmware version.
-- **Board profiles connect the two**: the JSON files in [`boards/`](../boards/README.md) are partial profiles of the pins and on-board features. A hardware revision (pin change) adds a new profile and does not need a firmware rebuild.
+- **Board profiles connect the two**: the JSON files in [`boards/`](../../boards/README.md) are partial profiles of the pins and on-board features. A hardware revision (pin change) adds a new profile and does not need a firmware rebuild.
+- **Files, flashing and updating** (user-facing): see [manual/flashing.md](../manual/flashing.md).
+- **Pins use board profiles**: the JSON in [`boards/`](../../boards/README.md) holds only pins and on-board features (`pin`, `line_pin`, `pps_pin`, `led_pin`, `battery_pin`, `battery_divider`); the native build loads them with `import`, the ESPHome build changes the substitutions of `ltc-node.yaml`. The default is the carrier board.
 - Release steps: for firmware see CLAUDE.md (update `project_version` and CHANGELOG, then run *Actions → Release*); for hardware see above.
 
 ## Implementation status

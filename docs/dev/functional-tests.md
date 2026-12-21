@@ -1,8 +1,10 @@
 # Functional tests
 
-The single entry point for functional tests: setup, the steps and pass criteria for each item, and the hardware test records are all in this file. The overall progress table is in [PROGRESS.md phase 1](../PROGRESS.md), which only has checkmarks and a one-line summary. Details go in `docs/test-results/<date>.md` (one file per day; the "Hardware test records" section at the end of this file is only an index).
+The single entry point for functional tests: setup, the steps and pass criteria for each item, and the hardware test records are all in this file. The overall progress table is in [PROGRESS.md phase 1](../../PROGRESS.md), which only has checkmarks and a one-line summary. Details go in `docs/dev/test-results/<date>.md` (one file per day; the "Hardware test records" section at the end of this file is only an index).
 
 ## Unified hardware test phase (from 2026-12-07)
+
+> Only risky items get a dedicated test (decision 2026-12-21); the other items are not tested separately and stay ⬜, observed in use. The circuits and features are simple: the dedicated hardware tests are the F1 smoke + hotspot/base switching, the F2 recording, F3 audio, R2b, H1 and H2. H3 is backlog.
 
 All tests not yet done on hardware are grouped into one hardware test phase with **two independent tracks**, each tied to a different version:
 
@@ -29,31 +31,31 @@ python3 tools/hwtest.py --batch F1 --simulate A=a.log --simulate B=b.log   # dry
 - **Test firmware** (identical on both boards): copy `ltc-node.yaml` to `local/hwtest.yaml` (`local/` is not in the repo) and add the hotspot credentials. Add `log_stats: 10s` under `ltc_gen:` (the script reads Sync State, timecode, locked, and sync err from the `stats:` line) and `usb_keeps_online: false` (so that plugging into the computer's USB does not keep the board online all the time). **A bare XIAO (without the carrier board's battery divider) also needs `low_battery_cutoff: 0` and `low_battery_warning: 0`** (the battery pin is floating, so the reading is meaningless, and without USB the board may be wrongly judged as out of battery and shut down). Keep everything else at the defaults (Role receiver, Time Source hotspot, Power Mode hybrid, `online_idle_timeout` default of 5 minutes). Item 20 needs a second firmware with `time_of_day: "true"`. Items 3 and 4 in F2 use the default `usb_keeps_online: true`. The script **does not need and does not read** the Wi-Fi credentials, and the board's log does not print the password.
 - Settings changes (Role, Time Source, Power Mode, Frame Rate, "Enter Low Power", ...) are done by you on the board's web page (`http://<name>.local`) or in HA. The script prints what to do and waits for you to press Enter, then starts watching the log. **"Press Enter after you are done"**: log lines that appear before Enter do not count.
 - Opening the serial port resets the ESP32-C3 (USB-Serial-JTAG). The script treats "open port" as one boot and records the boot log too. The `reset` step resets with RTS (best effort; if that fails, the script asks you to press the board's reset button).
-- Output goes to `logs/hwtest-YYYYmmdd-HHMMSS/` (already in `.gitignore`): the full log of each board (`log_A.txt`, ...; each line is prefixed with the computer time, same format as `serial_log.py`), `runner.log`, and `results.md` (a table of test / result / evidence log lines / notes, which can be pasted directly into `docs/test-results/<date>.md`). The computer time only shows "what happened"; it cannot measure the time difference between two boards.
+- Output goes to `logs/hwtest-YYYYmmdd-HHMMSS/` (already in `.gitignore`): the full log of each board (`log_A.txt`, ...; each line is prefixed with the computer time, same format as `serial_log.py`), `runner.log`, and `results.md` (a table of test / result / evidence log lines / notes, which can be pasted directly into `docs/dev/test-results/<date>.md`). The computer time only shows "what happened"; it cannot measure the time difference between two boards.
 - How each step is judged: `expect` (the log line must appear within the timeout), `expect_not` (must not appear within a period), `ask` (visual check, y / n / s to skip), timecode continuity check (the timecode in the `stats:` line advances with the computer time and does not jump), `ltc_compare` (recording: decode ratio, matched, peak-to-peak). Timeouts count from the **latest Enter / reset** (or "continue from the previous line"). A failure in an item marked "record" is only written to the notes and is not counted as a failure.
-- **Fill-in**: after a run, paste the table from `results.md` into `docs/test-results/<date>.md` (one file per day, and add an index line in "Hardware test records" at the end of this file; mark the date, firmware / hardware version, board, and phone). Then update the "Test result" of the item below and the status table below, and update [PROGRESS.md](../PROGRESS.md) phase 1b / 1c. Simulated (`--simulate`) results must not be marked ✅. `tools/hwtest_samples/` holds hand-made fake logs, used only to verify the script itself.
+- **Fill-in**: after a run, paste the table from `results.md` into `docs/dev/test-results/<date>.md` (one file per day, and add an index line in "Hardware test records" at the end of this file; mark the date, firmware / hardware version, board, and phone). Then update the "Test result" of the item below and the status table below, and update [PROGRESS.md](../../PROGRESS.md) phase 1b / 1c. Simulated (`--simulate`) results must not be marked ✅. `tools/hwtest_samples/` holds hand-made fake logs, used only to verify the script itself.
 
 ### Firmware functional tests (by firmware version)
 
-Version under test: **v0.4.0** (the refactored parts only get a boot smoke check; new features need hardware tests). For each new firmware version, copy the table below with a new version column.
+Version under test: **v0.4.0** (the refactored parts only get a boot smoke check; new features need hardware tests). Batch F1 is now only smoke + items 14, 16, 15; the rows marked "not tested separately" stay runnable with `--test` but are not in any batch. For each new firmware version, copy the table below with a new version column.
 
 | ID | Item | Batch | Script | Firmware version | Status |
 |---|---|---|---|---|---|
 | smoke | v0.4.0 boot smoke check (includes item 2 regression) | F1 | Fully automatic + 2 visual checks | v0.4.0 | ⬜ |
-| 19 / 19b | No client for 5 minutes goes to low power; always_online does not go to low power | F1 | Automatic (5–6 minutes of waiting) | v0.4.0 | ⬜ |
-| 10 | log_stats status line | F1 | Automatic | v0.4.0 | ⬜ |
-| 5 | Settings sync (regression) | F1 | Automatic (up to 17 minutes) | v0.4.0 | ⬜ |
-| R1 | ESP-NOW sync (regression) | F1 | Automatic | v0.4.0 | ⬜ |
-| 12 | Role / Time Source switching | F1 | Automatic | v0.4.0 | ⬜ |
-| 11 | Sync window ends early | F1 | Semi-automatic (the window length is not visible, see below) | v0.4.0 | ⬜ |
-| 9 | Power Mode: always_online / hybrid | F1 | Automatic | v0.4.0 | ⬜ |
-| 13 | Low power after 2 minutes without Wi-Fi | F1 | Automatic | v0.4.0 | ⬜ |
+| 19 / 19b | No client for 5 minutes goes to low power; always_online does not go to low power | - (not tested separately, observed in use) | Automatic (5–6 minutes of waiting) | v0.4.0 | ⬜ |
+| 10 | log_stats status line | - (not tested separately, observed in use) | Automatic | v0.4.0 | ⬜ |
+| 5 | Settings sync (regression) | - (not tested separately, observed in use) | Automatic (up to 17 minutes) | v0.4.0 | ⬜ |
+| R1 | ESP-NOW sync (regression) | - (not tested separately, observed in use) | Automatic | v0.4.0 | ⬜ |
+| 12 | Role / Time Source switching | - (not tested separately, observed in use) | Automatic | v0.4.0 | ⬜ |
+| 11 | Sync window ends early | - (not tested separately, observed in use) | Semi-automatic (the window length is not visible, see below) | v0.4.0 | ⬜ |
+| 9 | Power Mode: always_online / hybrid | - (not tested separately, observed in use) | Automatic | v0.4.0 | ⬜ |
+| 13 | Low power after 2 minutes without Wi-Fi | - (not tested separately, observed in use) | Automatic | v0.4.0 | ⬜ |
 | 14 | Receiver auto | F1 | Automatic | v0.4.0 | ⬜ |
 | 16 | Base: keep the timeline after the hotspot disappears | F1 | Automatic (includes timecode with no jump) | v0.4.0 | ⬜ |
 | 15 | Base: act as clock without a hotspot, switch when the hotspot appears | F1 | Automatic | v0.4.0 | ⬜ |
-| 20 | Time of day as timecode | F1 | Automatic (timecode = Mac local time) | v0.4.0 | ⬜ |
-| 9b | Power Mode: low_power (do last) | F1 | Automatic | v0.4.0 | ⬜ |
-| 1 | LTC output (4 fps values) | F2 | ltc_compare | v0.4.0 | ⬜ |
+| 20 | Time of day as timecode | - (not tested separately, observed in use) | Automatic (timecode = Mac local time) | v0.4.0 | ⬜ |
+| 9b | Power Mode: low_power (do last) | - (not tested separately, observed in use) | Automatic | v0.4.0 | ⬜ |
+| 1 | LTC output (fps values seen in the recording) | F2 | ltc_compare | v0.4.0 | ⬜ |
 | 3 | Two nodes in sync >= 30 minutes | F2 | ltc_compare + 1 visual check | v0.4.0 | ⬜ |
 | 4 | Hybrid switching | F2 | ltc_compare + serial port | v0.4.0 | ⬜ |
 | AU1 | Audio reference track: base sends the test signal, receiver starts playing | F3 | Automatic | Firmware of audio step 2 (unreleased) | ⬜ |
@@ -67,37 +69,47 @@ Rerunning R4 with the new firmware (after the temperature model began excluding 
 
 #### Batch F1: two XIAO boards + phone hotspot + Mac (all scriptable)
 
-Setup: A and B both run the test firmware (see above), connected to the Mac by USB, antennas attached; the phone hotspot is 2.4 GHz and the phone stays on the hotspot screen; two serial ports, A and B. **Run in the order below** (`--batch F1` uses this order; the state left by one item is the precondition of the next; the "End state" of each item is in the last column).
+Setup: A and B both run the test firmware (see above), connected to the Mac by USB, antennas attached; the phone hotspot is 2.4 GHz and the phone stays on the hotspot screen; two serial ports, A and B. **Scope (decision 2026-12-21)**: the batch is the boot smoke check plus the hotspot / base switching scenario (14, 16, 15) only. **Run in the order below** (`--batch F1` uses this order; the "End state" of each item is the precondition of the next).
 
 | Order | Item | Board / settings | What you do | Script checks (log / Sync State) and timeout | Pass | End state |
 |---|---|---|---|---|---|---|
 | 1 | **smoke** | A, B: test firmware, hybrid, just reset; do not open the web page / HA | Hotspot on, Enter | boot log (`setup() finished` etc., 20 s); `Initial sync done, free-running` on each within 45 s; `stats: .*locked yes` 150 s; `stats: online, low power in N min`; none of `Guru Meditation`, `esp_now_init failed`, `rmt_new_tx_channel failed`, `Invalid configuration`, `Temperature sensor unavailable`, `took a long time` within 20 s; read back `Loaded temperature model` / `Restored synced settings` (only if the board has stored them; record only); visual: LED, Battery Voltage (skip if not connected) | Both boards lock within about 30 s, no errors | Both online, locked |
-| 2 | **19** No client | Continue smoke on the same boot, **do not connect any HA / web page** | Do nothing, wait | `No client connected for 300 s` (330 s) → `Entering low-power mode` (20 s) → `stats: free-run`; then reset B, connect the web page / HA within 5 minutes and change one setting: no `No client connected for` within 6 minutes | Low power after 5 minutes with no client; not early when someone is using it | Both in low power / B online |
-| 3 | **19b** always_online stays online | B: after reset, set Power Mode to always_online, close the web page | Do it, close the web page | `Power mode: always_online`; no `No client connected for` or `Entering low-power mode` within 6 minutes; press "Enter Low Power" → `Power mode: hybrid` → `Entering low-power mode` | Still online after 5 minutes; the button can exit | B in low power |
-| 4 | **10** log_stats | A, B online | (Reset both so they come online, then do it) | Whole-line format regex (`stats: <state> \| tc … \| locked … \| ppm … \| sync err … us \| phase rms … us \| … C \| model …`) within 60 s; 4 lines with intervals of 8–12 s; visual: values match the web page / HA | Format and interval correct | Unchanged |
-| 5 | **5** Settings sync | A, B online, same sync group, `settings_sync` on | A changes Frame Rate to 30; B presses Enter Low Power; A changes to 24; (wait); the script resets B; A changes back to 25 | A `Settings changed locally -> rev N, broadcasting` (30 s); B `Adopting settings rev N from XXXXXXXX (fps 30)` (90 s, while online); in low power `(fps 24)` (up to 1020 s, the next calibration window); after reset `Restored synced settings rev N (fps 24)` | B applies the settings both online and in low power, kept after reboot | fps 25 |
-| 6 | **R1** ESP-NOW sync | A: Role = base; B: Time Source = espnow | Two menu operations (the board restarts automatically) | A `Role: base (applied after restart)`, `stats: base, (hotspot timeline\|own clock), tc`; B `Time source: espnow (applied after restart)`, `Initial sync done, free-running` (120 s), `locked yes` | B locks to the base | A base, B espnow |
-| 7 | **12** Role / Time Source | Continue R1 | B Enter Low Power; then select wifi → hotspot; A changes Frame Rate to 24 and back | `Entering low-power mode` → `stats: free-run.*locked yes` (espnow low power locked); `Time source: wifi (applied after restart)` → `stats: online \(beacon sync\)`; `Time source: hotspot …` → `Initial sync done`; base changes a setting (record): A `Settings changed locally`, B `Adopting settings rev`, A after reset `Restored synced settings rev N (fps 24)` | All three sources lock and are kept after reboot; point 4 is record only | A base, B hotspot |
-| 8 | **11** Window ends early | B already locked | B Enter Low Power, wait 7 minutes | `Entering low-power mode`; `stats: free-run .*sync err X us`, \|X\| <= 1000 (sync error did not get worse); visual: `syncing` in Sync State lasts about 1.5–2 s instead of 3 s | Window ends early, error not worse | B in low power |
-| 9 | **9** always_online / hybrid | A, B online; first set "Online Time After Power-on" to 5 | A selects always_online; press Enter Low Power | `Power mode: always_online`; `stats: online \(always\)`; no `Entering low-power mode` for 7 minutes; still `online (always)` after reset; button → `Power mode: hybrid` → `Entering low-power mode`; after reset `online, low power in N min` | All three states correct, kept after reboot | A hybrid online |
-| 10 | **13** Offline for 2 minutes | B online and locked (hotspot or espnow) | Turn off the hotspot; wait; turn on the hotspot; do another round with always_online | `No Wi-Fi connection for 120 s` (200 s) → `Entering low-power mode` → no `Going online`; after the hotspot returns `stats: free-run \([01] min since sync\)` (record); with always_online, 4 minutes offline does not enter low power | Low power after a full 2 minutes; always_online does not | B hybrid |
-| 11 | **14** auto | A base (follows the hotspot), B changes Time Source = auto | Menu; turn off the hotspot | `Time source: auto (applied after restart)`; `waiting for hotspot or base` (record); `Time source: following the hotspot`; after the hotspot is off `Time source: following the base (ESP-NOW)` (900 s); `free-run (N min since sync, base)` | Switches once in each direction | **Hotspot off** |
-| 12 | **16** Keep timeline after hotspot disappears | Continue 14 (hotspot off) | Wait 10 minutes; then turn on the hotspot | A `stats: base, hotspot lost, free-run` (180 s); A's `stats:` timecode over 10 minutes advances with the computer time with no jump > 0.3 s; after the hotspot is on A `Base: hotspot found, reconnecting` or `Base: following the hotspot timeline`; B `Time source: following the hotspot` (step 4 of 14) | A has no timecode jump | Hotspot on |
-| 13 | **15** No hotspot, act as clock | A base, B auto | Turn off the hotspot; the script resets A; turn on the hotspot again | A `stats: base, own clock`; `Base: no Wi-Fi for 30 s, broadcasting on channel N` (120 s); B follows the base (record); after the hotspot is on A `Base: hotspot found, reconnecting` (180 s) → `Base: following the hotspot timeline (receivers jump once)` → `stats: base, hotspot timeline` | One switch each way, the whole group jumps once | Hotspot on |
-| 14 | **20** Time of day as timecode | A, B switched to the `time_of_day: "true"` firmware, `timezone` same as the Mac | Turn off the hotspot for 10 seconds, then on | A `Timecode anchored to time of day (was off by N ms)` (480 s); the timecode in A's and B's `stats:` differs from Mac local time by <= 1.5 s; sync again after the hotspot is back on (record) | timecode = local time, whole group aligned | Must reflash the normal firmware |
-| 15 | **9b** low_power | B (normal firmware) | Select Power Mode = low_power | `Power mode: low_power`; `Entering low-power mode` (200 s); no `Going online` for 120 s after reset; `stats: free-run\|syncing\|waiting for hotspot` | No longer goes online by itself, kept after reboot | ⚠️ B cannot return to hybrid |
+| 2 | **14** auto | **Setup step (added when the batch was reduced; R1 / 12 no longer run before it)**: A: Role = base (restarts); B: Role receiver, Time Source hotspot (the default), then Time Source = auto | Hotspot on; set A Role = base and wait for `stats: base, hotspot timeline` (180 s); set B Time Source = auto; turn off the hotspot | `Time source: auto (applied after restart)`; `waiting for hotspot or base` (record); `Time source: following the hotspot`; after the hotspot is off `Time source: following the base (ESP-NOW)` (900 s); `free-run (N min since sync, base)` | Switches once in each direction | **Hotspot off** |
+| 3 | **16** Keep timeline after hotspot disappears | Continue 14 (hotspot off) | Wait 10 minutes; then turn on the hotspot | A `stats: base, hotspot lost, free-run` (180 s); A's `stats:` timecode over 10 minutes advances with the computer time with no jump > 0.3 s; after the hotspot is on A `Base: hotspot found, reconnecting` or `Base: following the hotspot timeline`; B `Time source: following the hotspot` (step 4 of 14) | A has no timecode jump | Hotspot on |
+| 4 | **15** No hotspot, act as clock | A base, B auto | Turn off the hotspot; the script resets A; turn on the hotspot again | A `stats: base, own clock`; `Base: no Wi-Fi for 30 s, broadcasting on channel N` (120 s); B follows the base (record); after the hotspot is on A `Base: hotspot found, reconnecting` (180 s) → `Base: following the hotspot timeline (receivers jump once)` → `stats: base, hotspot timeline` | One switch each way, the whole group jumps once | Hotspot on |
+
+- **Setup note**: 14, 16, 15 used to run after R1 / 12, which left A = base and B = hotspot. From a fresh smoke run both boards are default receivers (hotspot source), so 14 starts with a prepare step (`hwtest.py`: set A Role = base, wait for `stats: base, hotspot timeline`; confirm B is Role receiver / Time Source hotspot before switching it to auto). The web page / HA is only reachable while a board is online (hybrid goes to low power after the idle timeout), so do the setup within 5 minutes of smoke, or reset the boards first. The hotspot must stay on until 14 asks to turn it off.
+
+**Not tested separately (2026-12-21): observed in use.** The items below keep their procedures and stay runnable with `--test` (e.g. `--test 19,10`); they are not part of batch F1. Their original order and end states, for reference when running several together:
+
+| Order | Item | Board / settings | What you do | Script checks (log / Sync State) and timeout | Pass | End state |
+|---|---|---|---|---|---|---|
+| - | **19** No client | Continue smoke on the same boot, **do not connect any HA / web page** | Do nothing, wait | `No client connected for 300 s` (330 s) → `Entering low-power mode` (20 s) → `stats: free-run`; then reset B, connect the web page / HA within 5 minutes and change one setting: no `No client connected for` within 6 minutes | Low power after 5 minutes with no client; not early when someone is using it | Both in low power / B online |
+| - | **19b** always_online stays online | B: after reset, set Power Mode to always_online, close the web page | Do it, close the web page | `Power mode: always_online`; no `No client connected for` or `Entering low-power mode` within 6 minutes; press "Enter Low Power" → `Power mode: hybrid` → `Entering low-power mode` | Still online after 5 minutes; the button can exit | B in low power |
+| - | **10** log_stats | A, B online | (Reset both so they come online, then do it) | Whole-line format regex (`stats: <state> \| tc … \| locked … \| ppm … \| sync err … us \| phase rms … us \| … C \| model …`) within 60 s; 4 lines with intervals of 8–12 s; visual: values match the web page / HA | Format and interval correct | Unchanged |
+| - | **5** Settings sync | A, B online, same sync group, `settings_sync` on | A changes Frame Rate to 30; B presses Enter Low Power; A changes to 24; (wait); the script resets B; A changes back to 25 | A `Settings changed locally -> rev N, broadcasting` (30 s); B `Adopting settings rev N from XXXXXXXX (fps 30)` (90 s, while online); in low power `(fps 24)` (up to 1020 s, the next calibration window); after reset `Restored synced settings rev N (fps 24)` | B applies the settings both online and in low power, kept after reboot | fps 25 |
+| - | **R1** ESP-NOW sync | A: Role = base; B: Time Source = espnow | Two menu operations (the board restarts automatically) | A `Role: base (applied after restart)`, `stats: base, (hotspot timeline\|own clock), tc`; B `Time source: espnow (applied after restart)`, `Initial sync done, free-running` (120 s), `locked yes` | B locks to the base | A base, B espnow |
+| - | **12** Role / Time Source | Continue R1 | B Enter Low Power; then select wifi → hotspot; A changes Frame Rate to 24 and back | `Entering low-power mode` → `stats: free-run.*locked yes` (espnow low power locked); `Time source: wifi (applied after restart)` → `stats: online \(beacon sync\)`; `Time source: hotspot …` → `Initial sync done`; base changes a setting (record): A `Settings changed locally`, B `Adopting settings rev`, A after reset `Restored synced settings rev N (fps 24)` | All three sources lock and are kept after reboot; point 4 is record only | A base, B hotspot |
+| - | **11** Window ends early | B already locked | B Enter Low Power, wait 7 minutes | `Entering low-power mode`; `stats: free-run .*sync err X us`, \|X\| <= 1000 (sync error did not get worse); visual: `syncing` in Sync State lasts about 1.5–2 s instead of 3 s | Window ends early, error not worse | B in low power |
+| - | **9** always_online / hybrid | A, B online; first set "Online Time After Power-on" to 5 | A selects always_online; press Enter Low Power | `Power mode: always_online`; `stats: online \(always\)`; no `Entering low-power mode` for 7 minutes; still `online (always)` after reset; button → `Power mode: hybrid` → `Entering low-power mode`; after reset `online, low power in N min` | All three states correct, kept after reboot | A hybrid online |
+| - | **13** Offline for 2 minutes | B online and locked (hotspot or espnow) | Turn off the hotspot; wait; turn on the hotspot; do another round with always_online | `No Wi-Fi connection for 120 s` (200 s) → `Entering low-power mode` → no `Going online`; after the hotspot returns `stats: free-run \([01] min since sync\)` (record); with always_online, 4 minutes offline does not enter low power | Low power after a full 2 minutes; always_online does not | B hybrid |
+| - | **20** Time of day as timecode | A, B switched to the `time_of_day: "true"` firmware, `timezone` same as the Mac | Turn off the hotspot for 10 seconds, then on | A `Timecode anchored to time of day (was off by N ms)` (480 s); the timecode in A's and B's `stats:` differs from Mac local time by <= 1.5 s; sync again after the hotspot is back on (record) | timecode = local time, whole group aligned | Must reflash the normal firmware |
+| - | **9b** low_power | B (normal firmware) | Select Power Mode = low_power | `Power mode: low_power`; `Entering low-power mode` (200 s); no `Going online` for 120 s after reset; `stats: free-run\|syncing\|waiting for hotspot` | No longer goes online by itself, kept after reboot | ⚠️ B cannot return to hybrid |
 
 - **Order note**: low battery (17) belongs to the hardware track and is not here. 9b always goes last: after selecting low_power, B never comes online by itself and there is no web page / HA to use. To return to hybrid, reflash with `esptool erase-flash` (this also clears the learned hotspot name and the temperature model), or plug USB into a board with `usb_keeps_online: true` firmware.
 - Manual part of item 11: the first window after boot (needs erase flash and reflash) and `online_idle_timeout: 0s` need a YAML change and reflash, and are not in the script. The script cannot see the window length today; it can only confirm indirectly using Sync State and sync err from the `stats:` line (see the open question in PROGRESS).
 - Item 15 with a base that has no hotspot name (`examples/ltc-master.yaml`), and the midnight crossing and two-node recording alignment of item 20, are not in the script. Do them manually following each item's text.
 
-#### Batch F2: recording interface / stereo recorder (items 1, 3, 4)
+#### Batch F2: one stereo recording (items 1, 3, 4, listen for 8)
+
+Decision 2026-12-21: one recording of at least 30 minutes covers items 1, 3 and 4. Record the two nodes on the left and right channels; during the recording switch B online → low power → plug USB back to online (item 4). Item 1 is checked from the same recording (the fps in use decodes correctly); other fps values are not tested separately. If a carrier board is available, listen for item 8 (mic pass-through noise) in the same recording instead of a separate batch.
 
 | Item | Settings | What you do | Script checks | Pass |
 |---|---|---|---|---|
 | **1** LTC output | One node, the same LTC pin connected to both left and right channels of the recorder (component-free wiring, line-in only); Frame Rate 24 / 25 / 29.97df / 30, 1 minute each | Save 4 WAV files | `--wav 1-24=… 1-25=… 1-29.97=… 1-30=…`: `ltc_compare` decode ratio >= 99 %, 1-frame length matches the fps | All 4 fps values decode, fps correct |
 | **3** Two nodes in sync | Two nodes on the left and right channels, same recorder; **power bank / battery powered** (not on the computer's USB); test firmware, the default `usb_keeps_online: true` is fine | Record >= 30 minutes | `--wav 3=…`: decode >= 99 %, matched >= 99 %, peak-to-peak <= 15 ms (above 1 ms is recorded as a warning); visual: check for a spike at the "Saved temperature model" times | See [item 3](#3-two-nodes-in-sync) |
 | **4** Hybrid switching | Can be recorded together with 3; B online → Enter Low Power → finally plug in the USB data cable | Same; the script attaches once B's serial port appears | `--wav 4=…`: decode >= 99.9 % (no interruption, no timecode jump); B `Going online (Wi-Fi, API, OTA)` (60 s, record; opening the serial port itself resets the board, so what you see may be the boot log); visual: HA shows offline during low power | See [item 4](#4-hybrid-switching) |
+| **8** Mic pass-through noise (listen, optional) | Same recording, carrier board with a microphone connected and silent | Listen to the recorded mic track while the node is off / free-running / syncing; for a measured comparison use `--test 8` | Visual / listening; `--test 8` for numbers | See [item 8](#8-mic-pass-through-noise) |
 
 #### Batch F3: audio reference track step 2 (bare XIAO, no analog circuit needed)
 
@@ -116,23 +128,23 @@ Setup: test firmware (same as F1, `log_stats: 10s`, `usb_keeps_online: false`); 
 
 ### Circuit and hardware tests (by hardware version)
 
-Redo these for every hardware revision. The record unit is the **hardware version** (`hw-*` tag) + board config file. `hwtest.py --track hw` only covers the scriptable parts; the rest are checklists with check boxes. Hardware under test: **hw-carrier-v0.4** (`boards/xiao-esp32c3-carrier-v0.4.json`, not yet prototyped).
+Redo these for every hardware revision. The record unit is the **hardware version** (`hw-*` tag) + board config file. `hwtest.py --track hw` only covers the scriptable parts; the rest are checklists with check boxes. Decision 2026-12-21: only H1 (`bat` + item 17) and H2 (item 7) get a dedicated test; item 8 is listened for in the F2 recording; H3 (and the `usb` and `18` checklists, now in H3) is backlog / optional, with its catalogue entries kept. Hardware under test: **hw-carrier-v0.4** (`boards/xiao-esp32c3-carrier-v0.4.json`, not yet prototyped).
 
 | ID | Item | Batch | Script | Hardware version | Status |
 |---|---|---|---|---|---|
 | 7 | Output level (mic about 15 mV p-p, line about 0.6 V p-p) | H2 | Record inputs + decode the recording | hw-carrier-v0.4 | ⬜ |
-| 8 | Mic pass-through noise (LT-11: difference <= 1 dB) | H2 | Record inputs and comparison | hw-carrier-v0.4 | ⬜ |
+| 8 | Mic pass-through noise (LT-11: difference <= 1 dB); listened for in the F2 recording | F2 | Record inputs and comparison | hw-carrier-v0.4 | ⬜ |
 | 17 | Low battery protection thresholds (3.5 V warning, 3.3 V cutoff) | H1 | Read the log + compare with a multimeter (needs the UART log) | hw-carrier-v0.4 | ⬜ |
 | bat | Battery voltage reading accuracy | H1 | Type in the multimeter and HA readings, compare <= 50 mV | hw-carrier-v0.4 | ⬜ |
-| usb | USB / charging detect pin (GPIO10) | H1 | Visual checklist | hw-carrier-v0.4 | ⬜ |
-| 18 | LED blink pattern and brightness (moved from the firmware track) | H1 | Visual checklist | hw-carrier-v0.4 | ⬜ |
-| cur | Power consumption (phase 2 measurement; LED current difference, LT-12) | H3 | Record inputs | hw-carrier-v0.4 | ⬜ |
-| encl | Enclosure / connector positions (plug, USB-C, switch, LED light pipe, Z_SPLIT) | H3 | Visual checklist | hw-carrier-v0.4 | ⬜ |
-| pcb | Carrier PCB prototype check ([PROGRESS "Optional: hardware prototyping"](../PROGRESS.md)) | H3 | Visual checklist | hw-carrier-v0.4 | ⬜ |
+| usb | USB / charging detect pin (GPIO10) | H3 (backlog) | Visual checklist | hw-carrier-v0.4 | ⬜ |
+| 18 | LED blink pattern and brightness (moved from the firmware track) | H3 (backlog) | Visual checklist | hw-carrier-v0.4 | ⬜ |
+| cur | Power consumption (phase 2 measurement; LED current difference, LT-12) | H3 (backlog) | Record inputs | hw-carrier-v0.4 | ⬜ |
+| encl | Enclosure / connector positions (plug, USB-C, switch, LED light pipe, Z_SPLIT) | H3 (backlog) | Visual checklist | hw-carrier-v0.4 | ⬜ |
+| pcb | Carrier PCB prototype check ([PROGRESS "Optional: hardware prototyping"](../../PROGRESS.md)) | H3 (backlog) | Visual checklist | hw-carrier-v0.4 | ⬜ |
 
-- **Batch H1 (carrier board + adjustable power supply)**: power is connected to BAT. For `bat`, set 4.0 / 3.7 / 3.4 V; at each voltage type in the multimeter value and HA's Battery Voltage; a difference <= 50 mV passes. For `17`: the script slowly lowers the voltage from 4.0 V and waits for `Low battery: X V` (600 s) and `Battery X V below Y V: LTC off, deep sleep (charge, then power cycle)` (180 s). X must be within 0.1 V of the multimeter; after shutdown there must be no output for 60 s, and a rise in voltage must not turn the board on by itself. ⚠️ Low battery protection is inactive while USB is connected, so **you cannot watch the log on the USB serial port**: you need a USB-UART adapter on the board's log pin (the test firmware moves the logger to UART, avoiding the LED / battery pins). Without an adapter, record by hand from the web page / HA, and the script only has the visual questions.
-- **Batch H2**: `7`: select Output Level mic and line, measure peak-to-peak on an oscilloscope (type in mV), LTC still decodes (`--wav 7=…`), and the setting is kept after reboot. `8`: record 60 seconds each with the node off / free-running / syncing, type in the three noise floors (dBFS); free-running and syncing must be within 1 dB of the off state. For the method see [hardware.md verification methods](hardware.md).
-- **Batch H3**: current meter / enclosure / PCB. No log; the script is only a checklist and produces `results.md`.
+- **Batch H1 (carrier board + adjustable power supply; `bat` + item 17 only)**: the USB detect pin and item 18 LED are no longer in the batch (moved to H3 backlog; `--test usb`, `--test 18` still work). power is connected to BAT. For `bat`, set 4.0 / 3.7 / 3.4 V; at each voltage type in the multimeter value and HA's Battery Voltage; a difference <= 50 mV passes. For `17`: the script slowly lowers the voltage from 4.0 V and waits for `Low battery: X V` (600 s) and `Battery X V below Y V: LTC off, deep sleep (charge, then power cycle)` (180 s). X must be within 0.1 V of the multimeter; after shutdown there must be no output for 60 s, and a rise in voltage must not turn the board on by itself. ⚠️ Low battery protection is inactive while USB is connected, so **you cannot watch the log on the USB serial port**: you need a USB-UART adapter on the board's log pin (the test firmware moves the logger to UART, avoiding the LED / battery pins). Without an adapter, record by hand from the web page / HA, and the script only has the visual questions.
+- **Batch H2 (item 7 only)**: item 8 moved to the F2 recording listening check (`--test 8` still runs the measured version). `7`: select Output Level mic and line, measure peak-to-peak on an oscilloscope (type in mV), LTC still decodes (`--wav 7=…`), and the setting is kept after reboot. `8`: record 60 seconds each with the node off / free-running / syncing, type in the three noise floors (dBFS); free-running and syncing must be within 1 dB of the off state. For the method see [hardware.md verification methods](../manual/hardware.md).
+- **Batch H3 (backlog / optional)**: USB detect, LED, current meter, enclosure, PCB. No log; the script is only a checklist and produces `results.md`. The PCB dimension check before ordering stays in [hardware/README.md](../../hardware/README.md).
 - Usage: `python3 tools/hwtest.py --track hw --hw-version hw-carrier-v0.4 [--port A=…]` (also `--batch H1`, `--test 17`).
 
 ### Not covered by the script
@@ -143,7 +155,7 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 
 ## Principles
 
-- **A functional test proves that a function works; it does not measure error.** Each item only checks "did it act, and is the log right". Values such as accuracy, drift, the effect of temperature compensation, and power consumption go to [PROGRESS.md phase 2 (measurement baseline)](../PROGRESS.md).
+- **A functional test proves that a function works; it does not measure error.** Each item only checks "did it act, and is the log right". Values such as accuracy, drift, the effect of temperature compensation, and power consumption go to [PROGRESS.md phase 2 (measurement baseline)](../../PROGRESS.md).
 - Exception: the **bandwidth baseline (R2, R2b)** is measured now, because the later audio reference track and any radio setting change must be compared against it. Also record the chip temperature while measuring, for reference only.
 - **Hardware status is marked ✅ only from measured data or logs**; simulation or a passing build does not count.
 - For each item record: date, firmware (commit or version), hardware, phone model, result and log summary.
@@ -256,6 +268,8 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 
 ### 5. Settings sync
 
+Not tested separately (2026-12-21): observed in use.
+
 - Steps: with both nodes online, change Frame Rate in HA on A; then put B in low power, change it once more on A, and wait for B's next sync.
 - Expected log: A "Settings changed locally -> rev N, broadcasting", B "Adopting settings rev N from …".
 - Power: B must enter low power, same as item 3.
@@ -275,13 +289,15 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 ### 7. Output level
 
 - The functional test only confirms that after switching HA's Output Level between mic and line, LTC still decodes, and the setting is kept after reboot. With the component-free wiring, switching to line moves the output to GPIO6 and GPIO5 becomes high impedance, so short GPIO5 and GPIO6 together before line-in (the pin that is not outputting is high impedance and can be paralleled directly).
-- The voltage (mic about 15 mV p-p, line about 0.6 V p-p) needs a real output stage ([hardware.md](hardware.md)) and belongs to the unified measurement.
+- The voltage (mic about 15 mV p-p, line about 0.6 V p-p) needs a real output stage ([hardware.md](../manual/hardware.md)) and belongs to the unified measurement.
 
 ### 8. Mic pass-through noise
 
-- This is a physical measurement, done together once the circuit is stable; for the method see [hardware.md verification methods](hardware.md).
+- This is a physical measurement, done together once the circuit is stable; for the method see [hardware.md verification methods](../manual/hardware.md).
 
 ### 9. Power Mode
+
+Not tested separately (2026-12-21): observed in use.
 
 - Steps:
   1. Boot the hybrid online and set "Power Mode" to `always_online` in HA. Wait past `online_timeout` (you can first shorten Online Time After Power-on) and the "after the last settings change" time, and confirm it does not enter low power. Then press "Enter Low Power". Reboot once and check whether the mode is kept.
@@ -292,17 +308,23 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 
 ### 10. log_stats status line
 
+Not tested separately (2026-12-21): observed in use.
+
 - Steps: add `log_stats: 30s` under `ltc_gen:` and watch the serial port with `esphome logs` or `tools/serial_log.py`.
 - Expected log: one line every 30 seconds: "stats: <Sync State> | tc … | locked yes/no | ppm … | sync err … us | phase rms … us | … C | model learned/not yet (N pts, X C spread)". A base prints "stats: <state>, tc …" (the state is "base, own clock" etc., see [verify.md](verify.md)). Nothing is printed when unset or set to `0s`.
 - Pass: the line count and interval are correct, and the values match HA's sensors.
 
 ### 11. Sync window ends early
 
+Not tested separately (2026-12-21): observed in use.
+
 - Steps: after the node locks, watch the log and Sync State (the duration of `syncing`) for at least 3 periodic sync windows. To test the first window, boot a board that was reflashed after erase flash (no stored temperature model).
 - Expected: with a temperature model, a periodic window ends after 12 samples and at least 1.5 s, so the radio is on for about 1.5 s instead of 3 s. With no anchor and no model (the first window after boot), it needs 20 samples spanning 8.5 s, and the maximum is still `initial_window` (12 s).
 - Pass: the window ends before its maximum time and the sync error (`sync_error`) does not get worse; the settings broadcast (once per second) is still received (the window is at least 1.5 s).
 
 ### 12. Role / Time Source switching
+
+Not tested separately (2026-12-21): observed in use.
 
 - Setup: three boards (one base, two receivers) or two boards swapping roles; phone hotspot on, all boards connected to the same hotspot (`ltc-node.yaml`; a base with a hotspot follows the hotspot and broadcasts using the hotspot time).
 - Steps:
@@ -314,6 +336,8 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 - Pass: both settings can be changed and are kept after reboot; the `espnow` receiver locks both online and in low power. Point 4 is record only and not counted as a failure (details are in item 15).
 
 ### 13. Low power after 2 minutes without Wi-Fi
+
+Not tested separately (2026-12-21): observed in use.
 
 - Steps: boot the hybrid (any Time Source, including `espnow`) online and synced, turn off the phone hotspot (or take the node somewhere it cannot receive it), and wait 2 minutes. Then turn the hotspot on again and confirm it returns to online / sync. Also test: in the same situation with the computer's USB plugged in (or `power_mode: always_online`), confirm it does not enter low power.
 - Expected log: "No Wi-Fi connection for 120 s", then "Entering low-power mode". It does not enter low power with USB plugged in, charging, OTA, or `always_online`.
@@ -374,6 +398,8 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 
 ### 18. LED blink
 
+Not tested separately (2026-12-21): observed in use.
+
 - Status: implemented and compiled, not yet tested on hardware.
 - Setup: a board with an LED connected (GPIO20 on the carrier PCB).
 - Steps: after lock, watch the LED: by default (`led_mode: blink`) it flashes once every 2 seconds (about 60 ms); after reflashing with `led_mode: steady` it stays on. When not locked, it is off in both modes. With a current meter, note the difference in average current (expected about 0.1 mA versus about 4 mA, calculated).
@@ -381,6 +407,8 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 - Test result: (not tested)
 
 ### 19. No client for 5 minutes goes to low power
+
+Not tested separately (2026-12-21): observed in use.
 
 - Status: implemented and compiled, not yet tested on hardware.
 - Setup: hybrid, `online_idle_timeout` default `5min`; no USB; HA must not connect to this board (turn HA off first or make it unable to connect).
@@ -394,6 +422,8 @@ Redo these for every hardware revision. The record unit is the **hardware versio
 - Test result: (not tested)
 
 ### 20. Time of day as timecode (hotspot mode)
+
+Not tested separately (2026-12-21): observed in use.
 
 - Status: implemented and compiled, not yet tested on hardware.
 - Setup: `time_of_day: "true"` (needs `time_id`), two or more receivers on the same phone hotspot, at least one online with valid SNTP or HA time.
@@ -428,7 +458,7 @@ The procedures and results are all in [test-results/2026-12-06.md](test-results/
   1. Is the OFDM packet loss (0.5–1.2 %) seen in R2 at -31 dBm caused by receiver saturation from too strong a signal?
   2. The packet loss rate of each rate at different signal strengths, and the **consecutive packet loss length** (redundancy only recovers 1 neighboring packet; 2 or more consecutive packets need concealment).
   3. The current 11M is an old 802.11b rate; can OFDM at 12M and above replace it?
-- Tool: [test/hw/espnow_bench](../test/hw/espnow_bench) (the same set as R2; the receiver is unchanged). Flash A with `bw-tx-phy.yaml` or `bw-tx-sat.yaml`, and B with `bw-rx.yaml` (run `esphome run` in that folder). Both boards need antennas. Record B's log with `tools/serial_log.py`, one file per location and per suite, then summarize with `python3 bwsum.py <log>`.
+- Tool: [test/hw/espnow_bench](../../test/hw/espnow_bench) (the same set as R2; the receiver is unchanged). Flash A with `bw-tx-phy.yaml` or `bw-tx-sat.yaml`, and B with `bw-rx.yaml` (run `esphome run` in that folder). Both boards need antennas. Record B's log with `tools/serial_log.py`, one file per location and per suite, then summarize with `python3 bwsum.py <log>`.
 - The packet shape is fixed to the current audio stream: 1322 B (7 SBC frames + the previous packet as redundancy), 54 packets per second, broadcast (no ACK, no retransmission).
 - Two suites:
 
@@ -440,21 +470,20 @@ The procedures and results are all in [test-results/2026-12-06.md](test-results/
 - The receiver prints one line per scenario: packet loss rate, RSSI average and minimum, transmit power, the **consecutive packet loss length distribution** (how many times `bursts=1/2/3-5/6+` occurred) and the longest one (`maxgap`).
 - Test points are distinguished by **signal strength**, not distance: use distance, walls, obstruction, or transmit power to bring the RSSI that B receives (see `rssi_avg` on the 11M line) into the range in the table below. The test environment is cleaner than the field, and the field can only be worse, so test with weaker signals than the expected field conditions to leave margin.
 
-| Code | B's RSSI (11M) | Purpose | What to run |
+| Position | B's RSSI (11M) | Purpose | What to run |
 |---|---|---|---|
-| S1 | About -30 dBm (same desk, reproduces R2) | Saturation check | `sat` >= 3 rounds, `phy` >= 3 rounds |
-| S2 | About -55 dBm | Normal | `phy` >= 3 rounds |
-| S3 | About -70 dBm | Weak | `phy` >= 3 rounds |
-| S4 | About -80 dBm (the edge where 11M starts losing packets) | Margin | `phy` >= 3 rounds |
-| S5 (optional) | The strength of S2, with another phone on the same channel connected to a hotspot playing video | Interference | `phy` >= 3 rounds |
+| Close range (same desk) | About -30 dBm (reproduces R2) | Baseline; saturation check | `phy` >= 3 rounds; `sat` only if the close-range OFDM loss looks abnormal |
+| Expected real distance | The strength expected in the field (wall, obstruction, or distance) | Rate choice | `phy` >= 3 rounds |
+
+Decision 2026-12-21: two positions only (close range and the expected real distance) instead of four signal strengths. Run the `sat` suite only if the close-range OFDM loss looks abnormal (R2 saw 0.5–1.2 % at -31 dBm). The optional channel comparison and interference point are dropped from the plan.
 
 - For each test point, record the average RSSI of 11M and how this strength was set (wall, obstruction, transmit power, ...); that is enough.
-- Channel: default 1. Optional: at S2, change `channel` to 6 and 11 in both YAML files and run one round of `phy` each, to see the difference between channels.
-- Estimated time: S1 about 20 minutes, the other points about 12 minutes each, about 1–1.5 hours in total (not counting moving).
+- Channel: default 1.
+- Estimated time: about 12 minutes per position (plus about 7 minutes if `sat` is needed), about 30–40 minutes in total (not counting moving).
 - Reading the results:
-  1. **Saturation**: in the S1 `sat` runs, if the packet loss of 24M / MCS7 disappears as the transmit power drops (RSSI moves toward -45 to -60 dBm) while 11M is unaffected, it is confirmed to be strong-signal saturation. In real use it is not a concern; the base can lower its power if needed. If the loss remains after lowering the power, investigate the cause separately, and do not adopt OFDM for now.
-  2. **Choosing a rate**: at S3, among the rates with packet loss <= 1 % and almost no consecutive loss of 3 or more packets (`3-5`, `6+`) (provisional: <= 1 time per round), choose the fastest. Use S4 to see how much margin remains before it collapses. The thresholds are provisional and will be set after measuring.
-  3. Compare with 11M at the same test point: at weak signal the new rate should not be clearly worse than 11M, otherwise keep 11M.
+  1. **Saturation** (only if `sat` was run): in the close-range `sat` runs, if the packet loss of 24M / MCS7 disappears as the transmit power drops (RSSI moves toward -45 to -60 dBm) while 11M is unaffected, it is confirmed to be strong-signal saturation. In real use it is not a concern; the base can lower its power if needed. If the loss remains after lowering the power, investigate the cause separately, and do not adopt OFDM for now.
+  2. **Choosing a rate**: at the expected real distance, among the rates with packet loss <= 1 % and almost no consecutive loss of 3 or more packets (`3-5`, `6+`) (provisional: <= 1 time per round), choose the fastest. Compare with the close-range result to see how much margin remains. The thresholds are provisional and will be set after measuring.
+  3. Compare with 11M at the same position: at the real distance the new rate should not be clearly worse than 11M, otherwise keep 11M.
   4. Different rates need different signal strengths. Recording "at what strength each rate starts losing packets" is the basis for later judging whether the field is good enough.
 - Airtime reference (each packet is 1322 B plus about 43 B of ESP-NOW packet header, 54 packets per second; only the packet itself, without idle gaps or backoff, so the share is lower than the measured one in A3; calculated):
 
@@ -477,6 +506,6 @@ The procedures and results are all in [test-results/2026-12-06.md](test-results/
 
 ## Hardware test records
 
-Test results go in `docs/test-results/<date>.md` (one file per day); only an index is kept here.
+Test results go in `docs/dev/test-results/<date>.md` (one file per day); only an index is kept here.
 
 - [2026-12-06](test-results/2026-12-06.md): the first day of functional tests (two XIAO ESP32C3 boards); procedures, results, and raw records for items 2 and 5, R1–R5, and A1–A4.

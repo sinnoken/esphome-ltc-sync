@@ -1,4 +1,4 @@
-# ESP-NOW PHY test, sender (docs/functional-tests.md, test R2b, suite sat).
+# ESP-NOW PHY test, sender (docs/dev/functional-tests.md, test R2b, suite sat).
 # Not a product config. Board A. Build: esphome run bw-tx-sat.yaml (receiver: bw-rx.yaml)
 esphome:
   name: bw-tx-sat

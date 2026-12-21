@@ -1,0 +1,53 @@
+# Configuration reference
+
+Options of the `ltc_gen` component. Behavior is described in [usage.md](usage.md) and [models.md](../dev/models.md); the parameter table (type, range, synced or per unit) is in `components/ltc_gen/ltc_settings.h`.
+
+| Option | Default | Description |
+|---|---|---|
+| `pin` | required | LTC output pin (mic tap) |
+| `line_pin` | — | Pin of the line tap; when set, mic / line can be switched in software ([wiring](hardware.md)) |
+| `output_level` | `mic` | `mic` or `line`, stored per unit in flash, not synced; `line` requires `line_pin` |
+| `role` | `receiver` | `receiver` (follows the time source) or `base` (broadcasts over ESP-NOW; with a hotspot it follows the hotspot's timeline automatically and broadcasts with the hotspot time, without one it is its own clock, see [models.md](../dev/models.md); not yet tested on hardware); the old names `node` / `master` still work. This is the default for the first boot; afterwards the "Role" drop-down in HA decides, stored per unit in flash, not synced, and a change reboots automatically after 1 second to apply |
+| `source` | `hotspot` | Time source of a receiver: `hotspot` / `espnow` (base) / `auto` (listens for the hotspot and the base in the same window, uses the hotspot if it can be heard, otherwise the base; the timeline follows the source and switching jumps once; channel when there is no hotspot is the last hotspot's channel, otherwise `channel:`, otherwise 1; while following the base it scans for the hotspot only every 6th window; implemented, not yet tested on hardware, so the default is still `hotspot`) / `wifi` (needs the `wifi:` component, reads the TSF of the connected AP). Default for the first boot; afterwards the "Time Source" drop-down in HA decides, stored per unit in flash, not synced, and a change reboots automatically after 1 second to apply. `espnow` can be used together with `wifi:` (while online it listens for the base on the hotspot channel, in low power it listens with its own radio) |
+| `hotspot_ssid` | — | Required without `wifi:`; optional with `wifi:` (hybrid): while online it learns the connected hotspot's name and stores it in flash (a value in the YAML takes priority) |
+| `channel` | auto | 1–13. hotspot: scans if left empty; espnow: must equal the base's (channel in low power: the one learned while online, this one only if none, default 1) |
+| `fps` | `30` | `24`, `25`, `29.97df`, `30` (in espnow mode the base decides; the same for `auto` while following the base) |
+| `initial_window` | `12s` | Longest listening time of the first sync after boot (≥ 9 s, used to estimate ppm); early end: when the window must measure the frequency itself (no anchor and no temperature model yet), 20 samples spanning 8.5 s; with a stored model, 12 samples and at least 1.5 s |
+| `window` | `3s` | Longest listening time of each later sync; ends early after 12 samples (and at least 1.5 s, to make sure one settings broadcast is heard) |
+| `resync_interval` | `10min` (`1min` for `wifi`) | Periodic sync interval; `0s` = calibrate only at 0/1/5/15 minutes after the first successful sync (counted from the first successful sync, not from boot), then run completely on its own; an online hybrid and `source: wifi` are not limited by this and always sync every 60 seconds |
+| `temperature_compensation` | `true` | Use the built-in temperature sensor for ppm compensation (the original ESP32 has no such hardware, so it is skipped automatically) |
+| `persist_temperature_model` | `true` | Store the learned temperature curve in flash |
+| `output_offset_us` | `0` | Fixed delay correction (µs), to cancel constant differences between boards / wiring |
+| `start_timecode` | `00:00:00:00` | hotspot: the timecode at TSF 0; base acting as its own clock: the timecode at boot |
+| `time_id` | — | A `time:` component (`sntp` or `homeassistant`), for the base and `time_of_day`: a base on the hotspot timeline anchors the timecode to the local time of day once the time is valid (`ltc-node.yaml` sets `time_id: sntp_time`) |
+| `time_of_day` | `false` | Needs `time_id`. timecode = time of day: an online receiver with a valid time compares the start every minute and, if the deviation is more than 2 frames, changes the start and syncs it to the whole group (see [usage.md](usage.md#time-of-day-as-timecode-time_of_day), not yet tested on hardware). The `ltc-node.yaml` substitution is also called `time_of_day` |
+| `online_timeout` | `30min` | `hybrid`: how long to stay online after boot (`0s` = go straight to low power, same as `low_power`; but while the hotspot name is still unknown it goes online once to learn it. After changing the hotspot, plug in a computer USB first so it goes online and learns it again) |
+| `online_idle_timeout` | `5min` | `hybrid`: after boot it goes online; if no Home Assistant (API) client connects within this time it enters low power (log "No client connected for 300 s"); changing a setting locally also counts as use; `0s` = off. USB, charging, OTA and `always_online` still keep it online (not yet tested on hardware) |
+| `online_after_change` | `2min` | `hybrid`: how long after the last settings change it enters low power |
+| `usb_keeps_online` | `true` | `hybrid` / `low_power`: stay online while a computer USB is plugged in |
+| `power_mode` | `hybrid` | Power mode: `hybrid` (online for `online_timeout` after boot, then low power) / `low_power` (does not go online after boot; while the hotspot name is unknown it still goes online once; USB, the "charging" pin and OTA keep it online) / `always_online` (always online, no low power, about 2 times the power). This is the default for the first boot; afterwards the "Power Mode" drop-down in HA decides, stored per unit in flash, not synced, changeable at any time. An "Always Online on" stored by an older firmware is converted to `always_online` automatically. Log: `Power mode: <mode>`. Pressing "Enter Low Power" in `always_online` changes the mode to `hybrid` and then enters low power |
+| `always_online` | — | Old syntax, still works, equal to `power_mode: always_online`; cannot be written together with `power_mode` |
+| `settings_sync` | `true` | Whether to take part in ESP-NOW settings sync (receivers; a base takes part on the hotspot timeline, not when it is its own clock) |
+| `sync_group` | `ltc` | Only nodes in the same group sync settings with each other |
+| `pps_pin` | — | Outputs a 1-frame-wide pulse every second, for oscilloscope verification |
+| `log_stats` | `0s` (off) | At this interval, print one line on the serial port with the state, timecode, ppm, sync error, temperature and temperature model (since ESPHome 2026.10 sensor values are no longer printed in the log) |
+| `invert` | `false` | Invert the output |
+| `timecode` / `sync_state` | — | text sensor |
+| `locked` | — | binary sensor |
+| `led_pin` | — | Pin of the lock indicator LED, driven directly by the component (on = locked); replaces the earlier YAML `output:` plus `locked: on_press / on_release`. Carrier PCB: GPIO20 (D7) |
+| `led_mode` | `blink` | Lock LED: `blink` = when locked, a 60 ms blink every 2 seconds (about 0.1 mA on average, calculated); `steady` = steady on when locked (about 4 mA). Not yet tested on hardware |
+| `battery_pin` | — | ADC pin of the battery divider (carrier PCB: GPIO3 = D1, VBAT ÷ 2). On the original ESP32 it must be ADC1 (ADC2 conflicts with Wi-Fi) |
+| `battery_divider` | `2.0` | Divider ratio (1–10); the reading is multiplied by it |
+| `battery_voltage` | — | sensor (V): read every 60 seconds as the average of 8 readings, calibrated with the eFuse; needs `battery_pin`. Cannot be used together with an `adc` platform sensor (both would take the ADC unit) |
+| `low_battery_warning` | `3.5` | Warn when the battery is below this voltage (V) (log "Low battery: X V"; clears above it plus 0.1 V); `0` = off; needs `battery_pin`. Can be `0` or 2.5–4.5 and cannot be below `low_battery_cutoff` (not yet tested on hardware) |
+| `low_battery_cutoff` | `3.3` | After 3 consecutive readings (5 seconds apart) below it, stop the LTC and the LED, set the output pins to high impedance and enter deep sleep with no wake-up source (reset or reconnecting power wakes it); `0` = off; not applied while USB is plugged in, the charging pin is high, or the reading is below 0.5 V. See [usage.md](usage.md#battery-protection) (not yet tested on hardware) |
+| `low_battery` | — | binary sensor: on when the battery is below `low_battery_warning` (HA shows "Low Battery"); needs `battery_pin` |
+| `ppm` / `sync_error` / `phase_error` / `temperature` | — | diagnostic sensors |
+
+## Lambda API
+
+`set_fps("25")`, `set_output_level("line")`, `jam()`, `sync_now()`, `set_resync_minutes(x)`, `set_online_minutes(x)`, `enter_low_power()`, `go_online()`, `set_charging(bool)`, `set_ota_active(bool)`, `reset_settings()`, `timecode()`, `is_locked()`, `is_online()`, `set_power_mode(std::string)`, `get_power_mode()`, `set_always_online(bool)`, `get_always_online()` (older API, prefer power_mode), `get_fps()`, `get_output_level()`, `get_resync_minutes()`, `get_online_minutes()`, `set_role(std::string)`, `get_role()`, `set_source(std::string)`, `get_source()` (`set_role` / `set_source` store the value and reboot after 1 second to apply), `settings_rev()` (all as `id(ltc).…`).
+
+## Constraints
+
+`output_level: line` needs `line_pin`; `battery_voltage` and `low_battery` need `battery_pin`; `time_of_day` needs `time_id`; one GPIO cannot be given to two functions; with `battery_pin` no `adc` sensor can be used; `channel` range 1–13; `hotspot` plus `wifi:` is the hybrid version; cannot be used together with `espnow:` or `internal_temperature`; requires the ESP-IDF framework.

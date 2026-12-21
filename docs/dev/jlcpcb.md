@@ -1,6 +1,6 @@
 # JLCPCB parts selection and ordering reference
 
-Compiled in 2026-12. Used for the parts check before ordering carrier board prototypes ([hardware/README.md](../hardware/README.md), "Ordering at JLCPCB").
+Compiled in 2026-12. Used for the parts check before ordering carrier board prototypes ([hardware/README.md](../../hardware/README.md), "Ordering at JLCPCB").
 
 ## Conclusions
 

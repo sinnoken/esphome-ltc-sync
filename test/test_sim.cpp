@@ -1,6 +1,6 @@
 // Closed-loop simulation of a master + node over 24 h.
 //
-// Simulated physics (all assumptions, see docs/accuracy.md):
+// Simulated physics (all assumptions, see docs/dev/accuracy.md):
 //   * node crystal: +17 ppm static, AT-cut-like temperature curve
 //       ppm(T) = 17 - 0.15 (T-25) + 1.1e-4 (T-25)^3
 //   * crystal temperature follows ambient with a 5 min lag

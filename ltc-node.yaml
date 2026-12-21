@@ -39,11 +39,11 @@ substitutions:
   time_of_day: "false"          # true: timecode = time of day (SNTP), synced to the whole group
   output_offset_us: "0"
   output_level: mic             # mic (cameras) or line (recorders); saved per node
-  # Audio reference track (docs/audio-reference.md; first-boot default, "Audio" in HA, saved per node)
+  # Audio reference track (docs/dev/audio-reference.md; first-boot default, "Audio" in HA, saved per node)
   audio: "off"                  # off | on (base: sends a test signal; receiver: plays it on audio_pin). LTC unchanged
   # Hardware (Seeed XIAO ESP32C3 on the carrier PCB, hardware/README.md)
   ltc_pin: GPIO5                # D3: mic-level tap (220k)
-  line_pin: GPIO6               # D4: line-level tap (4.7k), see docs/hardware.md
+  line_pin: GPIO6               # D4: line-level tap (4.7k), see docs/manual/hardware.md
   led_pin: GPIO20               # D7, "locked" LED (carrier PCB, hardware/pcb)
   battery_pin: GPIO3            # D1, VBAT/2 (carrier PCB)
   audio_pin: GPIO7              # D5, audio reference track (I2S PDM -> RC filter -> R track)

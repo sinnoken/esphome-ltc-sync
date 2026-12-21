@@ -1,0 +1,134 @@
+# Usage and behavior
+
+Details moved out of the README: recommended modes, power modes, role and time source, state switching, time of day as timecode, battery protection and settings sync. Option names and defaults are in [config-reference.md](config-reference.md). Roles, `source: auto` and the base's hotspot backup are described in [models.md](#where-the-time-comes-from-auto-and-the-base).
+
+## Recommended modes
+
+| Priority | Mode | Setting | One-day error (simulated) | Notes |
+|---|---|---|---|---|
+| **1 (first choice)** | **Phone hotspot on all day + periodic sync** | `source: hotspot`, `resync_interval: 10min` (default) | **about 0.14 ms** | Accuracy does not depend on how good the crystal is; only one more hotspot is needed, lowest cost |
+| 2 | Calibrate once + temperature compensation | `resync_interval: 0s` | about 4 ms (simulated; real hardware may be worse) | The hotspot is needed only during the first 15 minutes after boot; mode 1 also falls back to this mode automatically when the hotspot drops out |
+| 3 | ESP-NOW base | receivers `source: espnow`, another unit `role: base` | about 0.14 ms | For use without a phone; the base must be powered all the time. With a hotspot the base follows the hotspot automatically, without one it is its own clock (see [models.md](../dev/models.md); not yet tested on hardware). A base with a fixed channel and no Wi-Fi can also use [`examples/ltc-master.yaml`](../../examples/ltc-master.yaml) |
+| 4 | Always connected to an AP | `source: wifi` | not simulated | Convenient (HA / OTA) but uses about 2 times the power or more; all nodes must connect to the same AP. With a phone hotspot, `power_mode: always_online` has the same effect |
+
+Notes for mode 1:
+
+- Connect the phone to a power bank. Keeping the hotspot on all day clearly increases the phone's own power use.
+- **The hotspot must not turn itself off or hide because nobody is connected**: on Android turn off "auto turn off hotspot"; an iPhone may hide the hotspot when no device is connected, so keep the phone on the Personal Hotspot screen, or set one node's Power Mode to `always_online` (preferably the one with external power); it stays connected to the hotspot and the phone will not hide it.
+- Do not restart the hotspot during a shoot (the TSF resets to zero and the timecode jumps).
+- When the hotspot disappears for a while, the node keeps running on temperature compensation and retries every 60 seconds; as long as the hotspot was not restarted, it rejoins seamlessly when the hotspot returns.
+
+The 24 h simulation results behind these numbers are in [accuracy.md](../dev/accuracy.md#24-hour-simulation-testtest_simcpp). The 15 ms per day target is met most reliably by mode 1 (periodic sync), because the error does not accumulate; the real effect of temperature compensation depends on the crystal and the temperature sensor, so measure it with `ltc_compare.py` (see [verify.md](../dev/verify.md)).
+
+## Configuration
+
+The repo root has only one product YAML, `ltc-node.yaml`. Everything adjustable is gathered in `substitutions:` at the top, and all nodes share the same file (`name_add_mac_suffix: true`, the name gets a MAC suffix automatically). Power behavior is chosen with the power mode (`power_mode`); it is stored per unit in flash, not synced, and can be changed at any time with the "Power Mode" drop-down in HA (a configuration entity):
+
+| Power mode (`power_mode`) | Behavior | Current (estimate) |
+|---|---|---|
+| `hybrid` (default) | Online for 30 minutes after boot (HA, web page, OTA), then switches to low power automatically; if no HA client connects within 5 minutes after boot it goes to low power early (`online_idle_timeout`) | Higher while online; about 16 mA in low power (the lock LED blinks by default, about 0.1 mA on average; steady on adds about 4 mA; [estimate](hardware.md#battery-estimates-measure-them-yourself)) |
+| `low_power` | Does not go online after boot, always low power. Only goes online once to learn the hotspot name while it is still unknown; it also stays online while a computer USB is plugged in, the "charging" detect pin is high, or an OTA is in progress | about 16 mA (about 20 mA with the LED steady on; estimate) |
+| `always_online` | Always online, never low power, stays connected to the hotspot so an iPhone does not hide it | about 2 times or more |
+
+The old `ltc-node-lowpower.yaml` (low-power-only) and `ltc-node-online.yaml` (online) were removed (2026-12-07); use `power_mode: low_power` and `power_mode: always_online` instead. Note: the old online version used `source: wifi` (follow any connected AP, for example a router); when connected to a phone hotspot, `power_mode: always_online` has the same effect. Role and time source are now per-unit run-time settings (not synced):
+
+| Setting | Options | HA entity |
+|---|---|---|
+| Role (`role`) | `receiver` (follows the time source, default) / `base` (the clock of this group, broadcasts over ESP-NOW); the old names `node` / `master` still work | Role |
+| Time source (`source`, for receivers) | `hotspot` (phone hotspot beacon, default) / `espnow` (base) / `auto` (listens for the hotspot and the base in the same window, hotspot first; not yet tested on hardware) / `wifi` (any connected AP, for example a router) | Time Source |
+
+- Changing either one is stored in this unit's flash and **reboots automatically after 1 second** to apply (log: "Role: base (applied after restart)", "Time source: espnow (applied after restart)"). Not synced; change each unit separately.
+- The substitutions `role` and `source` at the top of `ltc-node.yaml` are the defaults for the first boot.
+- An ESP-NOW receiver (`source: espnow`) has `power_mode` just like a hotspot receiver: while online (connected to the hotspot) it listens for the base on the hotspot's channel; in low power it listens with its own radio, using the channel learned while online, otherwise `channel:`, otherwise 1. So an ESP-NOW receiver does not need a separate YAML without `wifi:`.
+- `source: auto` and the base's hotspot backup are implemented and compiled but **not yet tested on hardware** (test items 14, 15 and 16 in [functional-tests.md](../dev/functional-tests.md)). Their behavior is described below in [Where the time comes from](#where-the-time-comes-from-auto-and-the-base).
+- Native firmware: `role` and `source` are values in the settings file (`set role base`, `save`, reboot); `set source auto` selects `auto`.
+
+### Time of day as timecode (`time_of_day`)
+
+`time_of_day: true` (default `false`; needs `time_id`; the `ltc-node.yaml` substitution `time_of_day`): the timecode equals the time of day and resets to 00:00:00:00 every day. Implemented and compiled, **not yet tested on hardware**.
+
+- How: on the hotspot timeline, **a receiver that is online (Wi-Fi connected) and has a valid system time (SNTP or HA)** compares "the start of this group" with the time of day every minute; if the deviation is more than 2 frames it changes the start to the correct value and sends it to the whole group as a sync setting, so the group moves together and stays aligned. The version number is "minutes since 1970", so it wins over the group's existing counter. A node in low power catches up in its next sync window.
+- When it triggers: first boot, hotspot restart (TSF reset to zero), crystal drift (about ±20 ppm, about 1.7 seconds per day). Log: "Timecode anchored to time of day (was off by N ms)".
+- Expected behavior: because of drift there will be a few small jumps of more than 2 frames per day, and the whole group jumps at the same time.
+- An `auto` receiver that follows the base does not anchor to the time of day itself (the base does). A base on the hotspot timeline makes the same check whenever it has `time_id`.
+- Replaces the earlier design (a linear conversion TOD = a + b·TSF, see [investigations.md](../dev/investigations.md)); it was changed to the simpler "re-anchor the start".
+
+### Hybrid (`hybrid`) state switching
+
+```
+boot ──> online (Wi-Fi, HA, web page, OTA)
+          │  30 minutes after boot, 2 minutes after the last settings change, or press "Enter Low Power"
+          ▼
+        low power (Wi-Fi off, wakes every 10 minutes to passively receive hotspot beacons, 3 seconds at most)
+          │  computer USB plugged in, "charging" detect pin high, power_mode: always_online, or reboot
+          ▼
+        online (OTA possible)
+```
+
+- **Nobody connected after boot** (`online_idle_timeout`, default `5min`, `0s` = off): after boot it goes online, and if no Home Assistant (API) client connects during this online period, it enters low power when the time is up (log "No client connected for 300 s"). Changing a setting locally during this period also counts as use. USB, the "charging" pin, OTA and `always_online` still keep it online. Purpose: when nobody uses HA, it does not have to stay online for 30 minutes at every boot. Implemented and compiled, not yet tested on hardware.
+- **Online but no Wi-Fi connection for 2 minutes** (hotspot turned off, moved away): it does not wait for `online_timeout` and enters low power directly to sync (log "No Wi-Fi connection for 120 s", followed by the normal "Entering low-power mode"). This rule applies to all hybrid receivers, including ESP-NOW receivers. The stay-online conditions (USB, charging, OTA, `always_online`) still take priority.
+
+- Set Wi-Fi to the **phone hotspot** (2.4 GHz), the same one for all nodes. While online the node receives beacons on the hotspot's channel, and in low power it receives the same hotspot, so both modes use one time base and the LTC output is never interrupted.
+- First Wi-Fi setup: like an Athom plug, use ESPHome's improv (USB) or the fallback hotspot the node opens itself (captive portal; `ap: {}` in the YAML has no ssid, so the name is ESPHome's default, which includes the device name).
+- It does not enter low power while an OTA is in progress, a computer USB is plugged in, the "charging" detect pin is high, or `power_mode: always_online`. To detect "plugged into a charger" (even without a data line), connect the XIAO's 5V pin through a 100 kΩ/100 kΩ divider to GPIO10 (D10); the YAML already has a commented-out example.
+- Every configuration with `wifi:` (`ltc-node.yaml`) needs `api: reboot_timeout: 0s` and `wifi: reboot_timeout: 0s` (the template sets them; leaving them out is rejected by the config check). Otherwise, when Wi-Fi is off, no HA client connects on set, or the hotspot disappears for a while, ESPHome reboots by default after 15 minutes and the LTC is interrupted.
+
+### Battery protection
+
+Needs `battery_pin` (already wired on the carrier PCB). Implemented and compiled, **not yet tested on hardware**. Purpose: a lithium battery without its own protection circuit is damaged by deep discharge, so the unit shuts itself down when the voltage is too low.
+
+- **Warning** (`low_battery_warning`, default 3.5 V, `0` = off): below this voltage, the HA "Low Battery" binary sensor (optional, YAML `low_battery:`) turns on and the log shows "Low battery: X V"; it clears only when the voltage returns to the warning voltage plus 0.1 V or more.
+- **Shutdown** (`low_battery_cutoff`, default 3.3 V, `0` = off): after 3 consecutive readings below it (5 seconds apart), the log shows "Battery X V below Y V: LTC off, deep sleep (charge, then power cycle)", then it stops the LTC and the LED, sets all output pins to high impedance, runs ESPHome's shutdown hooks and enters deep sleep with no wake-up source. Only reset or reconnecting power (after charging) wakes it.
+- **Not applied** when: a computer USB (USB-Serial-JTAG) is plugged in, the "charging" detect pin is high, or the reading is below 0.5 V (treated as no battery connected).
+- The battery is read every 60 seconds normally, and every 5 seconds while a low reading is being confirmed.
+- Config check: the warning voltage must be greater than or equal to the cutoff voltage; both must be `0` or 2.5–4.5 V; `low_battery:` needs `battery_pin`.
+
+### Settings sync: change one, all follow
+
+Change one of the following settings on **any online node** (in HA or its web page) and every other node in the same `sync_group` changes with it, including nodes in low power (within one sync interval at most, also for `power_mode: low_power`):
+
+| Synced setting | HA entity |
+|---|---|
+| Frame rate | Frame Rate |
+| Restart timing from start_timecode | Jam Timecode (button) |
+| Sync interval | Resync Interval |
+| Online time after power-on | Online Time After Power-on |
+
+- An online node broadcasts its settings once per second over ESP-NOW on the hotspot channel; a node in low power receives them passively in its sync window and **still only receives, never sends**.
+- Each change adds 1 to the version number and the newest version wins; settings are kept in flash and survive a reboot. The values in the YAML are only the defaults for the first boot; once a synced item has received a setting from another node, the synced value is used and overrides the value in that node's YAML. To return to the YAML value, press "Reset Synced Settings" and reboot. Note: as long as another online node in the group keeps broadcasting a newer setting, the node is synced back after the reboot, so either reset the whole group together or take the other nodes offline first.
+- Do not change fps or jam during a shoot: the moment each unit applies it can differ by up to one sync interval.
+- At least one node must be online to send settings (within the first 30 minutes after boot, or the one with USB plugged in or set to `power_mode: always_online`).
+
+## Where the time comes from (`auto` and the base)
+
+> Implemented and compiled, **not yet tested on hardware**.
+
+> The behavior below is written into the code and compiles, but has **not been tested on hardware** (see items 14–16 in [functional-tests.md](../dev/functional-tests.md) for the test items). The receiver's `source: auto` is optional and the default is still `hotspot`; the default will not change until the hardware tests pass. An ESP-NOW receiver has `power_mode` just like a hotspot receiver: while online it listens for the base on the hotspot's channel; in low power it listens with its own radio (the channel learned while online, otherwise `channel:`, otherwise 1).
+
+- **Receiver (`source: auto`)**: every sync window listens for both the phone hotspot's beacon (TSF) and the base's ESP-NOW broadcast.
+  - If a hotspot beacon is received in the window, that window uses only the hotspot; the base is used only when there is no hotspot.
+  - The timeline follows the source: hotspot → this group's synced settings (`start_timecode` / the synced start, fps); base → what the base broadcasts. Switching between the two makes the timecode jump once.
+  - Channel when there is no hotspot: the channel of the last hotspot, otherwise `channel:`, otherwise 1. While following the base, it scans for the hotspot only every 6th sync window (one scan takes about 2 seconds).
+  - When it switches, the log shows "Time source: following the hotspot" or "Time source: following the base (ESP-NOW)".
+  - Sync State: before the first sync it shows "waiting for hotspot or base"; in free-run, if it is currently following the base, the string ends with ", base".
+  - The "Time Source" drop-down in HA has the extra choice `auto`. The native firmware uses `set source auto`; with no hotspot name set, `auto` simply follows the base.
+  - If neither can be heard → it keeps running on the frequency and temperature compensation it has learned (existing behavior).
+- **Base (`role: base`)**:
+  - With a hotspot (ESPHome: Wi-Fi connected to the hotspot; or found by name with its own radio) → it disciplines its own clock to the hotspot's timeline (runs sync windows like a receiver, ESP-NOW broadcasts continue as usual) and broadcasts using the hotspot time; it remembers the hotspot name and channel. Receivers following the base and receivers following the hotspot are on the same timeline. On the hotspot timeline the base takes part in settings sync (an fps it changes is stored and synced, and Jam restarts the whole group); if `time_id` (SNTP) is set, the base anchors this group's start to the local time of day, then checks every minute and re-anchors when the deviation is more than 2 frames (see [usage.md](../manual/usage.md#time-of-day-as-timecode-time_of_day); log "Timecode anchored to time of day (was off by N ms)").
+  - Hotspot later disappears → free-run along the hotspot timeline, no timecode jump.
+  - Never saw a hotspot after boot → it acts as its own clock (as before) and broadcasts on the last hotspot's channel (otherwise `channel:`, otherwise 1).
+  - ESPHome base with no Wi-Fi connection for 30 seconds → turns off the Wi-Fi component (a scanning Wi-Fi keeps changing channels) and broadcasts with its own radio (log "Base: no Wi-Fi for 30 s, broadcasting on channel N"); after that it passively scans for the hotspot by name every 60 seconds (broadcast pauses for about 2 seconds). When found → ESPHome reconnects (log "Base: hotspot found, reconnecting"; Home Assistant comes back too); the native firmware follows the hotspot on its own radio.
+  - The first switch from its own clock to the hotspot timeline: the base's LTC output pauses until the first sync window succeeds (about 12 seconds) and the whole group jumps once (log "Base: following the hotspot timeline (receivers jump once)"; there is only ever one timeline; confirmed by the user on 2026-12-07), and receivers re-pair automatically (new broadcast session).
+  - With no hotspot name at all (not set and not learned) → it never scans and behaves as the original master (`examples/ltc-master.yaml` is exactly this now).
+  - Sync State of a base: "base, own clock" / "base, hotspot timeline" / "base, hotspot lost, free-run" (formerly "master"); the `log_stats` line is "stats: <state>, tc …".
+  - Native firmware: `role` and `source` are values in the settings file (`set role base`, `save`, reboot).
+- Known limitation: when a receiver can hear the hotspot but the base cannot (and the base has never seen the hotspot since boot), the group is split into two timelines until the base finds the hotspot; place the base where it can receive the hotspot.
+
+## Two ways to use it
+
+- **Phone mode**: N receivers plus a phone with its hotspot on. An iPhone may shut down the hotspot when no device is connected: keep the phone on the hotspot screen, or set one receiver's Power Mode to `always_online`.
+- **Base mode**: N receivers plus one base; with a phone hotspot the base is a backup, without a phone the base is the clock. For reference audio use a base with line-in.
+
+## On set: using ESP-NOW
+
+Without a phone, use ESP-NOW: on the receivers, select "Time Source" `espnow` in HA (or `source: espnow` in the YAML). For the base, set Role to `base` in `ltc-node.yaml` (connected to Home Assistant; once SNTP is connected, the timecode matches the local time of day; with a hotspot it follows the hotspot, without one it is its own clock, see [models.md](../dev/models.md); not yet tested on hardware), or flash [`examples/ltc-master.yaml`](../../examples/ltc-master.yaml) (no hotspot, fixed channel, no Wi-Fi, an original ESP32 also works; kept as an example until the hardware tests pass). To let a receiver switch between hotspot and base automatically, select Time Source `auto` (not yet tested on hardware). The former `examples/ltc-node-espnow.yaml` and `examples/ltc-master-wifi.yaml` were removed (2026-12-07).
