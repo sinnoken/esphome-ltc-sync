@@ -39,14 +39,14 @@ A LiPo cell without its own protection circuit is damaged by deep discharge. The
 
 ## Two versions
 
-| | Bare XIAO | Carrier board `hw-carrier-v0.5` (current; v0.4 is the same without the audio footprints) |
+| | Bare XIAO | Carrier board `hw-carrier-revA` (Rev A) |
 |---|---|---|
-| Board profile | [`boards/xiao-esp32c3-bare.json`](../../boards/xiao-esp32c3-bare.json) | [`boards/xiao-esp32c3-carrier-v0.5.json`](../../boards/xiao-esp32c3-carrier-v0.5.json) (v0.4: [`…-v0.4.json`](../../boards/xiao-esp32c3-carrier-v0.4.json), same pins) |
+| Board profile | [`boards/xiao-esp32c3-bare.json`](../../boards/xiao-esp32c3-bare.json) | [`boards/xiao-esp32c3-carrier-revA.json`](../../boards/xiao-esp32c3-carrier-revA.json) |
 | LTC output | GPIO5 straight into a **line** input | mic / line taps, DC-blocked (below) |
 | Mic passthrough, battery reading, lock LED, USB detect | no | yes |
-| Audio reference track (GPIO7) | wire it yourself | footprints on v0.5, not fitted (fit 6 parts to use it) |
+| Audio reference track (GPIO7) | wire it yourself | footprints on Rev A, not fitted (fit 6 parts to use it) |
 | Use | development, functional tests, recorder line inputs | cameras and recorders in the field |
-| Wiring diagram | [wiring-xiao-esp32c3-bare.png](../img/wiring-xiao-esp32c3-bare.png) | [wiring-xiao-esp32c3-carrier-v0.5.png](../img/wiring-xiao-esp32c3-carrier-v0.5.png) (v0.4: [png](../img/wiring-xiao-esp32c3-carrier-v0.4.png)) |
+| Wiring diagram | [wiring-xiao-esp32c3-bare.png](../img/wiring-xiao-esp32c3-bare.png) | [wiring-xiao-esp32c3-carrier-revA.png](../img/wiring-xiao-esp32c3-carrier-revA.png) |
 | Details | below | below and [hardware/README.md](../../hardware/README.md) |
 
 Each hardware version has its own board profile and its own complete wiring diagram (`docs/img/wiring-<profile>.png`); a new version adds both, old ones stay.
@@ -72,9 +72,9 @@ Each hardware version has its own board profile and its own complete wiring diag
 
 ## Wiring: carrier board
 
-![Carrier board hw-carrier-v0.5 wiring (profile xiao-esp32c3-carrier-v0.5)](../img/wiring-xiao-esp32c3-carrier-v0.5.png)
+![Carrier board hw-carrier-revA wiring (profile xiao-esp32c3-carrier-revA)](../img/wiring-xiao-esp32c3-carrier-revA.png)
 
-The complete board as built by [`hardware/pcb/ltc_node_pcb.py`](../../hardware/pcb/ltc_node_pcb.py): output stage, mic passthrough, battery switch, battery divider, LED and USB detection. GPIO7 (audio reference output) goes to the audio reference track network (R10–R12, C3–C5), whose footprints are on v0.5 but **not fitted**: unfitted, R12 is open and the Ring line is the plain mic passthrough, as on v0.4 (which has no GPIO7 connection at all; [its diagram](../img/wiring-xiao-esp32c3-carrier-v0.4.png)). The output stage and passthrough are explained in detail below; layout, parts and ordering are in [hardware/README.md](../../hardware/README.md).
+The complete board as built by [`hardware/pcb/ltc_node_pcb.py`](../../hardware/pcb/ltc_node_pcb.py): output stage, mic passthrough, battery switch, battery divider, LED and USB detection. GPIO7 (audio reference output) goes to the audio reference track network (R10–R12, C3–C5), whose footprints are on Rev A but **not fitted**: unfitted, R12 is open and the Ring line is the plain mic passthrough. The output stage and passthrough are explained in detail below; layout, parts and ordering are in [hardware/README.md](../../hardware/README.md).
 
 ## LTC output wiring
 
@@ -112,7 +112,7 @@ Key points:
 - The camera's plug-in power still reaches the microphone through the Ring; the 1 µF DC-blocking capacitor on the Tip blocks it.
 - There are **no active components at all** in the microphone path, so the microphone still records if the ESP32 fails or loses power.
 - **In low-power mode the node only receives and never transmits**: passive scan, passive beacon reception, and ESP-NOW settings are also received passively. So there is no phone-style "tick-tick-tick" transmit interference. ⚠️ The hybrid version connects to Wi-Fi and transmits **while online** (the 30 minutes after boot, or while USB is plugged in; if it cannot connect to Wi-Fi for 2 minutes it enters low-power mode by itself). Before recording, confirm it has entered low-power mode (the device becomes offline / unavailable in HA, or the serial log shows `Entering low-power mode`), or set `power_mode: low_power` in `ltc-node.yaml` (does not go online after boot; it goes online once to learn the name only if it does not yet know the AP name). ⚠️ With `power_mode: always_online` it is also always online and always transmitting. Other possible noise sources:
-  1. **Receive current of the sync window** (a jump from 15 to 85 mA): the battery floats and is grounded at only one point, so the current does not flow through the Sleeve (assumption: the v0.4 PCB uses a ground pour for all GND, not a single point, so this is unverified; see #25) and the effect should be small in theory. If you can hear it in a hardware test, change to `resync_interval: 0s` so the radio never turns on again after calibration.
+  1. **Receive current of the sync window** (a jump from 15 to 85 mA): the battery floats and is grounded at only one point, so the current does not flow through the Sleeve (assumption: the Rev A PCB uses a ground pour for all GND, not a single point, so this is unverified; see #25) and the effect should be small in theory. If you can hear it in a hardware test, change to `resync_interval: 0s` so the radio never turns on again after calibration.
   2. **LTC crosstalk into the R channel**: keep the LTC level low (about -30 to -20 dBFS on the camera is enough to decode), and use C2 (22 nF) to slow the edges and reduce high-frequency harmonics.
   3. **CPU clock noise**: keep the audio cable short, use shielded cable, and if needed put a ferrite bead on the output cable.
 - Use a plastic enclosure (the antenna must be exposed); if needed, put copper foil on the inside of the audio section and connect it to the Sleeve.

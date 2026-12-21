@@ -274,17 +274,14 @@ def xiao(d, pins, top, bottom, x=0.0, width=5.2, name="Seeed XIAO\nESP32C3",
     return out
 
 
-def pcb_netlist(rev, path=PCB):
-    """Parts and nets of carrier board version rev ("v0.4", "v0.5"), read from the PCB
-    generator's source (ast only, so shapely is not needed): top-level statements, with
-    `if AUDIO_FOOTPRINTS:` blocks taken only from v0.5 on. Returns ({ref: value}, {net: [ref.pin]})."""
-    audio = rev != "v0.4"
+def pcb_netlist(path=PCB):
+    """Parts and nets of the carrier board, read from the PCB generator's source
+    (ast only, so shapely is not needed): its top-level statements.
+    Returns ({ref: value}, {net: [ref.pin]})."""
 
     def statements(body):
         for st in body:
-            if isinstance(st, ast.If) and getattr(st.test, "id", "") == "AUDIO_FOOTPRINTS":
-                yield from statements(st.body if audio else st.orelse)
-            elif not isinstance(st, (ast.FunctionDef, ast.ClassDef)):
+            if not isinstance(st, (ast.FunctionDef, ast.ClassDef)):
                 yield st
 
     values, pinnets = {}, {}
@@ -318,32 +315,31 @@ def pcb_netlist(rev, path=PCB):
 # The carrier diagrams below are drawn by hand from these net lists. If
 # ltc_node_pcb.py changes, the check fails: redraw, or add a new hardware
 # version with its own profile and diagram.
-CARRIER_V04_NETS = {
+# The carrier diagram below is drawn by hand from this net list. If
+# ltc_node_pcb.py changes, the check fails: redraw (or, for a new hardware
+# revision, add CARRIER_REVB_NETS, its profile and its diagram).
+CARRIER_REVA_NETS = {
+    "AUDIO_PDM": ["R10.2", "U1.6"],
+    "AUD_RC1": ["C3.2", "R10.1", "R11.2"],
+    "AUD_RC2": ["C4.2", "C5.2", "R11.1"],
+    "AUD_INJ": ["C5.1", "R12.2"],
     "BAT+": ["J3.1", "SW1.1"],
     "BSENSE": ["R8.2", "R9.1", "U1.2"],
-    "GND": ["C2.1", "D1.1", "J1.S", "J2.S", "J3.2", "R3.1", "R5.1", "R9.2", "U1.13", "U1.22"],
+    "GND": ["C2.1", "C3.1", "C4.1", "D1.1", "J1.S", "J2.S", "J3.2", "R3.1", "R5.1", "R9.2", "U1.13", "U1.22"],
     "LED_A": ["D1.2", "R7.2"],
     "LED_DRV": ["R7.1", "U1.8"],
     "LTC_LINE": ["R2.2", "U1.5"],
     "LTC_MIC": ["R1.2", "U1.4"],
     "NODE": ["C1.2", "C2.2", "R1.1", "R2.1", "R3.2"],
-    "RING": ["J1.R", "J2.R"],
+    "RING": ["J1.R", "J2.R", "R12.1"],
     "TIP_OUT": ["C1.1", "J1.T"],
     "VBAT": ["R8.1", "SW1.2", "U1.21"],
     "VBUS": ["R4.2", "U1.14"],
     "VBUS_SENSE": ["R4.1", "R5.2", "U1.11"],
 }
-# v0.5 = v0.4 + the (unfitted) audio reference track network on GPIO7 -> RING
-CARRIER_V05_NETS = {
-    **CARRIER_V04_NETS,
-    "AUDIO_PDM": ["R10.2", "U1.6"],
-    "AUD_RC1": ["C3.2", "R10.1", "R11.2"],
-    "AUD_RC2": ["C4.2", "C5.2", "R11.1"],
-    "AUD_INJ": ["C5.1", "R12.2"],
-    "GND": sorted(CARRIER_V04_NETS["GND"] + ["C3.1", "C4.1"]),
-    "RING": ["J1.R", "J2.R", "R12.1"],
-}
-CARRIER_NETS = {"v0.4": CARRIER_V04_NETS, "v0.5": CARRIER_V05_NETS}
+
+
+CARRIER_NETS = {"A": CARRIER_REVA_NETS}
 
 
 def nice(value):
@@ -406,33 +402,27 @@ def draw_wiring_bare(path, backend):
         d.save(str(path), dpi=200) if backend == "matplotlib" else d.save(str(path))
 
 
-def draw_wiring_carrier_v04(path, backend):
-    """Carrier board hw-carrier-v0.4 (hardware/pcb/ltc_node_pcb.py --rev v0.4), profile
-    boards/xiao-esp32c3-carrier-v0.4.json: every part and net on the PCB."""
-    draw_carrier(path, backend, "v0.4")
-
-
-def draw_wiring_carrier_v05(path, backend):
-    """Carrier board hw-carrier-v0.5: v0.4 plus the unfitted audio reference track
-    network on GPIO7, profile boards/xiao-esp32c3-carrier-v0.5.json."""
-    draw_carrier(path, backend, "v0.5")
+def draw_wiring_carrier_reva(path, backend):
+    """Carrier board hw-carrier-revA (hardware/pcb/ltc_node_pcb.py), profile
+    boards/xiao-esp32c3-carrier-revA.json: every part and net on the PCB; the audio
+    reference track network on GPIO7 is footprints only (not fitted)."""
+    draw_carrier(path, backend, "A")
 
 
 def draw_carrier(path, backend, rev):
-    values, nets = pcb_netlist(rev)
+    values, nets = pcb_netlist()
     if nets != CARRIER_NETS[rev]:
-        raise SystemExit(f"{PCB.name} {rev}: nets differ from CARRIER_NETS[{rev!r}]; redraw the carrier diagram\n{nets}")
-    audio = rev != "v0.4"
-    dy = -2.0 if audio else 0.0  # room under the GPIO7 row for the audio network
+        raise SystemExit(f"{PCB.name}: nets differ from CARRIER_NETS[{rev!r}]; redraw the carrier diagram\n{nets}")
+    dy = -2.0  # room under the GPIO7 row for the audio network
     v = {k: nice(x) for k, x in values.items()}
     schemdraw.use(backend)
     with schemdraw.Drawing(show=False) as d:
         d.config(unit=2.4, fontsize=11, bgcolor="white")
         d += elm.Label().at((-8.0, 10.6)).label(
-            f"Carrier board hw-carrier-{rev}  ·  profile xiao-esp32c3-carrier-{rev}",
+            f"Carrier board hw-carrier-rev{rev} (Rev {rev})  ·  profile xiao-esp32c3-carrier-rev{rev}",
             halign="left", fontsize=14)
         d += elm.Label().at((-8.0, 9.9)).label(
-            f"nets from hardware/pcb/ltc_node_pcb.py{' --rev v0.4' if rev == 'v0.4' else ''}"
+            "nets from hardware/pcb/ltc_node_pcb.py"
             "  ·  every ground symbol is the same GND net (ground pour)",
             halign="left", valign="top")
         y5, y6, y7 = 0.0, -2.4, -6.8
@@ -483,38 +473,28 @@ def draw_carrier(path, backend, rev):
         d += elm.Label().at((xb - 0.2, (yr1 + yr2) / 2)).label(
             "RING: copper only,\ncamera plug-in power\nreaches the mic", halign="right")
 
-        if not audio:
-            # ---- GPIO7: reserved audio output, nothing on the v0.4 PCB
-            d += elm.Line().at(pins["D5  GPIO7"]).right(0.8)
-            d += elm.Dot(open=True)
-            d += elm.Label().at((1.2, y7)).label(
-                "audio reference track output (audio_pin, optional)\n"
-                "v0.4 PCB: pad NOT connected, no parts.  The planned passive network\n"
-                "(not fitted unless audio is used): docs/dev/audio-reference.md",
-                halign="left")
-        else:
-            # ---- GPIO7: audio reference track (PDM) -> 2 RC stages -> 1 uF -> 470k -> RING, NOT fitted
-            d += elm.Line().at(pins["D5  GPIO7"]).right(0.8)
-            d += elm.Resistor().right().label(f"R10 {v['R10']}")
-            a1 = elm.Dot()
-            d += a1
-            d += elm.Capacitor().down().at(a1.center).label(f"C3 {v['C3']}", loc="bottom")
-            d += elm.Ground()
-            d += elm.Resistor().right().at(a1.center).label(f"R11 {v['R11']}")
-            a2 = elm.Dot()
-            d += a2
-            d += elm.Capacitor().down().at(a2.center).label(f"C4 {v['C4']}", loc="bottom")
-            d += elm.Ground()
-            d += elm.Capacitor().right().at(a2.center).label(f"C5 {v['C5']}")
-            d += elm.Resistor().right().label(f"R12 {v['R12']}")
-            d += elm.Line().up().toy(yr1)
-            d += elm.Line().right().tox(xb)
-            d += elm.Dot()
-            d += elm.Label().at((a2.center[0] + 2.2, y7 - 1.0)).label(
-                "audio reference track (audio_pin, optional): footprints only,\n"
-                "R10–R12 and C3–C5 NOT fitted (do-not-place); fit them to use audio.\n"
-                "Unfitted: R12 is open, Ring = plain mic passthrough (as v0.4).\n"
-                "Circuit: docs/dev/audio-reference.md", halign="left", valign="top")
+        # ---- GPIO7: audio reference track (PDM) -> 2 RC stages -> 1 uF -> 470k -> RING, NOT fitted
+        d += elm.Line().at(pins["D5  GPIO7"]).right(0.8)
+        d += elm.Resistor().right().label(f"R10 {v['R10']}")
+        a1 = elm.Dot()
+        d += a1
+        d += elm.Capacitor().down().at(a1.center).label(f"C3 {v['C3']}", loc="bottom")
+        d += elm.Ground()
+        d += elm.Resistor().right().at(a1.center).label(f"R11 {v['R11']}")
+        a2 = elm.Dot()
+        d += a2
+        d += elm.Capacitor().down().at(a2.center).label(f"C4 {v['C4']}", loc="bottom")
+        d += elm.Ground()
+        d += elm.Capacitor().right().at(a2.center).label(f"C5 {v['C5']}")
+        d += elm.Resistor().right().label(f"R12 {v['R12']}")
+        d += elm.Line().up().toy(yr1)
+        d += elm.Line().right().tox(xb)
+        d += elm.Dot()
+        d += elm.Label().at((a2.center[0] + 2.2, y7 - 1.0)).label(
+            "audio reference track (audio_pin, optional): footprints only,\n"
+            "R10–R12 and C3–C5 NOT fitted (do-not-place); fit them to use audio.\n"
+            "Unfitted: R12 is open, Ring = plain mic passthrough.\n"
+            "Circuit: docs/dev/audio-reference.md", halign="left", valign="top")
 
         # ---- battery divider VBAT/2 -> GPIO3
         xd = 4.4
@@ -566,13 +546,13 @@ def draw_carrier(path, backend, rev):
         d += elm.Line().at(pins["BAT− pad\n(under module)"]).right(0.8)
         d += elm.Ground()
 
-        unused = "D0 GPIO2, D2 GPIO4, " + ("" if audio else "D5 GPIO7, ") + "D6 GPIO21, D8 GPIO8, D9 GPIO9, 3V3"
+        unused = "D0 GPIO2, D2 GPIO4, " + "D6 GPIO21, D8 GPIO8, D9 GPIO9, 3V3"
         d += elm.Label().at((-8.0, -26.6 + dy)).label(
             "mic : only GPIO5 drives, GPIO6 high-impedance → ≈ 15 mV p-p into the camera mic input\n"
             "line: only GPIO6 drives, GPIO5 high-impedance → ≈ 0.6 V p-p (≈ -10 dBV)\n"
             "SW1 sits between the battery and the XIAO charger: charging needs SW1 ON. Check the battery's +/− before plugging in.\n"
             f"Unused XIAO pins: {unused}.\n"
-            f"Profile boards/xiao-esp32c3-carrier-{rev}.json: pin 5, line_pin 6, led_pin 20, battery_pin 3 (divider 2.0), audio_pin 7.",
+            f"Profile boards/xiao-esp32c3-carrier-rev{rev}.json: pin 5, line_pin 6, led_pin 20, battery_pin 3 (divider 2.0), audio_pin 7.",
             halign="left", valign="top")
         d.save(str(path), dpi=200) if backend == "matplotlib" else d.save(str(path))
 
@@ -673,8 +653,7 @@ def main():
         # one complete diagram per board profile (boards/<profile>.json); a new
         # hardware version adds a new entry, old ones stay
         ("wiring-xiao-esp32c3-bare", draw_wiring_bare),
-        ("wiring-xiao-esp32c3-carrier-v0.4", draw_wiring_carrier_v04),
-        ("wiring-xiao-esp32c3-carrier-v0.5", draw_wiring_carrier_v05),
+        ("wiring-xiao-esp32c3-carrier-revA", draw_wiring_carrier_reva),
         ("wiring-esp32-c6-zero", draw_wiring_c6zero),
         ("wiring-xiao-esp32c3-base-pcm1808", draw_wiring_base_pcm1808),
     ):

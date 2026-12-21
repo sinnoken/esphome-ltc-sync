@@ -27,9 +27,9 @@ Together: KiCAD-MCP-Server (mixelpixx) lets the AI operate KiCad directly; combi
 - Extended parts cost extra in JLCPCB assembly (a feeder-change fee for each part type), so prefer Basic parts.
 - They are all third-party projects; data and APIs may break when JLCPCB changes; if something fails, first check whether the project is still maintained.
 
-## Parts to check before ordering for this project (carrier board v0.4)
+## Parts to check before ordering for this project (carrier board Rev A)
 
-JLCPCB assembly (`hardware/pcb/out/bom_jlcpcb.csv`, all 0603):
+JLCPCB assembly (`hardware/pcb/out/revA/bom_jlcpcb.csv`, all 0603):
 
 | Part number | Content | Position | To check |
 |---|---|---|---|
@@ -42,7 +42,7 @@ JLCPCB assembly (`hardware/pcb/out/bom_jlcpcb.csv`, all 0603):
 | C25803 | 100 kΩ | R4, R5 | stock, Basic / Extended |
 | C23138 | 330 Ω | R7 | stock, Basic / Extended |
 
-Hand-soldered (`hardware/pcb/out/bom_handsolder.csv`):
+Hand-soldered (`hardware/pcb/out/revA/bom_handsolder.csv`):
 
 | Part number | Content | To check |
 |---|---|---|

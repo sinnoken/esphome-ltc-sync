@@ -36,7 +36,7 @@ Implementation, builds (CI / local Mac), and host tests are all ✅ unless noted
 | Audio reference track step 1: host-side `audio_core.h` (`test_audio`: phase converges within 1 sample, redundancy recovers 97 % at 5 % packet loss) | — step 2 puts it on the device |
 | Audio reference track step 2: firmware (option `audio`; base sends an SBC test signal, receiver outputs PDM on GPIO7) | ⬜ AU1–AU4 |
 | mic / line software switch; `tools/ltc_compare.py` | ⬜ |
-| Carrier board PCB v0.4 (JLCPCB files, optional) / 3D-printed enclosure (optional) | ⬜ not prototyped / not test printed |
+| Carrier board PCB Rev A (JLCPCB files, optional) / 3D-printed enclosure (optional) | ⬜ not prototyped / not test printed |
 
 ## Test baseline (main-line LTC, tentative)
 

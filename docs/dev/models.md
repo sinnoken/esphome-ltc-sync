@@ -6,7 +6,7 @@
 
 | Model | What it is | Made of |
 |---|---|---|
-| **Receiver** | Mounted on each camera / recorder, outputs LTC (reference audio later) | XIAO ESP32C3 + U.FL antenna + carrier board: LTC output (mic / line), microphone passthrough, battery, LED, USB and battery detection; the passive parts for the reference audio (R channel, 6 parts) have footprints on the v0.5 PCB but are **not fitted** (fit them to use audio), see #24 |
+| **Receiver** | Mounted on each camera / recorder, outputs LTC (reference audio later) | XIAO ESP32C3 + U.FL antenna + carrier board: LTC output (mic / line), microphone passthrough, battery, LED, USB and battery detection; the passive parts for the reference audio (R channel, 6 parts) have footprints on the Rev A PCB but are **not fitted** (fit them to use audio), see #24 |
 | **Base** | Placed at the center of the venue, broadcasts the time (reference audio later); permanently powered | Time broadcast only: any ESP32, no carrier board. Reference audio broadcast: XIAO ESP32C3 + line-in (I2S ADC module or S3 USB host, decided when audio is implemented) |
 
 Only the receiver needs a PCB; all receivers use the same board.
@@ -56,7 +56,7 @@ Both firmwares use the same sync group hash and ESP-NOW packets, so they interop
 ## Releases
 
 - **Firmware is split by chip**: features, roles, power modes and pins are all configuration, so firmware files depend only on the chip. Each `v*` tag's Release attaches `ltc-node-<platform>-<chip>-<tag>` files (platform: `esphome`, `idf`), plus two ESP Web Tools manifests. Currently only `esp32c3`; S3, classic ESP32 and others are added when there is hardware, and adding a chip takes one line in each of the two matrices in `release.yml` (the manifest and the Release notes follow automatically).
-- **Hardware is released separately**: PCB and enclosure use `hw-*` tags (for example `hw-carrier-v0.5`); run *Actions → Hardware release* by hand, which attaches `<tag>-pcb.zip` and `<tag>-enclosure.zip`, and the notes give the matching board profile and the minimum firmware version.
+- **Hardware is released separately**: PCB and enclosure use `hw-*` tags (for example `hw-carrier-revA`); run *Actions → Hardware release* by hand, which attaches `<tag>-pcb.zip` and `<tag>-enclosure.zip`, and the notes give the matching board profile and the minimum firmware version.
 - **Board profiles connect the two**: the JSON files in [`boards/`](../../boards/README.md) are partial profiles of the pins and on-board features. A hardware revision (pin change) adds a new profile and does not need a firmware rebuild.
 - **Files, flashing and updating** (user-facing): see [manual/flashing.md](../manual/flashing.md).
 - **Pins use board profiles**: the JSON in [`boards/`](../../boards/README.md) holds only pins and on-board features (`pin`, `line_pin`, `pps_pin`, `led_pin`, `battery_pin`, `battery_divider`); the native build loads them with `import`, the ESPHome build changes the substitutions of `ltc-node.yaml`. The default is the carrier board.
