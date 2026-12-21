@@ -65,9 +65,8 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   audio_rx_ = cfg_.audio == ltc_params::Audio::ON && cfg_.role == Role::RECEIVER;
 
   // timebase defaults from YAML, possibly replaced by synced settings
-  shared_rate_ = rate_;
   base_origin_ = -(int64_t) llround((double) cfg_.start_frames * ltc_core::frame_period_us(rate_));
-  shared_origin_ = base_origin_;
+  set_origin_(OriginSource::START, base_origin_);
   tod_.on = cfg_.time_of_day;
   tod_.offset_min = cfg_.utc_offset_min;
   load_settings_();

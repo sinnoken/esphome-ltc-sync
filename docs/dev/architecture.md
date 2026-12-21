@@ -321,27 +321,40 @@ The pairer's `session_changed_` flag (`take_session_changed()`, `core.h:661-665`
 
 `shared_origin_` is the network time of timecode 00:00:00:00 (net = AP TSF on the AP timeline, or the base's local µs on its own clock). It feeds the engine through `TIMEBASE` events and `follow_()`, the base's beacons (`radio.cpp:280`), and `tod_check_()`.
 
-The seven writers (current lines):
+Since #48 there is one writer: `set_origin_(OriginSource src, int64_t origin)` (`settings.cpp`, after `apply_settings_`). Every former write site calls it with its source; the function holds the precedence rule that is not a caller guard, the `lock_` section (with `shared_rate_`, `own_origin_`, `session_`), `time_anchored_`, and the event to the task. The W-numbers below are kept as the source names used in the diagrams.
 
-| # | Line | Function | Writes | Who / when |
-|---|---|---|---|---|
-| W1 | `dev.cpp:61` | `start()` | `base_origin_` = `-start_frames * frame period` (timecode = `start_timecode` at net 0) | everyone at boot |
-| W2 | `sched.cpp:290` | `base_timebase_()` | `tod_origin(local now, time of day)` | base on its own clock, `tod_.on`, `!time_anchored_`, host time valid; once per anchoring |
-| W3 | `sched.cpp:326` | `jam()` | `net + base_origin_` (net = local µs; the AP-time case with `base_on_ap_` was removed in #56); new `session_` | base on its own clock, and not (`tod_.on` and time valid) |
-| W4 | `sched.cpp:465` | `base_own_clock_()` | `own_origin_` (the base's origin before it started to follow) | base after 3 failed first windows |
-| W5 | `sched.cpp:506` | `base_start_tsf_()` | `settings_.rev > 0 ? settings_.origin : base_origin_` | base starting to follow the AP |
-| W6 | `settings.cpp:43` | `apply_settings_()` | `s.origin`, except a base on its own clock | boot restore (`load_settings_`), adopting a newer packet (`settings_loop_`), every local change (`local_change_`: Jam, fps, resync, online time, ToD, `tod_check_`) |
-| ~~W7~~ | `status.cpp:221` | `tod_check_()` | ~~`origin + diff` (re-anchored to the time of day)~~ | ~~base on the AP timeline without settings sync enabled~~ **Removed (#56).** a base on the AP timeline always goes through the settings (W6) |
+| # | Source | Caller | New origin | Who / when | Also written | Posted to the task |
+|---|---|---|---|---|---|---|
+| W1 | `START` | `start()` | `base_origin_` = `-start_frames * frame period` (timecode = `start_timecode` at net 0) | everyone at boot, before `load_settings_()` | `shared_rate_ = rate_` | nothing (`q_` does not exist yet; `start()` posts the first `TIMEBASE` later, reading `shared_origin_`) |
+| W2 | `TOD_OWN` | `base_timebase_()` | `tod_origin(local now, time of day)` | base on its own clock, `tod_.on`, `!time_anchored_`, host time valid; once per anchoring | `time_anchored_ = true` | `TIMEBASE` |
+| W3 | `JAM_OWN` | `jam()` | `net + base_origin_` (net = local µs) | base on its own clock, and not (`tod_.on` and time valid) | new `session_` (same `lock_` section); `time_anchored_ = false` | `TIMEBASE` |
+| W4 | `OWN_CLOCK` | `base_own_clock_()` | `own_origin_` (the base's origin before it started to follow) | base after 3 failed first windows | `time_anchored_ = false` | `BASE_OWN`, then `TIMEBASE` |
+| W5 | `AP_FOLLOW` | `base_start_tsf_()` | `settings_.rev > 0 ? settings_.origin : base_origin_` | base starting to follow the AP (`base_on_ap_` already true) | `own_origin_ = ` old origin; `shared_rate_ = rate_`; `time_anchored_ = false` | `BASE_FOLLOW` carrying the timebase |
+| W6 | `SETTINGS` | `apply_settings_()` | `s.origin`; **kept** on a base on its own clock (only the rate is taken) | boot restore (`load_settings_`), adopting a newer packet (`settings_loop_`), every local change (`local_change_`: Jam, fps, resync, online time, ToD, `tod_check_`) | `shared_rate_ = rate_` | `TIMEBASE` if the rate or (not kept) the origin differs from the previous `settings_`; called before `settings_ = s` |
+| ~~W7~~ | — | ~~`tod_check_()`~~ | — | **Removed (#56).** a base on the AP timeline always goes through the settings (W6) | | |
+
+`grep 'shared_origin_ =' components/ltc_gen/ltc_device*.cpp` finds only the line in `set_origin_()`.
+
+Precedence (who may replace whom); the guards that decide whether a source runs stay with the callers (`role`, `base_on_ap_`, `settings_enabled_()`, `time_anchored_`, `settings_newer()`):
+
+| Current origin → | replaced by |
+|---|---|
+| start_timecode (W1) | any other source |
+| group settings (W6), receiver or base on the AP timeline | a newer group revision (W6: higher rev, tie → higher author; local changes rev + 1; `tod_check_` raises rev to the UNIX minute); a base leaving the AP (W4) |
+| base own clock (W2, W3, W4) | W2 (once per `time_anchored_ == false`), W3 (Jam), W5 (start following); **never** by W6 (`set_origin_` keeps it, only the rate changes) |
+| base following the AP (W5) | W6 (settings sync, always on), W4 (3 failed first windows: back to `own_origin_`) |
+
+Every arrow is one `set_origin_()` call with the target state's source.
 
 ```mermaid
 stateDiagram-v2
     [*] --> StartTc
-    state "start_timecode (W1)" as StartTc
-    state "Group settings (W6)" as Group
-    state "Base own clock, ToD (W2)" as BaseTod
-    state "Base Jam without sync (W3)" as BaseJam
-    state "Base follows, group origin (W5)" as BaseFollow
-    state "Base back on own origin (W4)" as BaseOwn
+    state "start_timecode (W1 START)" as StartTc
+    state "Group settings (W6 SETTINGS)" as Group
+    state "Base own clock, ToD (W2 TOD_OWN)" as BaseTod
+    state "Base Jam without sync (W3 JAM_OWN)" as BaseJam
+    state "Base follows, group origin (W5 AP_FOLLOW)" as BaseFollow
+    state "Base back on own origin (W4 OWN_CLOCK)" as BaseOwn
     StartTc --> Group : receiver or following base, rev above 0 restored, adopted or local change
     Group --> Group : newer rev wins, tie by author
     StartTc --> BaseTod : base, time_of_day on, time valid
@@ -353,6 +366,9 @@ stateDiagram-v2
     BaseJam --> BaseFollow : base_start_tsf_
     BaseFollow --> Group : settings sync (always on)
     BaseFollow --> BaseOwn : 3 failed first windows
+    Group --> BaseOwn : base, 3 failed first windows
+    BaseOwn --> BaseJam : base Jam
+    BaseOwn --> BaseFollow : base_start_tsf_
     BaseOwn --> BaseTod : time_anchored_ cleared, ToD on
 ```
 
@@ -377,8 +393,8 @@ Inputs and precedence:
 | time_of_day + UTC offset | group setting in `SettingsPacket::reserved` (`core.h:714-758`); `set_time_of_day()` / `set_utc_offset()` → `set_tod_()` (`settings.cpp:182-207`); adopted with `tod_adopt()` (old firmware's 0 keeps the local value) | as settings |
 | ToD anchoring, receiver | `tod_check_()` every 60 s when online receiver with settings enabled, not following a base, host Wi-Fi connected, time valid, net time valid; if more than 2 frames off → `local_change_()`, then rev raised to at least UNIX minutes (`tod_revision`, `core.h:786-789`) and saved again (`status.cpp:198-235`) | wins over manual revisions lower than the current UNIX minute |
 | ToD anchoring, base following | same check (`status.cpp:200`), through the settings (W7 removed in #56) | as above |
-| ToD anchoring, base own clock | W2, once per `time_anchored_ == false` (cleared by `jam` `sched.cpp:321`, `base_own_clock_` `:469`, `base_start_tsf_` `:511`, `tod_changed_` `settings.cpp:178`) | overrides start_timecode and Jam on the own clock |
-| Base own clock vs group settings | `apply_settings_()` keeps a base's own-clock origin (`settings.cpp:38-43`); a base on its own clock does not run `settings_loop_()` at all (`settings_enabled_()` needs `base_on_ap_`, `dev.h:384`) | own clock never takes the group's origin |
+| ToD anchoring, base own clock | W2, once per `time_anchored_ == false` (cleared by `jam()` before its ToD return, `set_origin_()` for W3 / W4 / W5, `tod_changed_()`) | overrides start_timecode and Jam on the own clock |
+| Base own clock vs group settings | `set_origin_(SETTINGS, …)` keeps a base's own-clock origin; a base on its own clock does not run `settings_loop_()` at all (`settings_enabled_()` needs `base_on_ap_`, `dev.h:384`) | own clock never takes the group's origin |
 
 Persistence:
 
@@ -421,7 +437,7 @@ Boolean and enum state (`dev.h`). "loop" = main loop, including runtime API call
 | `win_state_` (enum) | sync window IDLE / OPEN / CLOSING | `node_schedule_` | `node_schedule_`, `power_manager_`, `base_manager_` |
 | `ever_synced_` | first window succeeded (since boot or since the base started to follow) | `node_schedule_`, `base_start_tsf_` | `node_schedule_`, `power_manager_`, `go_low_power_` |
 | `sync_now_` | open a window now | `sync_now()`, `node_schedule_` | `node_schedule_` |
-| `time_anchored_` | base own clock anchored to the time of day | `base_timebase_`, `jam`, `base_own_clock_`, `base_start_tsf_`, `tod_changed_` | `base_timebase_` |
+| `time_anchored_` | base own clock anchored to the time of day | `set_origin_` (W2 true; W3, W4, W5 false), `jam` (before the ToD re-anchor return), `tod_changed_` | `base_timebase_` |
 | `started_` | `start()` succeeded | `start` | `start`, `loop` |
 | `wifi_off_pending_` | hybrid booted to low power: disable the host's Wi-Fi once | `start`, `loop` | `loop` |
 | `following_` (enum, task) | auto: what the last good window followed | `follow_` | task, `follow_` |
@@ -449,6 +465,8 @@ Boolean and enum state (`dev.h`). "loop" = main loop, including runtime API call
 | `inbox_flag_` (lock) | a settings packet waits | `receive_settings_`, `settings_loop_` | `settings_loop_` |
 | `jam_pending_` (lock) | the task computed a Jam origin | task `JAM`, `settings_loop_` | `settings_loop_` |
 | `espnow_online_` | receiver: ESP-NOW up on the host's connection | `espnow_online_start_/stop_` | same, `settings_loop_` |
+
+Timebase values (lock): `shared_origin_`, `shared_rate_`, `own_origin_` are written only by `set_origin_()` (#48); `session_` by `start()`, `set_origin_()` (W3) and the task (`BASE_FOLLOW`, `BASE_OWN`); see §2c.
 
 Counters that act as state: `base_fail_` (failed first windows of a base), `rearm_` (auto re-arms), `scan_skip_` (auto scan every 6th window), `low_count_` (low readings), `led_state_`, `pending_level_` (task), `session_` (timeline id), `last_probe_ms_` (0 = never probed).
 

@@ -31,31 +31,95 @@ void LtcDevice::load_settings_() {
 }
 
 void LtcDevice::apply_settings_(const ltc_core::SettingsPacket &s, bool save) {
-  bool tb_changed = s.rate != settings_.rate || s.origin != settings_.origin;
   rate_ = (Rate) s.rate;
   resync_ms_ = s.resync_ms;
   online_timeout_ms_ = s.online_ms;
-  // a base on its own clock keeps its own origin (the group's is on the AP timeline)
-  bool own_clock = cfg_.role == Role::BASE && !base_on_ap_;
-  if (own_clock) tb_changed = s.rate != settings_.rate;
-  portENTER_CRITICAL(&lock_);
-  shared_rate_ = rate_;
-  if (!own_clock) shared_origin_ = s.origin;
-  int64_t origin = shared_origin_;
-  portEXIT_CRITICAL(&lock_);
+  // before settings_ = s: set_origin_ compares with the previous settings
+  set_origin_(OriginSource::SETTINGS, s.origin);
   // time_of_day + UTC offset: the packet's, or ours if it comes from older firmware
   ltc_core::TodSettings t = ltc_core::tod_adopt(s.reserved, tod_);
   settings_ = s;
   settings_.reserved = ltc_core::tod_encode(t);
   tod_changed_(t);
   if (save && store_->save(ltc_params::keys::SETTINGS, settings_)) store_->flush();  // a power switch has no shutdown hook
-  if (tb_changed && q_ != nullptr) {
-    Event e = {};
-    e.type = Event::TIMEBASE;
-    e.local_us = origin + cfg_.output_offset_us;
-    e.value = (double) (int) rate_;
-    post_(e);
+}
+
+// ---------------------------------------------------------------------------
+// timecode origin (#48)
+// ---------------------------------------------------------------------------
+// shared_origin_ is the net time of timecode 00:00:00:00 (net = AP TSF on the
+// AP timeline, the base's local us on its own clock). This is its only
+// writer. Who may replace it:
+//
+//   source     caller               new origin                            applies when
+//   START      start()              start_timecode (base_origin_)         boot, before load_settings_
+//   SETTINGS   apply_settings_()    the group's (restored rev > 0,        not on a base on its own clock
+//                                   adopted newer rev / author, or a      (the group's origin is on the AP
+//                                   local change: Jam, tod_check_, ...)   timeline): rate only
+//   TOD_OWN    base_timebase_()     time of day                           base on its own clock, once per
+//                                                                         anchoring (time_anchored_)
+//   JAM_OWN    jam()                now + start_timecode, new session_    base on its own clock, ToD off
+//                                                                         or no valid time
+//   OWN_CLOCK  base_own_clock_()    own_origin_ (before it followed)      base gives up on the AP
+//   AP_FOLLOW  base_start_tsf_()    the group's: settings_.origin if      base starts following the AP;
+//                                   rev > 0, else start_timecode          own_origin_ keeps the old one
+//
+// Which of these may run is decided by the callers' guards (role, base_on_ap_,
+// settings_enabled_(), time_anchored_, settings_newer()); the one rule kept
+// here is SETTINGS not touching a base's own-clock origin.
+//
+// Side effects, all here: the write (with shared_rate_, own_origin_,
+// session_) is one lock_ section; time_anchored_ (loop-owned) for the base
+// sources; then the event to the task: TIMEBASE (SETTINGS only if rate or
+// origin changed), OWN_CLOCK first BASE_OWN, AP_FOLLOW BASE_FOLLOW carrying
+// the timebase, START none (start() posts the first TIMEBASE once the task
+// runs). Nothing is saved here: SETTINGS is saved and broadcast by
+// apply_settings_() / settings_loop_(); the base's own-clock origins are
+// never saved. Base beacons carry shared_origin_ (send_beacon_).
+void LtcDevice::set_origin_(OriginSource src, int64_t origin) {
+  // a base on its own clock keeps its own origin (the group's is on the AP timeline)
+  bool keep = src == OriginSource::SETTINGS && cfg_.role == Role::BASE && !base_on_ap_;
+  // SETTINGS: called before settings_ = s, so settings_ still holds the previous ones
+  bool changed = src != OriginSource::SETTINGS || (uint8_t) rate_ != settings_.rate ||
+                 (!keep && origin != settings_.origin);
+  portENTER_CRITICAL(&lock_);
+  switch (src) {
+    case OriginSource::JAM_OWN:
+      session_ = esp_random();  // a new own timeline: receivers re-pair
+      break;
+    case OriginSource::OWN_CLOCK:
+      origin = own_origin_;
+      break;
+    case OriginSource::AP_FOLLOW:
+      own_origin_ = shared_origin_;
+      origin = settings_.rev > 0 ? settings_.origin : base_origin_;
+      break;
+    default:
+      break;
   }
+  if (!keep) shared_origin_ = origin;
+  if (src == OriginSource::START || src == OriginSource::SETTINGS || src == OriginSource::AP_FOLLOW)
+    shared_rate_ = rate_;
+  Rate r = shared_rate_;
+  int64_t o = shared_origin_;
+  portEXIT_CRITICAL(&lock_);
+
+  if (src == OriginSource::TOD_OWN) time_anchored_ = true;
+  if (src == OriginSource::JAM_OWN || src == OriginSource::OWN_CLOCK || src == OriginSource::AP_FOLLOW)
+    time_anchored_ = false;
+
+  if (src == OriginSource::START || !changed) return;
+  Event e = {};
+  if (src == OriginSource::OWN_CLOCK) {
+    e.type = Event::BASE_OWN;
+    post_(e);
+    e = {};
+  }
+  // AP_FOLLOW: the timebase comes with the switch, so the output restarts on it directly
+  e.type = src == OriginSource::AP_FOLLOW ? Event::BASE_FOLLOW : Event::TIMEBASE;
+  e.local_us = o + cfg_.output_offset_us;
+  e.value = (double) (int) r;
+  post_(e);
 }
 
 void LtcDevice::local_change_(ltc_core::SettingsPacket s, uint32_t min_rev) {

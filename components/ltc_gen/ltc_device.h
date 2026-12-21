@@ -187,6 +187,10 @@ class LtcDevice : private ltc_audio::Link {
   void battery_check_(float v);
   void low_battery_shutdown_();
   void tod_check_();  // timecode = time of day on the AP timeline (synced origin)
+  // the one writer of shared_origin_ (#48): precedence and side effects per
+  // source in ltc_device_settings.cpp
+  enum class OriginSource : uint8_t { START, SETTINGS, TOD_OWN, JAM_OWN, OWN_CLOCK, AP_FOLLOW };
+  void set_origin_(OriginSource src, int64_t origin = 0);
 
   // audio reference track (ltc_audio.h): the device is its Link
   bool net_time(int64_t local_us, double *net_us, double *rate) override;
@@ -283,7 +287,7 @@ class LtcDevice : private ltc_audio::Link {
   bool model_learned_{false};
   int window_result_{0};  // 0 pending, 1 ok, -1 failed
   ltc_core::Rate shared_rate_{ltc_core::Rate::FPS_30};
-  int64_t shared_origin_{0};
+  int64_t shared_origin_{0};  // written only by set_origin_() (#48)
   int64_t base_origin_{0};  // origin from start_timecode, kept in µs across fps changes
   uint32_t session_{0};
   uint32_t seq_{0};
