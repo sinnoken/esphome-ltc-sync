@@ -254,21 +254,23 @@ def box(d, x0, y0, x1, y1, title=None, dashed=False, title_loc="top"):
             d += elm.Label().at((x0 + 0.3, max(y0, y1) - 0.3)).label(title, halign="left", valign="top")
 
 
-def xiao(d, pins, top, bottom, x=0.0, width=5.2):
-    """XIAO ESP32C3 as a box whose right edge is x; pins: [(y, label)] on that edge.
-    U.FL antenna drawn on top, USB-C noted on the left. Returns {label: (x, y)}."""
+def xiao(d, pins, top, bottom, x=0.0, width=5.2, name="Seeed XIAO\nESP32C3",
+         antenna="U.FL antenna\nREQUIRED (none on the board)", usb="USB-C\npower in\n+ charging\n+ serial log"):
+    """A board (default XIAO ESP32C3) as a box whose right edge is x; pins: [(y, label)] on
+    that edge. Antenna drawn on top (antenna=None: none), USB-C noted on the left.
+    Returns {label: (x, y)}."""
     box(d, x - width, top, x, bottom)
-    d += elm.Label().at((x - width / 2, top - 0.5)).label("Seeed XIAO\nESP32C3", valign="top", fontsize=12)
+    d += elm.Label().at((x - width / 2, top - 0.5)).label(name, valign="top", fontsize=12)
     out = {}
     for y, label in pins:
         d += elm.Dot(open=True).at((x, y))
         d += elm.Label().at((x - 0.25, y)).label(label, halign="right")
         out[label] = (x, y)
-    ax = x - width + 1.0
-    d += elm.Line().at((ax, top)).up(0.8)
-    d += elm.Antenna().label("U.FL antenna\nREQUIRED (none on the board)", loc="right", ofst=(0.3, 0))
-    d += elm.Label().at((x - width - 0.3, (top + bottom) / 2)).label(
-        "USB-C\npower in\n+ charging\n+ serial log", halign="right")
+    if antenna:
+        ax = x - width + 1.0
+        d += elm.Line().at((ax, top)).up(0.8)
+        d += elm.Antenna().label(antenna, loc="right", ofst=(0.3, 0))
+    d += elm.Label().at((x - width - 0.3, (top + bottom) / 2)).label(usb, halign="right")
     return out
 
 
@@ -510,6 +512,80 @@ def draw_wiring_carrier_v04(path, backend):
             halign="left", valign="top")
         d.save(str(path), dpi=200) if backend == "matplotlib" else d.save(str(path))
 
+def draw_wiring_c6zero(path, backend):
+    """PLANNED (#42): Waveshare ESP32-C6-Zero, bare. Pins from Waveshare's pinout image
+    (wiki File:ESP32-C6-Zero_Pin.png). Proposed assignment avoids the strapping pins
+    GPIO8/9/15 and the USB pins GPIO12/13; the firmware does not support this board yet."""
+    schemdraw.use(backend)
+    with schemdraw.Drawing(show=False) as d:
+        d.config(unit=2.4, fontsize=11, bgcolor="white")
+        d += elm.Label().at((-7.5, 5.6)).label(
+            "PLANNED, not supported yet (#42): Waveshare ESP32-C6-Zero, bare",
+            halign="left", fontsize=14)
+        d += elm.Label().at((-7.5, 4.9)).label(
+            "pin numbers from Waveshare's pinout; the GPIO assignment is a proposal", halign="left")
+        pins = xiao(d, [(0.0, "GP18"), (-1.6, "GND"), (-3.4, "GP19"), (-5.0, "GP20"), (-6.8, "GP8")],
+                    top=1.4, bottom=-8.4, name="Waveshare\nESP32-C6-Zero",
+                    antenna="on-board ceramic antenna\n(no U.FL)", usb="USB-C\npower in\n+ serial log\n(no battery charger)")
+        xj = 7.0
+        d += elm.Line().at(pins["GP18"]).right().tox(xj)
+        d += elm.Label().at((1.2, 0.35)).label("LTC, 3.3 V p-p (proposed pin)", halign="left", valign="bottom")
+        d += elm.Line().at(pins["GND"]).right().tox(xj)
+        jack(d, xj, [(0.0, "Tip", "LTC"), (-1.6, "Sleeve", "GND")],
+             "3.5 mm plug → recorder / PC  LINE input")
+        d += elm.Label().at((0.6, -3.4)).label("line tap (proposed): not connected on a bare board", halign="left")
+        d += elm.Line().at(pins["GP20"]).right(1.2)
+        d += elm.Dot(open=True)
+        d += elm.Label().at((1.6, -5.0)).label("audio reference track output (proposed, optional)", halign="left")
+        d += elm.Label().at((0.6, -6.8)).label(
+            "on-board WS2812 RGB LED (DIN = GP8, nothing to wire):\nthe lock LED needs a WS2812 driver (RMT), not yet written",
+            halign="left")
+        d += elm.Label().at((-7.5, -9.6)).label(
+            "LINE inputs only. NEVER a camera MIC input or anything with plug-in power.\n"
+            "Do not use GP8 / GP9 (BOOT) / GP15 (strapping) or GP12 / GP13 (USB) for LTC.\n"
+            "Chip / flash: the wiki says ESP32-C6FH4 (4 MB), the product page ESP32-C6FH8 (8 MB): check the marking.\n"
+            "No battery charger, no battery divider: low_battery_cutoff: 0, low_battery_warning: 0.",
+            halign="left", valign="top")
+        d.save(str(path), dpi=200) if backend == "matplotlib" else d.save(str(path))
+
+
+def draw_wiring_base_pcm1808(path, backend):
+    """PLANNED (#43): base = bare XIAO ESP32C3 + PCM1808 I2S ADC module (line-in capture).
+    The module has its own crystal and is the I2S master (48 kHz, 24 bit, 256 Fs); the C3
+    receives as I2S slave. Proposed pins; the firmware does not capture audio yet."""
+    schemdraw.use(backend)
+    with schemdraw.Drawing(show=False) as d:
+        d.config(unit=2.4, fontsize=11, bgcolor="white")
+        d += elm.Label().at((-7.5, 5.6)).label(
+            "PLANNED, not supported yet (#43): base = XIAO ESP32C3 + PCM1808 I2S ADC module (line-in)",
+            halign="left", fontsize=14)
+        d += elm.Label().at((-7.5, 4.9)).label(
+            "module = I2S master with its own crystal (48 kHz / 24 bit / 256 Fs); C3 = I2S slave receiver; proposed pins",
+            halign="left")
+        ys = {"BCK": 0.0, "LRCK": -1.6, "DATA": -3.2, "GND": -4.8, "5V": -6.4}
+        pins = xiao(d, [(ys["BCK"], "D2  GPIO4"), (ys["LRCK"], "D5  GPIO7"), (ys["DATA"], "D10  GPIO10"),
+                        (ys["GND"], "GND"), (ys["5V"], "5V")],
+                    top=1.4, bottom=-8.0, usb="USB-C\npower in\n(base: always\npowered)\n+ serial log")
+        xm = 8.0
+        for (src, name, note) in [("D2  GPIO4", "BCK", "out"), ("D5  GPIO7", "LRCK", "out"),
+                                  ("D10  GPIO10", "DATA", "out"), ("GND", "GND", ""),
+                                  ("5V", "5V pad", "(+ near USB) — or the module's USB-C, not both")]:
+            d += elm.Line().at(pins[src]).right().tox(xm)
+            d += elm.Dot(open=True).label(f"{name}  {note}" if note else name, loc="right", ofst=(0.15, 0))
+        d += elm.Dot(open=True).at((xm, 1.6)).label("MCK  out: not connected (slave needs no MCLK)",
+                                                     loc="right", ofst=(0.15, 0))
+        box(d, xm - 0.4, 2.4, xm + 10.4, -7.2, title="PCM1808 module (I2S master, own crystal)", dashed=True)
+        d += elm.Label().at((xm + 4.0, -8.2)).label(
+            "3.5 mm stereo line in ← mixer / recorder line out\n(max 3 Vpp: consumer -10 dBV fits; pro +4 dBu needs a pad)",
+            halign="center", valign="top")
+        d += elm.Label().at((-7.5, -10.2)).label(
+            "The ADC clock is independent of the base's clock (tens of ppm): the base must measure the capture rate\n"
+            "and resample or time-stamp (like DacClock on the receiver).  Avoid the strapping pins GPIO2 / 8 / 9.\n"
+            "On a base GPIO7 is free (bases do not play the reference track). Optional: LTC on D3, lock LED on D7 as on the bare board.",
+            halign="left", valign="top")
+        d.save(str(path), dpi=200) if backend == "matplotlib" else d.save(str(path))
+
+
 def flatten_white(path):
     """schemdraw's matplotlib backend saves a transparent PNG; put it on white
     so it stays readable in dark mode."""
@@ -534,6 +610,8 @@ def main():
         # hardware version adds a new entry, old ones stay
         ("wiring-xiao-esp32c3-bare", draw_wiring_bare),
         ("wiring-xiao-esp32c3-carrier-v0.4", draw_wiring_carrier_v04),
+        ("wiring-esp32-c6-zero", draw_wiring_c6zero),
+        ("wiring-xiao-esp32c3-base-pcm1808", draw_wiring_base_pcm1808),
     ):
         if only and name not in only:
             continue
