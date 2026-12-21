@@ -31,10 +31,10 @@ For the next session: follow this section in order; details are in the sections 
 - Latest main is 8c2e1a9 (fix the audio base cutting the stream every minute), all four CI jobs pass.
 - All known clear bugs are fixed.
 - 2026-12-21 cleanup (the user decided to do it before hardware verification; behavior unchanged): `ltc_device.cpp` was split by function into 5 .cpp files + `ltc_device_priv.h` (pure move, line-by-line comparison shows nothing added or dropped; the local ESPHome `ltc-node.yaml` and the native IDF both build, 0 warnings). Docs: design decisions moved to docs/decisions.md, investigations to docs/investigations.md, power estimates to docs/power.md, test baseline to docs/accuracy.md, raw 2026-12-06 hardware test records to docs/test-results/2026-12-06.md. The rc1 hardware verification will cover this split too.
-- The R2b tool in `test/hw/espnow_bench` (25f0f94) has **not been compiled yet**. It is not in CI; run `esphome compile bw-tx-phy.yaml` and `bw-rx.yaml` on the Mac.
+- The R2b tool in `test/hw/espnow_bench` compiles (2026-12-21, 0 warnings; #1 closed).
 
 **Phase 1: before going to hardware (no hardware needed)**
-1. Compile the R2b tool on the Mac (see above); fix any errors. (#1)
+1. ~~Compile the R2b tool on the Mac~~: done 2026-12-21 (#1).
 2. Decide whether to do A1 before hardware. A1 adds a `sync_group` hash to ESP-NOW beacon and audio packets.
    - Nature: a feature gap (today only the settings packet is grouped; with two bases on the same channel, a node switches between them).
    - It changes the packet format and bumps the version number, so old and new firmware cannot be mixed; if it is to be done, do it before hardware, otherwise tests must be repeated.
