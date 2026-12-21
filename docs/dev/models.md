@@ -18,7 +18,7 @@ Only the receiver needs a PCB; all receivers use the same board.
 | Setting | Options | Description |
 |---|---|---|
 | Role (`role`) | `receiver` (default) / `base`; the old names `node` / `master` still work | See "Where the time comes from" below. Per unit, not synced; the "Role" drop-down in HA; the YAML value is the default for the first boot; a change is stored in this unit's flash and applied by an automatic reboot after 1 second |
-| Time source (`source`, receivers only) | `ap` (default) / `auto` (AP first, base when there is no AP; not yet tested on hardware, so the default is still `ap`). Merged in #56: `espnow` → `auto`, `wifi` → `ap` + `power_mode: always_online` (old values accepted) | Per unit, not synced; the "Time Source" drop-down in HA (hidden on a base; `source:` on a base is rejected in YAML); a change also reboots to apply |
+| Time source (`source`, receivers only) | `auto` (default since #10: AP first, base when there is no AP; not yet tested on hardware) / `ap`. Merged in #56: `espnow` → `auto`, `wifi` → `ap` + `power_mode: always_online` (old values accepted) | Per unit, not synced; the "Time Source" drop-down in HA (hidden on a base; `source:` on a base is rejected in YAML); a change also reboots to apply |
 | Power (`power_mode`) | `hybrid` (default: online for N minutes after boot, then low power, default 30 min) / `always_online` (always online) / `low_power` (never online) | Replaces the old hybrid, online and low-power-only versions; per unit, not synced, the "Power Mode" drop-down in HA |
 | Output level | mic / line | Per unit, not synced |
 | fps, sync interval, online time | — | Synced across the group (settings sync is always on, #56) |

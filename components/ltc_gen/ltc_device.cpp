@@ -52,6 +52,10 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
     }
   }
   if (store_->load(ltc_params::keys::AUDIO, &rec) && rec <= 1) cfg_.audio = (ltc_params::Audio) rec;
+  // A base has no time source: keep the receiver-only auto paths (AP wins a
+  // window, following a base) off, also when the default (#10) or a source
+  // saved as a receiver before a role change is auto. The saved value stays.
+  if (cfg_.role == Role::BASE) cfg_.source = Source::AP;
   const char *err = ltc_params::validate(cfg_);
   if (err == nullptr && hw_.pin < 0) err = "no LTC output pin";
   if (err != nullptr) {

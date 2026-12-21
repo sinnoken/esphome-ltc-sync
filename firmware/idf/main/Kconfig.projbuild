@@ -18,7 +18,7 @@ menu "LTC node"
     choice LTC_SOURCE
         prompt "Time source (receiver)"
         depends on LTC_ROLE_RECEIVER
-        default LTC_SOURCE_AP
+        default LTC_SOURCE_AUTO
         help
             ap: passively capture the beacons of an AP, e.g. a phone hotspot (no password needed).
             auto: the AP when it is heard, otherwise an ESP-NOW base (same window).

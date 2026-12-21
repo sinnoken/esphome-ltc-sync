@@ -27,7 +27,7 @@ static int failures = 0;
 static void test_defaults() {
   Config c;
   CHECK(validate(c) == nullptr, "defaults invalid: %s", validate(c));
-  CHECK(c.role == Role::RECEIVER && c.source == Source::AP, "role/source");
+  CHECK(c.role == Role::RECEIVER && c.source == Source::AUTO, "role/source (auto since #10)");
   CHECK(c.rate == Rate::FPS_30, "fps");
   CHECK(c.initial_window_ms == 12000 && c.window_ms == 3000, "windows");
   CHECK(c.resync_ms == 600000, "resync");

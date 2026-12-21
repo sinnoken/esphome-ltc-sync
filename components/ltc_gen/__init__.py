@@ -286,7 +286,7 @@ CONFIG_SCHEMA = cv.All(
             # first-boot default; changed at run time with set_role() ("Role" select)
             cv.Optional(CONF_ROLE, default="receiver"): cv.one_of(*ROLES, lower=True),
             cv.Optional(CONF_FPS, default="30"): _fps,
-            # receiver's time source (default ap), first-boot default; set_source()
+            # receiver's time source (default auto, #10), first-boot default; set_source()
             # ("Time Source" select). Not allowed on a base.
             cv.Optional(CONF_SOURCE): cv.one_of(*SOURCES, lower=True),
             # the "Time Source" select: hidden from Home Assistant on a base
@@ -410,7 +410,7 @@ def _final_validate(config):
     if CONF_AP_SSID in config and CONF_HOTSPOT_SSID in config:  # compat-alias
         raise cv.Invalid("use ap_ssid only (hotspot_ssid is its old name)")  # compat-alias
     if not _is_base(config):
-        source = config.get(CONF_SOURCE, "ap")
+        source = config.get(CONF_SOURCE, "auto")
         if source == "wifi" and "wifi" not in full:  # compat-alias
             raise cv.Invalid("ltc_gen source: wifi needs the 'wifi:' component (connect to the AP / router)")
         if source in ("ap", "hotspot") and "wifi" not in full and CONF_AP_SSID not in config and CONF_HOTSPOT_SSID not in config:  # compat-alias
@@ -482,7 +482,7 @@ async def to_code(config):
     cg.add(var.set_role(ROLES[config[CONF_ROLE]]))
     rate = FPS[config[CONF_FPS]]
     cg.add(var.set_rate(rate))
-    cg.add(var.set_source(SOURCES[config.get(CONF_SOURCE, "ap")]))
+    cg.add(var.set_source(SOURCES[config.get(CONF_SOURCE, "auto")]))
     if CONF_TIME_SOURCE_SELECT in config:
         sel = await cg.get_variable(config[CONF_TIME_SOURCE_SELECT])
         cg.add(var.set_source_select(sel))

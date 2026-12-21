@@ -69,7 +69,7 @@ The old `ltc-node-lowpower.yaml` (low-power-only) and `ltc-node-online.yaml` (on
 | Setting | Options | HA entity |
 |---|---|---|
 | Role (`role`) | `receiver` (follows the time source, default) / `base` (the clock of this group, broadcasts over ESP-NOW); the old names `node` / `master` still work | Role |
-| Time source (`source`, receivers only) | `ap` (AP beacons, default) / `auto` (listens for the AP and the base in the same window, AP first; not yet tested on hardware). Old values: `espnow` = `auto`, `wifi` = `ap` + `power_mode: always_online` | Time Source (not shown on a base) |
+| Time source (`source`, receivers only) | `auto` (default since #10: listens for the AP and the base in the same window, AP first; not yet tested on hardware) / `ap` (AP beacons only). Old values: `espnow` = `auto`, `wifi` = `ap` + `power_mode: always_online` | Time Source (not shown on a base) |
 
 - Changing either one is stored in this unit's flash and **reboots automatically after 1 second** to apply (log: "Role: base (applied after restart)", "Time source: auto (applied after restart)"). Not synced; change each unit separately. A unit that saved `espnow` or `wifi` with an older firmware loads it as `auto`, or as `ap` with power mode `always_online` (log "Saved time source 'wifi' is now 'ap' with power mode always_online").
 - The substitution `role` at the top of `ltc-node.yaml` is the default for the first boot. The time source has no substitution (a base must not have one): choose it in HA, or add `source: auto` under `ltc_gen:` for a receiver's first boot.
@@ -149,7 +149,7 @@ Change one of the following settings on **any online node** (in HA or its web pa
 
 > Implemented and compiled, **not yet tested on hardware**.
 
-> The behavior below is written into the code and compiles, but has **not been tested on hardware** (see items 14–16 in [functional-tests.md](../dev/functional-tests.md) for the test items). The receiver's `source: auto` is optional and the default is still `ap`; the default will not change until the hardware tests pass. `source: espnow` (only the base) was merged into `auto` (#56).
+> The behavior below is written into the code and compiles, but has **not been tested on hardware** (see items 14–16 in [functional-tests.md](../dev/functional-tests.md) for the test items). Since #10 `auto` is the receiver's default (decided on code review and the scheduler's unit tests, the switching items 14–16 having been dropped from the hardware tests); `source: ap` (or "Time Source" `ap` in HA) stays selectable. `source: espnow` (only the base) was merged into `auto` (#56).
 
 **What changed for former `espnow` receivers (#56)**:
 
@@ -184,7 +184,7 @@ Change one of the following settings on **any online node** (in HA or its web pa
 
 ## On set: using ESP-NOW
 
-Without a phone, use ESP-NOW: on the receivers, select "Time Source" `auto` in HA (or `source: auto` in the YAML; the old value `espnow` means the same). For the base, set Role to `base` in `ltc-node.yaml` (connected to Home Assistant; with the "Time of Day" switch on and SNTP connected, the timecode matches the time of day; with an AP it follows the AP, without one it is its own clock, see [models.md](../dev/models.md); not yet tested on hardware), or, without any AP, a base with `channel:` set and no AP name broadcasts on that channel by itself 30 s after boot; an original ESP32 also works (build target `esp32-base`: `python3 tools/esphome_target.py esp32-base compile` (or the same substitutions in your own copy, see [boards/README.md](../../boards/README.md#esphome-firmware))). `auto` switches between the AP and the base automatically (not yet tested on hardware). The former `examples/ltc-node-espnow.yaml` and `examples/ltc-master-wifi.yaml` were removed (2026-12-07).
+Without a phone, use ESP-NOW: receivers use `auto`, the default since #10 ("Time Source" in HA, or `source: auto` in the YAML; the old value `espnow` means the same). For the base, set Role to `base` in `ltc-node.yaml` (connected to Home Assistant; with the "Time of Day" switch on and SNTP connected, the timecode matches the time of day; with an AP it follows the AP, without one it is its own clock, see [models.md](../dev/models.md); not yet tested on hardware), or, without any AP, a base with `channel:` set and no AP name broadcasts on that channel by itself 30 s after boot; an original ESP32 also works (build target `esp32-base`: `python3 tools/esphome_target.py esp32-base compile` (or the same substitutions in your own copy, see [boards/README.md](../../boards/README.md#esphome-firmware))). `auto` switches between the AP and the base automatically (not yet tested on hardware). The former `examples/ltc-node-espnow.yaml` and `examples/ltc-master-wifi.yaml` were removed (2026-12-07).
 
 ## Known limitations
 

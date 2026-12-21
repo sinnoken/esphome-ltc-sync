@@ -12,10 +12,10 @@ const char *settings_from_kconfig(ltc_params::Settings *out) {
 #else
   c.role = Role::RECEIVER;
 #endif
-#if defined(CONFIG_LTC_SOURCE_AUTO) || defined(CONFIG_LTC_SOURCE_ESPNOW)  // espnow: old name of auto (#56)
-  c.source = Source::AUTO;
-#else
+#if defined(CONFIG_LTC_SOURCE_AP)
   c.source = Source::AP;
+#else  // auto (the default, #10), or espnow: its old name (#56)
+  c.source = Source::AUTO;
 #endif
   c.ap_ssid = CONFIG_LTC_AP_SSID;
   c.channel = (uint8_t) CONFIG_LTC_CHANNEL;

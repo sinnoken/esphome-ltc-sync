@@ -55,7 +55,7 @@ enum class Scope : uint8_t { BUILD, SYNCED, NODE, BOARD };
 struct Config {
   // what this device is
   Role role = Role::RECEIVER;
-  Source source = Source::AP;
+  Source source = Source::AUTO;  // NODE, first-boot default (#10: auto; ap stays selectable)
   // radio / sync
   std::string ap_ssid;           // "" = learn the one connected to while online
   uint8_t channel = 0;                // 0 = scan for the AP; ESP-NOW: 1..13

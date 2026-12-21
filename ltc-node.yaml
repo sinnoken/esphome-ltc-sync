@@ -29,8 +29,8 @@ substitutions:
   ltc_source: "github://sinnoken/esphome-ltc-sync@main"
   # Role (first-boot defaults; "Role" / "Time Source" in HA, saved per node)
   role: receiver                # receiver | base (base: the group's clock over ESP-NOW)
-  # Time source (receiver only): ap (default) or auto, chosen in HA ("Time Source"). A base has
-  # none; to set a receiver's first-boot default here, add `source: auto` under ltc_gen below.
+  # Time source (receiver only): auto (default: the AP, else a base) or ap, chosen in HA ("Time Source").
+  # A base has none; to set a receiver's first-boot default here, add `source: ap` under ltc_gen below.
   # Power
   power_mode: hybrid            # first-boot default: hybrid | low_power | always_online ("Power Mode" in HA)
   online_timeout: "30min"       # hybrid: stay online this long after power-on (group setting, first-boot default)
