@@ -348,8 +348,9 @@ def draw_wiring_bare(path, backend):
         d += elm.Label().at((-7.5, 5.2)).label(
             "Bare XIAO ESP32C3, no carrier board  ·  profile xiao-esp32c3-bare",
             halign="left", fontsize=14)
-        pins = xiao(d, [(0.0, "D3  GPIO5"), (-1.6, "GND"), (-3.4, "D4  GPIO6"), (-5.0, "D5  GPIO7")],
-                    top=1.4, bottom=-6.0)
+        pins = xiao(d, [(0.0, "D3  GPIO5"), (-1.6, "GND"), (-3.4, "D4  GPIO6"), (-5.0, "D5  GPIO7"),
+                        (-6.8, "D7  GPIO20")],
+                    top=1.4, bottom=-8.4)
         xj = 7.0
         d += elm.Line().at(pins["D3  GPIO5"]).right().tox(xj)
         d += elm.Label().at((1.2, 0.35)).label("LTC, 3.3 V p-p", halign="left", valign="bottom")
@@ -361,11 +362,19 @@ def draw_wiring_bare(path, backend):
         d += elm.Dot(open=True)
         d += elm.Label().at((1.6, -5.0)).label(
             "audio reference track output (optional, see audio test);\nnothing connected for LTC", halign="left")
-        d += elm.Label().at((-7.5, -7.4)).label(
+        # optional lock LED (same as the carrier board): D7 -> 330 ohm -> LED -> GND
+        d += elm.Line().at(pins["D7  GPIO20"]).right(0.8)
+        d += elm.Resistor().right().label("330 Ω")
+        d += elm.LED().right().label("LED", loc="bottom")
+        d += elm.Line().right(0.6)
+        d += elm.Ground()
+        d += elm.Label().at((8.4, -6.8)).label(
+            "optional lock LED (the C3 has no user LED);\nESPHome: led_pin GPIO20 is the default;\nnative with the bare profile: set led_pin 20", halign="left")
+        d += elm.Label().at((-7.5, -9.6)).label(
             "LINE inputs only. NEVER a camera MIC input or anything with plug-in power:\n"
             "its 2–5 V bias would be driven into the GPIO (use the carrier board for cameras).\n"
             "No battery divider: set low_battery_cutoff: 0 and low_battery_warning: 0 under ltc_gen:.\n"
-            "No LED, no USB detect pin, no mic passthrough.  Profile: boards/xiao-esp32c3-bare.json.",
+            "No USB detect pin, no mic passthrough; the lock LED on D7 is optional.  Profile: boards/xiao-esp32c3-bare.json.",
             halign="left", valign="top")
         d.save(str(path), dpi=200) if backend == "matplotlib" else d.save(str(path))
 

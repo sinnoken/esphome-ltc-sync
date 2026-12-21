@@ -60,6 +60,7 @@ Each hardware version has its own board profile and its own complete wiring diag
 | GND | — | Sleeve |
 | D4 | GPIO6 | nothing (the line tap exists only on the carrier board) |
 | D5 | GPIO7 | audio reference track output (optional, see the audio test); nothing for LTC |
+| D7 | GPIO20 | optional lock LED: 330 Ω in series with an LED to GND (the XIAO ESP32C3 has no user LED, only the charger's LED). ESPHome: `led_pin: GPIO20` is the default; native firmware with the bare profile: set `led_pin` to 20 |
 | U.FL | — | antenna, **required** |
 | USB-C | — | power and serial log |
 
