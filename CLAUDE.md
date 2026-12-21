@@ -83,6 +83,7 @@ After changing C++ or YAML, push to `main` so GitHub Build compiles every YAML (
   - `build.yml` (Build, slow): ESPHome compile (one per board target, `tools/esphome_target.py`) and the native ESP-IDF build (`idf-build`, `firmware/idf`). Runs when `components/`, root YAML, `firmware/`, `boards/`, `tools/esphome_target.py` or `build.yml` change.
 - The pre-push hook (`tools/local_ci.sh --changed`) runs only fast checks (host tests + `esphome config`), never a compile; skipped for docs-only changes. Full local builds are manual: `tools/local_ci.sh --full`.
 - Bundle related changes into one push; don't push many small changes in a row. Push one batch at a time; don't push again while a pre-push check or a previous push is still running.
+- Build once per batch: agents do not compile per issue or per step; after a batch of issues is merged, build once (`tools/local_ci.sh --full`), push once, wait for CI and Build once.
 - After every push that touches code, wait for the GitHub results of both CI and Build (the pre-push check does not compile) and report them; a failure gets fixed before anything else.
 - The ESPHome version is pinned by `ESPHOME_VERSION` in `ci.yml` and `build.yml` (`IDF_VERSION` in `build.yml`; `release.yml` checks they match); upgrade deliberately and record it in `docs/dev/decisions.md`.
 
