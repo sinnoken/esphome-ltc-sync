@@ -14,6 +14,7 @@ on:
       - "firmware/**"
       - "boards/**"
       - ".github/workflows/ci.yml"
+      - "!test/hw/**"   # hardware-test tools are not built in CI
   pull_request:
     paths:
       - "components/**"
@@ -24,6 +25,7 @@ on:
       - "firmware/**"
       - "boards/**"
       - ".github/workflows/ci.yml"
+      - "!test/hw/**"
   workflow_dispatch:
 
 # A newer push cancels the run that is still going.
@@ -39,7 +41,44 @@ env:
   IDF_VERSION: "v5.5.6"
 
 jobs:
+  # Which jobs this change needs: tools/ or test/ alone run only the host tests;
+  # the firmware builds run only when something they compile changed.
+  # ci.yml itself, a new branch or a manual run: everything.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      host: ${{ steps.f.outputs.host }}
+      esphome: ${{ steps.f.outputs.esphome }}
+      idf: ${{ steps.f.outputs.idf }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - id: f
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          all() { echo "host=true"; echo "esphome=true"; echo "idf=true"; }
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || ! git cat-file -e "${BASE}^{commit}" 2>/dev/null; then
+            all >> "$GITHUB_OUTPUT"; echo "run everything"; exit 0
+          fi
+          host=false; esphome=false; idf=false
+          while read -r p; do
+            case "$p" in
+              .github/workflows/ci.yml) host=true; esphome=true; idf=true ;;
+              test/hw/*) ;;
+              components/*) host=true; esphome=true; idf=true ;;
+              firmware/*) host=true; idf=true ;;
+              examples/*) esphome=true ;;
+              test/*|tools/*|boards/*) host=true ;;
+              */*) ;;
+              *.yaml) host=true; esphome=true ;;   # check_boards.py compares ltc-node.yaml with boards/
+            esac
+          done <<< "$(git diff --name-only "$BASE" "$GITHUB_SHA")"
+          printf 'host=%s\nesphome=%s\nidf=%s\n' "$host" "$esphome" "$idf" | tee -a "$GITHUB_OUTPUT"
+
   host-tests:
+    needs: changes
+    if: needs.changes.outputs.host == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -51,6 +90,8 @@ jobs:
       - run: python3 tools/check_boards.py
 
   esphome:
+    needs: changes
+    if: needs.changes.outputs.esphome == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -75,6 +116,8 @@ jobs:
           esac
 
   idf-build:
+    needs: changes
+    if: needs.changes.outputs.idf == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

@@ -54,6 +54,7 @@ if [ "$MODE" = "changed" ]; then
     while IFS= read -r p; do
       [ -n "$p" ] || continue
       case "$p" in
+        test/hw/*) continue ;;   # hardware-test tools are not built in CI
         components/*|examples/*|test/*|tools/*|"$CI_YML") relevant=1 ;;
         */*) ;;
         *.yaml) relevant=1 ;;

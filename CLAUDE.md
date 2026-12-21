@@ -71,8 +71,9 @@ After changing C++ or YAML, push to `main` so GitHub CI builds every YAML (the l
 
 ## CI
 
-- CI runs only when `components/`, root YAML, `examples/`, `test/`, `tools/`, `firmware/`, `boards/` or `ci.yml` change; documentation-only changes don't trigger it.
+- CI runs only when `components/`, root YAML, `examples/`, `test/` (not `test/hw/`), `tools/`, `firmware/`, `boards/` or `ci.yml` change; documentation-only changes don't trigger it. A `changes` job then picks the jobs: `tools/`, `test/`, `boards/` alone run only the host tests; ESPHome builds run for `components/`, YAML, `examples/`; the native build for `components/`, `firmware/`; `ci.yml` itself runs everything.
 - Bundle related changes into one push; don't push many small changes in a row (each run does 2 ESPHome firmware builds, 1 native ESP-IDF build (`idf-build`, `firmware/idf`) and 1 host-test job).
+- After every push that touches code, wait for the GitHub CI result (the local pre-push CI does not build every YAML or the native firmware) and report it; a failure gets fixed before anything else.
 - The ESPHome version is pinned by `ESPHOME_VERSION` in the workflow; upgrade deliberately and record it in `docs/dev/decisions.md`.
 
 ## Git
