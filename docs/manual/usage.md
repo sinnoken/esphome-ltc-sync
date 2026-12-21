@@ -35,6 +35,8 @@ Each receiver computes the timecode itself:
 | 2 h 15 min | 8,100,000,000 µs | 02:15:00:00 |
 
 - **No setup needed.** All receivers read the same counter, so they show the same timecode. Boot order does not matter: a receiver that starts later shows the same timecode after its first sync. There is no master among the receivers and no election; the hotspot is the only reference.
+- **Any AP works.** A phone hotspot or a router both provide a TSF. A router is the steadier reference: its TSF does not reset when you turn something off, and SNTP (time of day) is available through it.
+- **The whole group must connect to the same AP.** Each AP has its own independent TSF, so receivers on different APs show different timecodes. ESPHome fallback networks can switch the reference silently; the **Reference AP** entity (`reference_ap`, "SSID (BSSID)") shows which one is used, and the log warns "Reference AP changed" when it switches.
 - The receivers do not listen all the time: after a sync they run on their own clock and correct it at the next sync window.
 - **What the number means:** how long the hotspot has been on. For matching clips in post this is enough; the timecode only has to be the same on every camera and recorder.
 - **When to set a start:**

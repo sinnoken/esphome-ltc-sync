@@ -54,6 +54,7 @@ CONF_PHASE_ERROR = "phase_error"
 CONF_TIMECODE = "timecode"
 CONF_SOURCE = "source"
 CONF_SYNC_STATE = "sync_state"
+CONF_REFERENCE_AP = "reference_ap"
 CONF_HOTSPOT_SSID = "hotspot_ssid"
 CONF_ONLINE_TIMEOUT = "online_timeout"
 CONF_ONLINE_AFTER_CHANGE = "online_after_change"
@@ -231,6 +232,10 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_TIMECODE): text_sensor.text_sensor_schema(icon="mdi:timer-outline"),
             cv.Optional(CONF_SYNC_STATE): text_sensor.text_sensor_schema(
                 icon="mdi:sync", entity_category=ENTITY_CATEGORY_DIAGNOSTIC
+            ),
+            # the AP whose TSF is the time reference: "SSID (bssid)"
+            cv.Optional(CONF_REFERENCE_AP): text_sensor.text_sensor_schema(
+                icon="mdi:wifi", entity_category=ENTITY_CATEGORY_DIAGNOSTIC
             ),
             cv.Optional(CONF_LOCKED): binary_sensor.binary_sensor_schema(
                 icon="mdi:lock-clock", entity_category=ENTITY_CATEGORY_DIAGNOSTIC
@@ -416,6 +421,9 @@ async def to_code(config):
     if CONF_SYNC_STATE in config:
         s = await text_sensor.new_text_sensor(config[CONF_SYNC_STATE])
         cg.add(var.set_state_sensor(s))
+    if CONF_REFERENCE_AP in config:
+        s = await text_sensor.new_text_sensor(config[CONF_REFERENCE_AP])
+        cg.add(var.set_reference_ap_sensor(s))
     if CONF_LOCKED in config:
         s = await binary_sensor.new_binary_sensor(config[CONF_LOCKED])
         cg.add(var.set_locked_sensor(s))

@@ -78,6 +78,7 @@ struct Snapshot {
   uint32_t battery_readings;  // counts up with every new battery value
   bool low_battery;           // below low_battery_warning
   std::string state;  // Sync State text
+  std::string reference_ap;  // "SSID (aa:bb:cc:dd:ee:ff)", "" if unknown
 };
 
 class LtcDevice : private ltc_audio::Link {
@@ -247,6 +248,7 @@ class LtcDevice : private ltc_audio::Link {
   bool radio_ready_{false};
   bool radio_on_flag_{false};
   bool own_wifi_{true};  // false when the host's Wi-Fi stack owns the radio
+  std::string last_ref_ap_;  // for the "Reference AP changed" warning (loop only)
   uint8_t hs_bssid_[6] = {0};  // written by loop and promisc_cb_ under lock_
   volatile bool hs_bssid_known_{false};
   bool hs_channel_known_{false};

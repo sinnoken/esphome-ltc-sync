@@ -141,6 +141,8 @@ void LtcGen::publish_() {
     timecode_sensor_->publish_state(b);
   }
   if (source_sensor_ != nullptr && source_sensor_->get_state() != s.state) source_sensor_->publish_state(s.state);
+  if (reference_ap_sensor_ != nullptr && !s.reference_ap.empty() && reference_ap_sensor_->get_state() != s.reference_ap)
+    reference_ap_sensor_->publish_state(s.reference_ap);
 #endif
 #ifdef USE_BINARY_SENSOR
   if (locked_sensor_ != nullptr) locked_sensor_->publish_state(s.locked);
