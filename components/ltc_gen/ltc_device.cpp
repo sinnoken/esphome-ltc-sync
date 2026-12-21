@@ -59,6 +59,8 @@ bool LtcDevice::start(const ltc_params::Config &cfg, const Hardware &hw, ltc_par
   shared_rate_ = rate_;
   base_origin_ = -(int64_t) llround((double) cfg_.start_frames * ltc_core::frame_period_us(rate_));
   shared_origin_ = base_origin_;
+  tod_.on = cfg_.time_of_day;
+  tod_.offset_min = cfg_.utc_offset_min;
   if (settings_member_()) load_settings_();
 
   // Hybrid: a receiver whose host has Wi-Fi is online (HA, OTA) for a while

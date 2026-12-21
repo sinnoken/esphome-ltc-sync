@@ -120,7 +120,9 @@ class LtcGen : public Component {
   }
   void set_led_mode(uint8_t m) { cfg_.led_mode = (ltc_params::LedMode) m; }
   void set_online_idle(uint32_t ms) { cfg_.online_idle_ms = ms; }
-  void set_time_of_day(bool v) { cfg_.time_of_day = v; }
+  // first-boot defaults of the group settings (synced, changed at run time below)
+  void set_time_of_day_default(bool v) { cfg_.time_of_day = v; }
+  void set_utc_offset_default(int minutes) { cfg_.utc_offset_min = (int16_t) minutes; }
   void set_power_mode_default(uint8_t m) { cfg_.power_mode = (ltc_params::PowerMode) m; }
 #ifdef LTC_GEN_USE_TIME
   void set_time(time::RealTimeClock *t) { host_.time = t; }
@@ -160,6 +162,12 @@ class LtcGen : public Component {
   void set_resync_minutes(float m) { dev_.set_resync_minutes(m); }
   float get_online_minutes() const { return dev_.get_online_minutes(); }
   void set_online_minutes(float m) { dev_.set_online_minutes(m); }
+  // timecode = time of day on / off ("Time of Day" switch; off keeps the last
+  // origin) and the group's UTC offset "+08:00" ("UTC Offset" select).
+  void set_time_of_day(bool on) { dev_.set_time_of_day(on); }
+  bool get_time_of_day() const { return dev_.get_time_of_day(); }
+  bool set_utc_offset(const std::string &offset) { return dev_.set_utc_offset(offset); }
+  std::string get_utc_offset() const { return dev_.get_utc_offset(); }
   uint32_t settings_rev() const { return dev_.settings_rev(); }
   void reset_settings() { dev_.reset_settings(); }
   // Hybrid power mode, per node, saved in flash, not synced: "hybrid",

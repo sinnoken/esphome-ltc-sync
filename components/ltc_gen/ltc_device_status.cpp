@@ -186,15 +186,18 @@ void LtcDevice::low_battery_shutdown_() {
   esp_deep_sleep_start();          // no wake-up source: sleeps until reset / power cycle
 }
 
-// Timecode = time of day. A node with a valid clock (SNTP / Home Assistant)
-// on the hotspot timeline compares the group's origin with the time of day
-// every minute and, if it is off by more than 2 frames (start, hotspot TSF
-// reset, crystal drift), sets it as a synced setting: the whole group moves
-// together, so the nodes stay aligned to each other. The revision is the
-// time in minutes, so it wins over the group's counter even if it was missed.
+// Timecode = time of day (the group's time_of_day switch). A receiver online
+// with a valid clock (SNTP / Home Assistant), or a base on the hotspot
+// timeline, compares the group's origin with the time of day (UTC + the
+// group's offset) every minute and, if it is off by more than 2 frames (start,
+// hotspot TSF reset, crystal drift, offset change), sets it as a synced
+// setting: the whole group moves together, so the nodes stay aligned to each
+// other. The revision is the time in minutes, so it wins over the group's
+// counter even if it was missed.
 void LtcDevice::tod_check_() {
+  if (!tod_.on) return;
   bool base = cfg_.role == Role::MASTER && base_tsf_;
-  bool recv = cfg_.role == Role::NODE && cfg_.time_of_day && settings_enabled_() &&
+  bool recv = cfg_.role == Role::NODE && settings_enabled_() &&
               !(cfg_.source == Source::AUTO && following_shared_ == Follow::BASE) && host_->wifi_connected();
   if (!base && !recv) return;
   uint32_t now_ms = now_ms_();
@@ -205,20 +208,13 @@ void LtcDevice::tod_check_() {
   last_tod_ms_ = now_ms;
   struct timeval tv;
   gettimeofday(&tv, nullptr);
-  struct tm lt;
-  time_t secs = tv.tv_sec;
-  localtime_r(&secs, &lt);
-  int64_t tod = ((int64_t) (lt.tm_hour * 60 + lt.tm_min) * 60 + lt.tm_sec) * 1000000LL + tv.tv_usec;
-  const int64_t DAY = 86400000000LL;
+  int64_t tod = ltc_core::time_of_day_us(tv.tv_sec, (int32_t) tv.tv_usec, tod_.offset_min);
   portENTER_CRITICAL(&lock_);
   int64_t cur = shared_origin_;
   Rate r = shared_rate_;
   portEXIT_CRITICAL(&lock_);
-  int64_t diff = ((net - tod - cur) % DAY + DAY) % DAY;  // timecode wraps daily
-  if (diff > DAY / 2) diff -= DAY;
-  double frame = ltc_core::frame_period_us(r);
-  if (std::fabs((double) diff) <= 2 * frame) return;
-  int64_t origin = cur + diff;
+  int64_t origin, diff;
+  if (!ltc_core::tod_check(net, tod, cur, r, &origin, &diff)) return;
   if (!settings_enabled_()) {  // base without settings sync
     portENTER_CRITICAL(&lock_);
     shared_origin_ = origin;
@@ -232,9 +228,9 @@ void LtcDevice::tod_check_() {
     ltc_core::SettingsPacket sp = settings_;
     sp.origin = origin;
     local_change_(sp);
-    uint32_t minutes = (uint32_t) (tv.tv_sec / 60);
-    if (settings_.rev < minutes) {
-      settings_.rev = minutes;
+    uint32_t rev = ltc_core::tod_revision(settings_.rev, tv.tv_sec);
+    if (rev != settings_.rev) {
+      settings_.rev = rev;
       if (store_->save(ltc_params::keys::SETTINGS, settings_)) store_->flush();
     }
   }

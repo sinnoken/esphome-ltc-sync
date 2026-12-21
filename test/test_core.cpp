@@ -313,7 +313,186 @@ static void test_schedule() {
   CHECK(hybrid_starts_online(1800000, true), "timeout > 0: online");
 }
 
+// Group time_of_day + UTC offset in SettingsPacket::reserved, and the time-of-day anchoring math.
+static void test_tod_encoding() {
+  TodSettings t, u;
+  CHECK(!tod_decode(0, &u), "reserved 0 (older firmware) = not set");
+  for (int m = UTC_OFFSET_MIN; m <= UTC_OFFSET_MAX; m += 15)
+    for (int on = 0; on < 2; on++) {
+      t.on = on;
+      t.offset_min = m;
+      uint16_t r = tod_encode(t);
+      CHECK((r & TOD_SET) && tod_decode(r, &u) && u == t, "round trip %d %d", on, m);
+    }
+  t.on = false;
+  t.offset_min = UTC_OFFSET_MIN;
+  CHECK(tod_encode(t) != 0, "-12:00 off is not 'not set'");
+  t.offset_min = 841;
+  CHECK(tod_encode(t) == 0, "out of range -> not set");
+  t.offset_min = -721;
+  CHECK(tod_encode(t) == 0, "out of range -> not set");
+  CHECK(!tod_decode(TOD_SET | 2000, &u), "decoded offset out of range rejected");
+  t.on = true;
+  t.offset_min = 480;
+  CHECK(tod_encode(t) == (0x8000 | 0x4000 | 1200), "layout: set, on, +08:00 = 480 + 720");
+  // adopting: the packet's values, or ours for a packet from older firmware
+  TodSettings local;
+  local.on = true;
+  local.offset_min = 330;
+  TodSettings a = tod_adopt(0, local);
+  CHECK(a == local, "reserved 0 keeps the local flag and offset");
+  TodSettings g;
+  g.on = false;
+  g.offset_min = -180;
+  CHECK(tod_adopt(tod_encode(g), local) == g, "a set packet replaces both");
+  // packet size and version unchanged
+  CHECK(sizeof(SettingsPacket) == 36 && SETTINGS_VERSION == 1, "packet layout unchanged");
+}
+
+static void test_tod_math() {
+  const int64_t S = 1000000;
+  // 2026-12-21 00:00:00 UTC = 1797811200
+  const int64_t midnight = 1797811200;
+  CHECK(time_of_day_us(midnight, 0, 0) == 0, "UTC midnight");
+  CHECK(time_of_day_us(midnight, 0, 480) == 8 * 3600 * S, "+08:00 -> 08:00");
+  CHECK(time_of_day_us(midnight + 3600, 250000, -300) == 20 * 3600 * S + 250000, "-05:00 wraps back to 20:00");
+  CHECK(time_of_day_us(midnight + 16 * 3600, 0, 480) == 0, "16:00 UTC +08:00 = midnight");
+  CHECK(time_of_day_us(midnight - 1, 999999, 0) == DAY_US - 1, "last µs of the day");
+  CHECK(time_of_day_us(midnight + 13 * 3600, 0, 840) == 3 * 3600 * S, "+14:00 wraps forward");
+  CHECK(time_of_day_us(midnight, 0, 345) == (5 * 3600 + 45 * 60) * S, "+05:45");
+
+  int64_t net = 5000 * S, origin = 0, d = 0, no;
+  int64_t tod = 12 * 3600 * S;
+  // exact: origin = net - tod
+  CHECK(!tod_check(net, tod, tod_origin(net, tod), Rate::FPS_25, &no, &d) && d == 0, "anchored: no change");
+  // 2-frame threshold (25 fps: 40 ms frame)
+  origin = tod_origin(net, tod);
+  CHECK(!tod_check(net, tod, origin + 80000, Rate::FPS_25, &no, &d) && d == -80000, "2 frames off: kept");
+  CHECK(tod_check(net, tod, origin + 80001, Rate::FPS_25, &no, &d) && no == origin, "> 2 frames: re-anchored");
+  CHECK(tod_check(net, tod, origin - 100000, Rate::FPS_30, &no, &d) && no == origin && d == 100000, "behind");
+  // diff mod day: an origin a day (or days) away is the same timecode
+  CHECK(!tod_check(net, tod, origin + 3 * DAY_US + 1000, Rate::FPS_25, &no, &d) && d == -1000, "mod day");
+  // the shorter way around midnight: 23:59:59 vs 00:00:01
+  int64_t t1 = DAY_US - S;
+  int64_t o1 = tod_origin(net, 1 * S);  // timecode says 00:00:01
+  CHECK(tod_check(net, t1, o1, Rate::FPS_25, &no, &d) && d == 2 * S, "across midnight: +2 s, not -24 h");
+  CHECK(!tod_check(net, t1, no, Rate::FPS_25, &no, &d), "then anchored");
+  // half a day: folded into (-12 h, +12 h]
+  tod_check(net, 0, tod_origin(net, DAY_US / 2), Rate::FPS_25, &no, &d);
+  CHECK(d == DAY_US / 2, "12 h exactly stays +12 h");
+
+  // revision = UNIX minutes beats manual revisions
+  CHECK(tod_revision(5, midnight) == (uint32_t) (midnight / 60), "minutes win over a small counter");
+  uint32_t big = (uint32_t) (midnight / 60) + 10;
+  CHECK(tod_revision(big, midnight) == big, "never goes back");
+  SettingsPacket anchored = {}, manual = {};
+  anchored.rev = tod_revision(3, midnight);
+  manual.rev = 40;  // a node that missed the anchoring but made 40 changes
+  CHECK(settings_newer(anchored, manual), "anchoring change wins");
+}
+
+// A small model of the device's settings sync + tod_check_ (ltc_device_status.cpp):
+// two anchoring nodes with the same offset converge, a node never anchors
+// while the group's time_of_day is off.
+struct TodNode {
+  uint32_t id;
+  SettingsPacket s{};
+  TodSettings tod;
+  int anchors = 0;
+  void adopt(const SettingsPacket &p) {
+    if (p.author == id || !settings_newer(p, s)) return;
+    tod = tod_adopt(p.reserved, tod);
+    s = p;
+    s.reserved = tod_encode(tod);
+  }
+  void local_change(SettingsPacket p) {
+    p.rev = s.rev + 1;
+    p.author = id;
+    adopt_local(p);
+  }
+  void adopt_local(const SettingsPacket &p) {
+    tod = tod_adopt(p.reserved, tod);
+    s = p;
+    s.reserved = tod_encode(tod);
+  }
+  // net and utc: this node's view (clocks may differ by a few ms)
+  void check(int64_t net, int64_t utc_us) {
+    if (!tod.on) return;
+    int64_t tod_us = time_of_day_us(utc_us / 1000000, (int32_t) (utc_us % 1000000), tod.offset_min);
+    int64_t no, d;
+    if (!tod_check(net, tod_us, s.origin, (Rate) s.rate, &no, &d)) return;
+    SettingsPacket p = s;
+    p.origin = no;
+    local_change(p);
+    s.rev = tod_revision(s.rev, utc_us / 1000000);
+    anchors++;
+  }
+};
+
+static void test_tod_converge() {
+  const int64_t S = 1000000, utc0 = 1797811200LL * S + 123456;
+  TodSettings on8;
+  on8.on = true;
+  on8.offset_min = 480;
+  TodNode a, b;
+  a.id = 1;
+  b.id = 2;
+  a.tod = b.tod = on8;
+  for (TodNode *n : {&a, &b}) {
+    n->s.rate = (uint8_t) Rate::FPS_25;
+    n->s.reserved = tod_encode(n->tod);
+  }
+  // both anchor in the same minute (b's SNTP 5 ms off), then exchange packets every minute
+  for (int min = 0; min < 30; min++) {
+    int64_t net = 1000 * S + min * 60 * S, utc = utc0 + min * 60 * S;
+    a.check(net, utc);
+    b.check(net, utc + 5000);
+    SettingsPacket pa = a.s, pb = b.s;
+    a.adopt(pb);
+    b.adopt(pa);
+  }
+  CHECK(a.s.origin == b.s.origin && a.s.rev == b.s.rev && a.s.author == b.s.author, "converged on one packet");
+  CHECK(a.anchors + b.anchors <= 2, "no ping-pong (%d anchors)", a.anchors + b.anchors);
+  int64_t tc = 1000 * S + 29 * 60 * S - a.s.origin;  // timecode at the last check
+  int64_t want = time_of_day_us(utc0 / S + 29 * 60, (int32_t) (utc0 % S), 480);
+  CHECK(std::llabs(tc - want) <= 80000, "timecode = time of day +08:00");
+
+  // group time_of_day off: a node never anchors; on (adopted): it anchors
+  TodNode c;
+  c.id = 3;
+  c.tod.on = true;
+  c.tod.offset_min = 480;
+  c.s.rate = (uint8_t) Rate::FPS_25;
+  SettingsPacket off = a.s;
+  TodSettings t = on8;
+  t.on = false;
+  off.reserved = tod_encode(t);
+  off.rev += 1;
+  c.adopt(off);
+  CHECK(!c.tod.on, "group switch off adopted");
+  int64_t kept = c.s.origin;
+  c.check(5000 * S, utc0 + 3 * 3600 * S);
+  CHECK(c.anchors == 0 && c.s.origin == kept, "off: never anchors, the last origin stays");
+  SettingsPacket on = c.s;
+  on.reserved = tod_encode(on8);
+  on.rev += 1;
+  on.author = 9;
+  c.adopt(on);
+  c.check(5000 * S, utc0 + 3 * 3600 * S);
+  CHECK(c.tod.on && c.anchors == 1, "on: anchors");
+  // a packet from older firmware (reserved 0) keeps the local flag and offset
+  SettingsPacket old = c.s;
+  old.reserved = 0;
+  old.rev += 1;
+  old.author = 10;
+  c.adopt(old);
+  CHECK(c.tod == on8 && c.s.reserved == tod_encode(on8), "older firmware: local values kept and re-sent");
+}
+
 int main() {
+  test_tod_encoding();
+  test_tod_math();
+  test_tod_converge();
   test_settings();
   test_settings_edges();
   test_beacon_pairer();

@@ -274,17 +274,14 @@ void LtcDevice::go_online() {
 }
 
 void LtcDevice::master_timebase_() {
-  if (time_anchored_ || !host_->time_valid()) return;
+  if (!tod_.on || time_anchored_ || !host_->time_valid()) return;
   if (base_tsf_) return;  // on the hotspot timeline: tod_check_()
   struct timeval tv;
   gettimeofday(&tv, nullptr);
   int64_t net = esp_timer_get_time();
-  time_t secs = tv.tv_sec;
-  struct tm lt;
-  localtime_r(&secs, &lt);
-  int64_t tod = ((int64_t) (lt.tm_hour * 60 + lt.tm_min) * 60 + lt.tm_sec) * 1000000LL + tv.tv_usec;
+  int64_t tod = ltc_core::time_of_day_us(tv.tv_sec, (int32_t) tv.tv_usec, tod_.offset_min);
   portENTER_CRITICAL(&lock_);
-  shared_origin_ = net - tod;
+  shared_origin_ = ltc_core::tod_origin(net, tod);
   Rate r = shared_rate_;
   int64_t o = shared_origin_;
   portEXIT_CRITICAL(&lock_);
@@ -316,7 +313,7 @@ void LtcDevice::jam() {
     return;
   }
   time_anchored_ = false;
-  if (host_->time_valid()) return;  // loop() re-anchors to time of day
+  if (tod_.on && host_->time_valid()) return;  // loop() re-anchors to time of day
   int64_t net = esp_timer_get_time();
   if (base_tsf_ && !net_now_(&net)) return;  // hotspot timeline not measured yet
   portENTER_CRITICAL(&lock_);

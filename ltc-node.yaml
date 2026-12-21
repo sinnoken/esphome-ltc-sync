@@ -36,7 +36,7 @@ substitutions:
   # Timecode
   fps: "25"                     # 24, 25, 29.97df, 30 (also selectable in HA)
   start_timecode: "00:00:00:00"
-  time_of_day: "false"          # true: timecode = time of day (SNTP), synced to the whole group
+  time_of_day: "false"          # first-boot default; true: timecode = time of day (SNTP), whole group ("Time of Day" in HA)
   output_offset_us: "0"
   output_level: mic             # mic (cameras) or line (recorders); saved per node
   # Audio reference track (docs/dev/audio-reference.md; first-boot default, "Audio" in HA, saved per node)
@@ -50,7 +50,8 @@ substitutions:
   cpu_frequency: 80MHZ          # audio on: 160MHZ until SBC decoding at 80 MHz is measured
   # Network
   wifi_power_save: light
-  timezone: ""
+  timezone: ""                  # system clock only; the timecode uses utc_offset
+  utc_offset: "+08:00"          # time_of_day: UTC offset of the whole group, first-boot default ("UTC Offset" in HA); no DST
   # Logging
   log_level: DEBUG
 
@@ -117,8 +118,9 @@ ltc_gen:
   id: ltc
   role: ${role}
   source: ${source}             # hotspot: name learned while online
-  time_id: sntp_time            # base: timecode = time of day once SNTP has it
-  time_of_day: ${time_of_day}   # receivers too (online ones set the group's origin)
+  time_id: sntp_time            # time source for time_of_day
+  time_of_day: ${time_of_day}   # on: online receivers and bases with SNTP set the group's origin
+  utc_offset: "${utc_offset}"
   pin: ${ltc_pin}
   line_pin: ${line_pin}
   led_pin: ${led_pin}             # on = locked
@@ -219,6 +221,35 @@ select:
     update_interval: 2s
     set_action:
       - lambda: id(ltc).set_fps(x);
+  - platform: template
+    # time of day = UTC + this offset (no daylight saving time: change it by hand)
+    name: "UTC Offset"
+    icon: mdi:map-clock
+    options: [
+      "-12:00", "-11:00", "-10:00", "-09:30", "-09:00", "-08:00", "-07:00", "-06:00",
+      "-05:00", "-04:00", "-03:30", "-03:00", "-02:00", "-01:00", "+00:00", "+01:00",
+      "+02:00", "+03:00", "+03:30", "+04:00", "+04:30", "+05:00", "+05:30", "+05:45",
+      "+06:00", "+06:30", "+07:00", "+08:00", "+08:45", "+09:00", "+09:30", "+10:00",
+      "+10:30", "+11:00", "+12:00", "+12:45", "+13:00", "+13:45", "+14:00"
+    ]
+    entity_category: config
+    lambda: return id(ltc).get_utc_offset();
+    update_interval: 5s
+    set_action:
+      - lambda: id(ltc).set_utc_offset(x);
+
+switch:
+  - platform: template
+    # SYNCED: timecode = time of day (UTC + "UTC Offset"); online receivers and
+    # bases with SNTP time set the group's origin. Off: the last origin stays.
+    name: "Time of Day"
+    icon: mdi:clock-time-four-outline
+    entity_category: config
+    lambda: return id(ltc).get_time_of_day();
+    turn_on_action:
+      - lambda: id(ltc).set_time_of_day(true);
+    turn_off_action:
+      - lambda: id(ltc).set_time_of_day(false);
 
 number:
   - platform: template

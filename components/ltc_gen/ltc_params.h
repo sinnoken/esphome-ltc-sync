@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <string>
 
 #include "ltc_core.h"
@@ -74,9 +75,11 @@ struct Config {
   // hybrid: online after boot, but low power after this long if no client
   // (Home Assistant API) connected; 0 = stay online for online_timeout
   uint32_t online_idle_ms = 300000;
-  // timecode = time of day: an online receiver with a valid clock (SNTP / HA)
-  // sets the group's origin to it (synced; re-anchored when off by > 2 frames)
+  // timecode = time of day: an online receiver (or a base) with a valid clock
+  // (SNTP / HA) sets the group's origin to it (re-anchored when off by > 2
+  // frames). SYNCED (first-boot default), like the UTC offset below.
   bool time_of_day = false;
+  int16_t utc_offset_min = 480;  // SYNCED: time of day = UTC + this (+08:00); no DST
   // board features
   LedMode led_mode = LedMode::BLINK;
   float low_battery_warning_v = 3.5f;  // 0 = off
@@ -174,6 +177,33 @@ inline bool parse_audio(const std::string &s, Audio *a) {
 }
 inline const char *audio_name(Audio a) { return a == Audio::ON ? "on" : "off"; }
 
+// UTC offset "+08:00" / "-03:30" / "+05:45" (also "+8", "-3:30", "08:00"):
+// a whole number of 15 minutes within -12:00 .. +14:00.
+inline bool parse_utc_offset(const std::string &s, int *minutes) {
+  size_t i = 0, n = s.size();
+  int sign = 1;
+  if (i < n && (s[i] == '+' || s[i] == '-')) sign = s[i++] == '-' ? -1 : 1;
+  int h = 0, m = 0, d = 0;
+  while (i < n && s[i] >= '0' && s[i] <= '9' && d < 2) h = h * 10 + (s[i++] - '0'), d++;
+  if (d == 0) return false;
+  if (i < n) {
+    if (s[i] != ':' || i + 3 != n || s[i + 1] < '0' || s[i + 1] > '9' || s[i + 2] < '0' || s[i + 2] > '9')
+      return false;
+    m = (s[i + 1] - '0') * 10 + (s[i + 2] - '0');
+    if (m > 59) return false;
+  }
+  int v = sign * (h * 60 + m);
+  if (v % 15 != 0 || !ltc_core::utc_offset_valid(v)) return false;
+  *minutes = v;
+  return true;
+}
+inline std::string utc_offset_name(int minutes) {
+  char b[8];
+  int a = minutes < 0 ? -minutes : minutes;
+  snprintf(b, sizeof b, "%c%02d:%02d", minutes < 0 ? '-' : '+', (a / 60) % 100, a % 60);
+  return b;
+}
+
 // Minutes from a number entity / UI -> ms, clamped to 0..24 h (NaN and negatives -> 0).
 constexpr float MAX_MINUTES = 1440.0f;
 inline uint32_t minutes_to_ms(float m) {
@@ -207,6 +237,8 @@ inline const char *validate(const Config &c) {
     return "start_timecode out of range";
   if (c.output_offset_us < -100000 || c.output_offset_us > 100000) return "output_offset_us must be within +-100000";
   if (c.sync_group.empty()) return "sync_group must not be empty";
+  if (!ltc_core::utc_offset_valid(c.utc_offset_min) || c.utc_offset_min % 15 != 0)
+    return "utc_offset must be -12:00 .. +14:00 in steps of 15 minutes";
   return nullptr;
 }
 

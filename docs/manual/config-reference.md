@@ -19,8 +19,9 @@ Options of the `ltc_gen` component. Behavior is described in [usage.md](usage.md
 | `persist_temperature_model` | `true` | Store the learned temperature curve in flash |
 | `output_offset_us` | `0` | Fixed delay correction (µs), to cancel constant differences between boards / wiring |
 | `start_timecode` | `00:00:00:00` | hotspot: the timecode at TSF 0; base acting as its own clock: the timecode at boot |
-| `time_id` | — | A `time:` component (`sntp` or `homeassistant`), for the base and `time_of_day`: a base on the hotspot timeline anchors the timecode to the local time of day once the time is valid (`ltc-node.yaml` sets `time_id: sntp_time`) |
-| `time_of_day` | `false` | Needs `time_id`. timecode = time of day: an online receiver with a valid time compares the start every minute and, if the deviation is more than 2 frames, changes the start and syncs it to the whole group (see [usage.md](usage.md#time-of-day-as-timecode-time_of_day), not yet tested on hardware). The `ltc-node.yaml` substitution is also called `time_of_day` |
+| `time_id` | — | A `time:` component (`sntp` or `homeassistant`), the time source for `time_of_day` (`ltc-node.yaml` sets `time_id: sntp_time`). Without the group's `time_of_day` on, it is not used for the timecode (a base too) |
+| `time_of_day` | `false` | Group setting (synced), first-boot default; at run time the "Time of Day" switch in HA. Needs `time_id`. On: timecode = time of day (UTC + `utc_offset`); an online receiver or a base with a valid time compares the start every minute and, if the deviation is more than 2 frames, changes the start and syncs it to the whole group; overrides `start_timecode` and Jam. Off: no anchoring anywhere, the last origin stays (see [usage.md](usage.md#time-of-day-as-timecode-time_of_day), not yet tested on hardware). The `ltc-node.yaml` substitution is also called `time_of_day` |
+| `utc_offset` | `+08:00` | Group setting (synced), first-boot default; at run time the "UTC Offset" select in HA. The time of day is UTC + this offset, for the whole group: `-12:00` … `+14:00` in 15-minute steps (`"+08:00"`, `"-03:30"`, `"+05:45"`; quote it in YAML). Fixed offset, no automatic daylight saving time. ESPHome's `time: timezone` is not used for the timecode. `ltc-node.yaml` substitution `utc_offset` |
 | `online_timeout` | `30min` | `hybrid`: how long to stay online after boot (`0s` = go straight to low power, same as `low_power`; but while the hotspot name is still unknown it goes online once to learn it. After changing the hotspot, plug in a computer USB first so it goes online and learns it again) |
 | `online_idle_timeout` | `5min` | `hybrid`: after boot it goes online; if no Home Assistant (API) client connects within this time it enters low power (log "No client connected for 300 s"); changing a setting locally also counts as use; `0s` = off. USB, charging, OTA and `always_online` still keep it online (not yet tested on hardware) |
 | `online_after_change` | `2min` | `hybrid`: how long after the last settings change it enters low power |
@@ -46,7 +47,19 @@ Options of the `ltc_gen` component. Behavior is described in [usage.md](usage.md
 
 ## Lambda API
 
-`set_fps("25")`, `set_output_level("line")`, `jam()`, `sync_now()`, `set_resync_minutes(x)`, `set_online_minutes(x)`, `enter_low_power()`, `go_online()`, `set_charging(bool)`, `set_ota_active(bool)`, `reset_settings()`, `timecode()`, `is_locked()`, `is_online()`, `set_power_mode(std::string)`, `get_power_mode()`, `set_always_online(bool)`, `get_always_online()` (older API, prefer power_mode), `get_fps()`, `get_output_level()`, `get_resync_minutes()`, `get_online_minutes()`, `set_role(std::string)`, `get_role()`, `set_source(std::string)`, `get_source()` (`set_role` / `set_source` store the value and reboot after 1 second to apply), `settings_rev()` (all as `id(ltc).…`).
+`set_fps("25")`, `set_output_level("line")`, `jam()`, `sync_now()`, `set_resync_minutes(x)`, `set_online_minutes(x)`, `enter_low_power()`, `go_online()`, `set_charging(bool)`, `set_ota_active(bool)`, `reset_settings()`, `timecode()`, `is_locked()`, `is_online()`, `set_power_mode(std::string)`, `get_power_mode()`, `set_always_online(bool)`, `get_always_online()` (older API, prefer power_mode), `get_fps()`, `get_output_level()`, `get_resync_minutes()`, `get_online_minutes()`, `set_role(std::string)`, `get_role()`, `set_source(std::string)`, `get_source()` (`set_role` / `set_source` store the value and reboot after 1 second to apply), `settings_rev()`, `set_time_of_day(bool)`, `get_time_of_day()`, `set_utc_offset("+08:00")` (false if invalid), `get_utc_offset()` (all as `id(ltc).…`).
+
+## Settings scope
+
+Every option is in one of three tiers (the `Scope` column of `components/ltc_gen/ltc_settings.h`):
+
+| Tier | Where it is changed | Options |
+|---|---|---|
+| **Group** (synced) | At run time on any online node (HA entities, native console); every node of the same `sync_group` follows; the YAML value is only the first-boot default ("Reset Synced Settings" returns to it) | `fps`, the origin (Jam Timecode), `time_of_day`, `utc_offset`, `resync_interval`, `online_timeout` |
+| **Node** (per device) | At run time on that device, saved in its flash, never synced | `role`, `source`, `power_mode`, `output_level`, `audio` |
+| **Build / board** | Only in the YAML (or the native settings file / Kconfig); a change needs a new build or settings file | pins, `sync_group`, `settings_sync`, battery thresholds, `start_timecode`, `online_after_change`, windows, `led_mode`, `output_offset_us`, … |
+
+`start_timecode` and `online_after_change` act on the whole group but are not carried by the settings packet yet: keep them the same on every node of a group until they move to the group tier together with the packet change planned in #2 (A1).
 
 ## Constraints
 

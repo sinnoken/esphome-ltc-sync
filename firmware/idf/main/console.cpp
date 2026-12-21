@@ -104,6 +104,8 @@ struct DevView {
   float resync_min = 0, online_min = 0;
   std::string power_mode;
   bool hybrid = false;
+  bool time_of_day = false;
+  std::string utc_offset;
 };
 
 static DevView read_device() {
@@ -115,6 +117,8 @@ static DevView read_device() {
     v.online_min = g_dev->get_online_minutes();
     v.power_mode = g_dev->get_power_mode();
     v.hybrid = g_dev->hybrid();
+    v.time_of_day = g_dev->get_time_of_day();
+    v.utc_offset = g_dev->get_utc_offset();
   });
   return v;
 }
@@ -126,6 +130,8 @@ static std::string device_value(const std::string &key, const DevView &v) {
   if (key == "resync_interval") return format_duration_ms(minutes_to_ms(v.resync_min));
   if (key == "online_timeout") return format_duration_ms(minutes_to_ms(v.online_min));
   if (key == "power_mode") return v.power_mode;
+  if (key == "time_of_day") return v.time_of_day ? "true" : "false";
+  if (key == "utc_offset") return v.utc_offset;
   return "";
 }
 
@@ -138,6 +144,8 @@ static const char *apply_live(const std::string &key, const Settings &s) {
     else if (key == "resync_interval") g_dev->set_resync_minutes(s.cfg.resync_ms / 60000.0f);
     else if (key == "online_timeout") g_dev->set_online_minutes(s.cfg.online_timeout_ms / 60000.0f);
     else if (key == "power_mode") ok = g_dev->set_power_mode(power_mode_name(s.cfg.power_mode));
+    else if (key == "time_of_day") g_dev->set_time_of_day(s.cfg.time_of_day);
+    else if (key == "utc_offset") ok = g_dev->set_utc_offset(utc_offset_name(s.cfg.utc_offset_min));
     else ok = false;
   });
   return ok ? nullptr : "the device refused the value (output_level line needs line_pin; power_mode needs the hybrid Wi-Fi mode)";

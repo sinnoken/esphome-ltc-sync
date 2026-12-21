@@ -70,6 +70,7 @@ CONF_LOW_BATTERY_CUTOFF = "low_battery_cutoff"
 CONF_LED_MODE = "led_mode"
 CONF_ONLINE_IDLE_TIMEOUT = "online_idle_timeout"
 CONF_TIME_OF_DAY = "time_of_day"
+CONF_UTC_OFFSET = "utc_offset"
 CONF_AUDIO = "audio"
 CONF_AUDIO_PIN = "audio_pin"
 CONF_AUDIO_CLICK_PIN = "audio_click_pin"
@@ -112,6 +113,20 @@ def _tc_to_frames(tc, rate):
         total_min = h * 60 + m
         frames -= 2 * (total_min - total_min // 10)
     return frames
+
+
+def _utc_offset(value):
+    """"+08:00" / "-03:30" / "+8" -> minutes; -12:00 .. +14:00 in 15-minute steps (ltc_params.h)."""
+    if isinstance(value, int) and not isinstance(value, bool):
+        value = f"{value:+d}"  # YAML reads a bare +8 as a number
+    value = cv.string(value).strip()
+    m = re.fullmatch(r"([+-]?)(\d{1,2})(?::(\d{2}))?", value)
+    if not m or (m.group(3) and int(m.group(3)) > 59):
+        raise cv.Invalid("utc_offset must look like +08:00 or -03:30")
+    minutes = (-1 if m.group(1) == "-" else 1) * (int(m.group(2)) * 60 + int(m.group(3) or 0))
+    if minutes % 15 or not -720 <= minutes <= 840:
+        raise cv.Invalid("utc_offset must be -12:00 .. +14:00 in steps of 15 minutes")
+    return minutes
 
 
 def _audio(value):
@@ -235,8 +250,11 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_LED_MODE, default="blink"): cv.one_of("blink", "steady", lower=True),
             # hybrid: low power this long after power-on if no Home Assistant client connected; 0s = off
             cv.Optional(CONF_ONLINE_IDLE_TIMEOUT, default="5min"): cv.positive_time_period_milliseconds,
-            # timecode = time of day: an online node with time_id sets the group's origin
+            # timecode = time of day (group setting, first-boot default; "Time of Day" switch):
+            # an online node or base with time_id sets the group's origin
             cv.Optional(CONF_TIME_OF_DAY, default=False): cv.boolean,
+            # time of day = UTC + this, for the whole group (synced; "UTC Offset" select). No DST.
+            cv.Optional(CONF_UTC_OFFSET, default="+08:00"): _utc_offset,
             # audio reference track (first-boot default, "Audio" select saves per node):
             # base: sends (a test signal for now), receiver: plays it on audio_pin. LTC unchanged.
             cv.Optional(CONF_AUDIO, default="off"): _audio,
@@ -407,7 +425,8 @@ async def to_code(config):
     cg.add(var.set_low_battery(float(config[CONF_LOW_BATTERY_WARNING]), float(config[CONF_LOW_BATTERY_CUTOFF])))
     cg.add(var.set_led_mode(1 if config[CONF_LED_MODE] == "blink" else 0))
     cg.add(var.set_online_idle(config[CONF_ONLINE_IDLE_TIMEOUT].total_milliseconds))
-    cg.add(var.set_time_of_day(config[CONF_TIME_OF_DAY]))
+    cg.add(var.set_time_of_day_default(config[CONF_TIME_OF_DAY]))
+    cg.add(var.set_utc_offset_default(config[CONF_UTC_OFFSET]))
     cg.add(var.set_audio_default(1 if config[CONF_AUDIO] == "on" else 0))
     if CONF_AUDIO_PIN in config:
         ap = await cg.gpio_pin_expression(config[CONF_AUDIO_PIN])

@@ -224,10 +224,15 @@ inline const ParamDef PARAMS[] = {
      LTC_P_GET(format_duration_ms(s.cfg.online_idle_ms)),
      LTC_P_SET(uint32_t x; if (!parse_duration_ms(v, &x)) return "online_idle_timeout: a duration like 5min, or 0";
                s.cfg.online_idle_ms = x; return nullptr;)},
-    {"time_of_day", Scope::BUILD, Kind::BOOL, nullptr, 0, 0, false,
-     "timecode = time of day (an online node with a valid clock sets the group's origin)",
+    {"time_of_day", Scope::SYNCED, Kind::BOOL, nullptr, 0, 0, true,
+     "timecode = time of day (an online node or base with a valid clock sets the group's origin); off keeps the last origin",
      LTC_P_GET(s.cfg.time_of_day ? "true" : "false"),
      LTC_P_SET(bool b; if (!parse_bool(v, &b)) return "true or false"; s.cfg.time_of_day = b; return nullptr;)},
+    {"utc_offset", Scope::SYNCED, Kind::TEXT, nullptr, 0, 0, true,
+     "time_of_day: UTC offset of the whole group, like +08:00 (15-minute steps, no daylight saving time)",
+     LTC_P_GET(utc_offset_name(s.cfg.utc_offset_min)),
+     LTC_P_SET(int m; if (!parse_utc_offset(v, &m)) return "utc_offset: like +08:00 or -03:30, -12:00 .. +14:00";
+               s.cfg.utc_offset_min = (int16_t) m; return nullptr;)},
     {"led_mode", Scope::BUILD, Kind::CHOICE, "blink|steady", 0, 0, false, "locked LED: short blink every 2 s, or always on",
      LTC_P_GET(s.cfg.led_mode == LedMode::STEADY ? "steady" : "blink"),
      LTC_P_SET(if (v == "steady") s.cfg.led_mode = LedMode::STEADY; else if (v == "blink") s.cfg.led_mode = LedMode::BLINK;

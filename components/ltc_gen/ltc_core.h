@@ -688,7 +688,7 @@ struct SettingsPacket {
   uint32_t magic;
   uint8_t version;
   uint8_t rate;        // Rate enum
-  uint16_t reserved;
+  uint16_t reserved;   // group time_of_day + UTC offset (tod_encode); 0 = not set (older firmware)
   uint32_t group;      // hash of sync_group, foreign groups are ignored
   uint32_t rev;        // revision, bumped on every local change
   uint32_t author;     // id of the node that made the change (tie-break)
@@ -706,6 +706,86 @@ inline bool settings_newer(const SettingsPacket &a, const SettingsPacket &b) {
 
 inline bool settings_valid(const SettingsPacket &p, uint32_t group) {
   return p.magic == SETTINGS_MAGIC && p.version == SETTINGS_VERSION && p.group == group && p.rate <= 3;
+}
+
+// ---------------------------------------------------------------------------
+// Time of day (group settings in SettingsPacket::reserved)
+// ---------------------------------------------------------------------------
+// The group's time_of_day switch and UTC offset travel in
+// SettingsPacket::reserved, so the packet keeps its size and version and older
+// firmware still interoperates (it copies the field through unchanged).
+//   bit 15     set (0 = packet from older firmware: keep the local values)
+//   bit 14     time_of_day on
+//   bits 0..10 UTC offset in minutes + 720 (-12:00 .. +14:00)
+// Fixed offset only, no daylight saving time.
+static const int UTC_OFFSET_MIN = -720;  // -12:00
+static const int UTC_OFFSET_MAX = 840;   // +14:00
+static const int UTC_OFFSET_BIAS = 720;
+static const uint16_t TOD_SET = 0x8000;
+static const uint16_t TOD_ON = 0x4000;
+static const uint16_t TOD_OFFSET_MASK = 0x07FF;
+static const int64_t DAY_US = 86400000000LL;
+
+inline bool utc_offset_valid(int minutes) { return minutes >= UTC_OFFSET_MIN && minutes <= UTC_OFFSET_MAX; }
+
+struct TodSettings {
+  bool on = false;     // timecode = time of day (group-wide)
+  int offset_min = 0;  // UTC offset in minutes
+  bool operator==(const TodSettings &o) const { return on == o.on && offset_min == o.offset_min; }
+  bool operator!=(const TodSettings &o) const { return !(*this == o); }
+};
+
+// 0 (= not set) if the offset is out of range
+inline uint16_t tod_encode(const TodSettings &t) {
+  if (!utc_offset_valid(t.offset_min)) return 0;
+  return (uint16_t) (TOD_SET | (t.on ? TOD_ON : 0) | (uint16_t) (t.offset_min + UTC_OFFSET_BIAS));
+}
+
+// false: not set (older firmware) or invalid
+inline bool tod_decode(uint16_t r, TodSettings *out) {
+  if (!(r & TOD_SET)) return false;
+  int m = (int) (r & TOD_OFFSET_MASK) - UTC_OFFSET_BIAS;
+  if (!utc_offset_valid(m)) return false;
+  out->on = (r & TOD_ON) != 0;
+  out->offset_min = m;
+  return true;
+}
+
+// What a node uses after adopting a packet: the packet's values, else its own.
+inline TodSettings tod_adopt(uint16_t r, const TodSettings &local) {
+  TodSettings t;
+  return tod_decode(r, &t) ? t : local;
+}
+
+// µs since local midnight for a UTC time (seconds + µs since the epoch) and a
+// fixed offset in minutes. Pure integer math, no time zone database.
+inline int64_t time_of_day_us(int64_t utc_sec, int32_t usec, int offset_min) {
+  int64_t s = ((utc_sec + (int64_t) offset_min * 60) % 86400 + 86400) % 86400;
+  return s * 1000000LL + usec;
+}
+
+// Origin (network time of timecode 00:00:00:00) that makes the timecode at
+// network time `net` equal the time of day `tod`.
+inline int64_t tod_origin(int64_t net, int64_t tod) { return net - tod; }
+
+// How far the group's `origin` is from the time of day, folded into
+// (-12 h, +12 h] since the timecode wraps daily. true if it is off by more
+// than 2 frames: then *new_origin = origin + *diff re-anchors it.
+inline bool tod_check(int64_t net, int64_t tod, int64_t origin, Rate r, int64_t *new_origin, int64_t *diff) {
+  int64_t d = ((net - tod - origin) % DAY_US + DAY_US) % DAY_US;
+  if (d > DAY_US / 2) d -= DAY_US;
+  *diff = d;
+  if (std::fabs((double) d) <= 2 * frame_period_us(r)) return false;
+  *new_origin = origin + d;
+  return true;
+}
+
+// Revision of an anchoring change (rev = the revision local_change_ gave it):
+// at least the UNIX time in minutes, so it wins over the group's manual
+// revisions even when a node missed some of them.
+inline uint32_t tod_revision(uint32_t rev, int64_t utc_sec) {
+  uint32_t minutes = (uint32_t) (utc_sec / 60);
+  return rev < minutes ? minutes : rev;
 }
 
 // Extract an ESP-NOW payload from a raw 802.11 action frame (promiscuous

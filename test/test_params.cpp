@@ -234,8 +234,34 @@ static void test_settings_file() {
         (long long) f);
 }
 
+static void test_utc_offset() {
+  Config c;
+  CHECK(c.utc_offset_min == 480 && !c.time_of_day, "defaults +08:00, time_of_day off");
+  int m = 0;
+  struct {
+    const char *s;
+    int m;
+  } ok[] = {{"+08:00", 480}, {"-03:30", -210}, {"+05:45", 345}, {"+8", 480}, {"08:00", 480}, {"-12:00", -720},
+            {"+14:00", 840}, {"+00:00", 0}, {"-0", 0}};
+  for (auto &k : ok) CHECK(parse_utc_offset(k.s, &m) && m == k.m, "%s -> %d (got %d)", k.s, k.m, m);
+  const char *bad[] = {"", "+", "+14:15", "-12:15", "+08:10", "+8:0", "+08:60", "UTC+8", "+008:00", "+08:00 "};
+  for (auto b : bad) CHECK(!parse_utc_offset(b, &m), "'%s' rejected", b);
+  CHECK(utc_offset_name(480) == "+08:00" && utc_offset_name(-210) == "-03:30" && utc_offset_name(0) == "+00:00",
+        "names");
+  Settings s;
+  CHECK(set_param(s, "utc_offset", "-05:00") == nullptr && s.cfg.utc_offset_min == -300, "set utc_offset");
+  CHECK(find_param("utc_offset")->get(s) == "-05:00", "get utc_offset");
+  CHECK(set_param(s, "utc_offset", "+3:20") != nullptr, "not a 15-minute step");
+  CHECK(find_param("utc_offset")->scope == Scope::SYNCED && find_param("time_of_day")->scope == Scope::SYNCED,
+        "group settings");
+  CHECK(find_param("utc_offset")->live && find_param("time_of_day")->live, "live");
+  c.utc_offset_min = 7;
+  CHECK(validate(c) != nullptr, "validate rejects a non-15-minute offset");
+}
+
 int main() {
   test_defaults();
+  test_utc_offset();
   test_validate();
   test_names();
   test_minutes();

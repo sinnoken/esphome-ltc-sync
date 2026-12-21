@@ -22,6 +22,7 @@ void LtcDevice::load_settings_() {
   settings_.origin = base_origin_;
   settings_.resync_ms = resync_ms_;
   settings_.online_ms = online_timeout_ms_;
+  settings_.reserved = ltc_core::tod_encode(tod_);
   ltc_core::SettingsPacket p;
   if (store_->load(ltc_params::keys::SETTINGS, &p) && ltc_core::settings_valid(p, group_hash_) && p.rev > 0) {
     apply_settings_(p, false);
@@ -42,7 +43,11 @@ void LtcDevice::apply_settings_(const ltc_core::SettingsPacket &s, bool save) {
   if (!own_clock) shared_origin_ = s.origin;
   int64_t origin = shared_origin_;
   portEXIT_CRITICAL(&lock_);
+  // time_of_day + UTC offset: the packet's, or ours if it comes from older firmware
+  ltc_core::TodSettings t = ltc_core::tod_adopt(s.reserved, tod_);
   settings_ = s;
+  settings_.reserved = ltc_core::tod_encode(t);
+  tod_changed_(t);
   if (save && store_->save(ltc_params::keys::SETTINGS, settings_)) store_->flush();  // a power switch has no shutdown hook
   if (tb_changed && q_ != nullptr) {
     Event e = {};
@@ -159,6 +164,41 @@ void LtcDevice::set_online_minutes(float m) {
   s.online_ms = ltc_params::minutes_to_ms(m);
   if (s.online_ms != settings_.online_ms) local_change_(s);
   settings_changed_();
+}
+
+void LtcDevice::tod_changed_(const ltc_core::TodSettings &t) {
+  if (t == tod_) return;
+  tod_ = t;
+  last_tod_ms_ = 0;        // check (re-anchor) at the next loop
+  time_anchored_ = false;  // base on its own clock: anchor again
+  ESP_LOGI(TAG, "Time of day %s, UTC offset %s", t.on ? "on" : "off", ltc_params::utc_offset_name(t.offset_min).c_str());
+}
+
+void LtcDevice::set_tod_(const ltc_core::TodSettings &t) {
+  if (settings_enabled_()) {
+    ltc_core::SettingsPacket s = settings_;
+    s.reserved = ltc_core::tod_encode(t);
+    if (t != tod_) local_change_(s);  // apply_settings_ takes it over
+  } else {
+    settings_.reserved = ltc_core::tod_encode(t);  // sent with the next change once synced
+    tod_changed_(t);
+  }
+  settings_changed_();
+}
+
+void LtcDevice::set_time_of_day(bool on) {
+  ltc_core::TodSettings t = tod_;
+  t.on = on;
+  set_tod_(t);
+}
+
+bool LtcDevice::set_utc_offset(const std::string &offset) {
+  int m;
+  if (!ltc_params::parse_utc_offset(offset, &m)) return false;
+  ltc_core::TodSettings t = tod_;
+  t.offset_min = m;
+  set_tod_(t);
+  return true;
 }
 
 void LtcDevice::reset_settings() {

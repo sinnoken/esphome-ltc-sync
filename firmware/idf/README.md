@@ -24,7 +24,7 @@ From lowest to highest:
 1. **Built-in defaults**: `LTC node` in menuconfig (Kconfig). **Kconfig provides only the built-in defaults**; a change takes effect only after rebuilding and flashing.
 2. **Profile**: a piece of JSON in NVS (namespace `ltc`, key `settings`) whose content is `ltc_params::to_json`;
    the parameter table is in `components/ltc_gen/ltc_settings.h`. At boot it is laid over the defaults; keys that are not written keep the default.
-3. **Values the device stores itself**: SYNCED values synced from the group (fps, sync interval, and so on) and NODE values (output level).
+3. **Values the device stores itself**: SYNCED values synced from the group (fps, sync interval, `time_of_day`, `utc_offset`, and so on) and NODE values (output level).
    `LtcDevice` stores these with `NvsStore`, and they take priority over the profile.
 
 Boot flow: Kconfig defaults → read the profile and apply it → `finalize()` and the native-only checks → start the device.
@@ -44,7 +44,7 @@ runs the same logic in both builds. It is configured by three network settings, 
 |---|---|---|
 | `wifi_ssid` | `""` | network to join, usually the phone hotspot; empty = no Wi-Fi station (own radio only, as before) |
 | `wifi_password` | `""` | 8..63 characters, empty = open network. Never printed: `show` / `get` print `********` |
-| `timezone` | `""` (UTC, like `timezone: ""` in `ltc-node.yaml`) | POSIX TZ string for `time_of_day`, e.g. `CET-1CEST,M3.5.0,M10.5.0/3`, `CST-8` |
+| `timezone` | `""` (UTC, like `timezone: ""` in `ltc-node.yaml`) | POSIX TZ string of the system clock, e.g. `CET-1CEST,M3.5.0,M10.5.0/3`, `CST-8`. Not used for `time_of_day` (that uses the group setting `utc_offset`) |
 
 They are stored as separate NVS strings (namespace `ltc`, keys `wifi_ssid`, `wifi_pass`, `timezone`), not in the settings JSON, so `export` / `import` never
 carry the password; set them per device. `save` writes them together with the settings file, `reset` erases them too; they take effect after `restart`.
@@ -100,7 +100,9 @@ The console task has priority 1, far below the device's real-time task; every ca
 | `status` | state, timecode, whether locked, ppm, sync error, temperature, battery voltage, settings rev, Wi-Fi state, whether the time of day is valid |
 | `jam` / `sync` | fetch the time again (master) or restart the timecode for the whole group / open a sync window immediately |
 
-Live parameters (`ParamDef.live`): `fps`, `output_level`, `resync_interval`, `online_timeout`, `power_mode`.
+Live parameters (`ParamDef.live`): `fps`, `output_level`, `resync_interval`, `online_timeout`, `power_mode`, `time_of_day`, `utc_offset`.
+`time_of_day` (Kconfig `LTC_TIME_OF_DAY`, default off) and `utc_offset` (Kconfig `LTC_UTC_OFFSET`, default `+08:00`; e.g. `set utc_offset -03:30`)
+are group settings like `fps`: a change is synced to the whole group, and the time of day is UTC (SNTP) + `utc_offset`, without daylight saving time.
 `online_timeout` and `power_mode` are used only by a hybrid receiver (`wifi_ssid` set).
 For the other parameters, `save` and then `restart` after changing them.
 

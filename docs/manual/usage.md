@@ -39,7 +39,7 @@ Each receiver computes the timecode itself:
 - **What the number means:** how long the hotspot has been on. For matching clips in post this is enough; the timecode only has to be the same on every camera and recorder.
 - **When to set a start:**
   - **Jam Timecode** (button): "now = `start_timecode`", e.g. start at 01:00:00:00 before a shoot. Do it before recording; receivers in low power apply it at their next sync window (up to one sync interval).
-  - **`time_of_day: true`**: the timecode follows the time of day (needs an online receiver with SNTP; not yet tested on hardware). See [Time of day as timecode](#time-of-day-as-timecode-time_of_day).
+  - **Time of day** (`time_of_day`, "Time of Day" switch): the timecode follows the time of day, UTC + the group's UTC offset (needs an online receiver or a base with SNTP; not yet tested on hardware). See [Time of day as timecode](#time-of-day-as-timecode-time_of_day).
   - Both are group settings, shared by [settings sync](#settings-sync-change-one-all-follow): the newest revision wins.
 - **Hotspot restart:** the TSF starts again from 0, so the timecode jumps back to the start (all receivers together, each at its next sync). Continuity across a restart is planned (#11).
 - **Other access points** nearby are ignored: a receiver uses only the beacons of its own hotspot (by name). The TSF does not run out (64 bits of microseconds: about 580,000 years); the timecode itself wraps from 23:59:59 to 00:00:00 like any SMPTE timecode, on all receivers at once.
@@ -70,12 +70,16 @@ The old `ltc-node-lowpower.yaml` (low-power-only) and `ltc-node-online.yaml` (on
 
 ### Time of day as timecode (`time_of_day`)
 
-`time_of_day: true` (default `false`; needs `time_id`; the `ltc-node.yaml` substitution `time_of_day`): the timecode equals the time of day and resets to 00:00:00:00 every day. Implemented and compiled, **not yet tested on hardware**.
+`time_of_day` is a **group setting** (synced like the frame rate): the YAML option / `ltc-node.yaml` substitution `time_of_day` (default `false`; needs `time_id`) is only the first-boot default; at run time the "Time of Day" switch in HA (native console: `set time_of_day true`) turns it on or off for the whole group. While it is on, the timecode equals the time of day and resets to 00:00:00:00 every day. Implemented and compiled, **not yet tested on hardware**.
 
-- How: on the hotspot timeline, **a receiver that is online (Wi-Fi connected) and has a valid system time (SNTP or HA)** compares "the start of this group" with the time of day every minute; if the deviation is more than 2 frames it changes the start to the correct value and sends it to the whole group as a sync setting, so the group moves together and stays aligned. The version number is "minutes since 1970", so it wins over the group's existing counter. A node in low power catches up in its next sync window.
-- When it triggers: first boot, hotspot restart (TSF reset to zero), crystal drift (about ±20 ppm, about 1.7 seconds per day). Log: "Timecode anchored to time of day (was off by N ms)".
+- **Time zone = the group's UTC offset** (`utc_offset`, default `+08:00`; "UTC Offset" select in HA; native `set utc_offset +08:00`): time of day = UTC from SNTP + this offset, computed by the component itself (ESPHome's `time: timezone` is not used for it). It is one value for the whole sync group (synced like the frame rate), so two anchoring nodes never disagree about the time zone. A fixed offset only: **no automatic daylight saving time**; change the offset by hand when the clocks change. 15-minute steps from `-12:00` to `+14:00`.
+- How: on the hotspot timeline, **a receiver that is online (Wi-Fi connected) and has a valid system time (SNTP or HA)**, or a base, compares "the start of this group" with the time of day every minute; if the deviation is more than 2 frames it changes the start to the correct value and sends it to the whole group as a sync setting, so the group moves together and stays aligned. The version number is "minutes since 1970", so it wins over the group's existing counter. A node in low power catches up in its next sync window.
+- When it triggers: first boot, turning it on, a new UTC offset (at the next check, right away on the nodes that anchor), hotspot restart (TSF reset to zero), crystal drift (about ±20 ppm, about 1.7 seconds per day). Log: "Timecode anchored to time of day (was off by N ms)".
+- **It overrides `start_timecode` and Jam**: while it is on, a Jam (or `start_timecode`) is replaced by the time of day again at the next check, within a minute.
+- **Turning it off** stops the anchoring on every node; the timecode keeps running from the last origin (no jump). Jam then restarts at `start_timecode` as usual.
 - Expected behavior: because of drift there will be a few small jumps of more than 2 frames per day, and the whole group jumps at the same time.
-- An `auto` receiver that follows the base does not anchor to the time of day itself (the base does). A base on the hotspot timeline makes the same check whenever it has `time_id`.
+- **The base follows the switch too**: with it off, a base never anchors to the time of day, even with `time_id` and SNTP (before v0.5.0 a base with SNTP always did). With it on, a base on the hotspot timeline makes the same check as a receiver, and a base on its own clock takes the time of day once SNTP has it (and again after the offset changes or the switch is turned on). An `auto` receiver that follows the base does not anchor to the time of day itself (the base does).
+- Mixed firmware: older firmware does not know the switch or the offset; it passes the values on unchanged, and its packets leave the other nodes' values as they are. Older firmware still anchors with its own build-time time zone (an older receiver when its YAML `time_of_day` is on, an older base whenever it has SNTP), so update every node of a group that uses the time of day.
 - Replaces the earlier design (a linear conversion TOD = a + b·TSF, see [investigations.md](../dev/investigations.md)); it was changed to the simpler "re-anchor the start".
 
 ### Hybrid (`hybrid`) state switching
@@ -116,6 +120,8 @@ Change one of the following settings on **any online node** (in HA or its web pa
 |---|---|
 | Frame rate | Frame Rate |
 | Restart timing from start_timecode | Jam Timecode (button) |
+| Timecode = time of day | Time of Day (switch) |
+| UTC offset of the time of day | UTC Offset |
 | Sync interval | Resync Interval |
 | Online time after power-on | Online Time After Power-on |
 
@@ -139,7 +145,7 @@ Change one of the following settings on **any online node** (in HA or its web pa
   - The "Time Source" drop-down in HA has the extra choice `auto`. The native firmware uses `set source auto`; with no hotspot name set, `auto` simply follows the base.
   - If neither can be heard → it keeps running on the frequency and temperature compensation it has learned (existing behavior).
 - **Base (`role: base`)**:
-  - With a hotspot (ESPHome: Wi-Fi connected to the hotspot; or found by name with its own radio) → it disciplines its own clock to the hotspot's timeline (runs sync windows like a receiver, ESP-NOW broadcasts continue as usual) and broadcasts using the hotspot time; it remembers the hotspot name and channel. Receivers following the base and receivers following the hotspot are on the same timeline. On the hotspot timeline the base takes part in settings sync (an fps it changes is stored and synced, and Jam restarts the whole group); if `time_id` (SNTP) is set, the base anchors this group's start to the local time of day, then checks every minute and re-anchors when the deviation is more than 2 frames (see [usage.md](../manual/usage.md#time-of-day-as-timecode-time_of_day); log "Timecode anchored to time of day (was off by N ms)").
+  - With a hotspot (ESPHome: Wi-Fi connected to the hotspot; or found by name with its own radio) → it disciplines its own clock to the hotspot's timeline (runs sync windows like a receiver, ESP-NOW broadcasts continue as usual) and broadcasts using the hotspot time; it remembers the hotspot name and channel. Receivers following the base and receivers following the hotspot are on the same timeline. On the hotspot timeline the base takes part in settings sync (an fps it changes is stored and synced, and Jam restarts the whole group); if the group's `time_of_day` is on and `time_id` (SNTP) is set, the base anchors this group's start to the time of day (UTC + the group's offset), then checks every minute and re-anchors when the deviation is more than 2 frames (see [usage.md](../manual/usage.md#time-of-day-as-timecode-time_of_day); log "Timecode anchored to time of day (was off by N ms)").
   - Hotspot later disappears → free-run along the hotspot timeline, no timecode jump.
   - Never saw a hotspot after boot → it acts as its own clock (as before) and broadcasts on the last hotspot's channel (otherwise `channel:`, otherwise 1).
   - ESPHome base with no Wi-Fi connection for 30 seconds → turns off the Wi-Fi component (a scanning Wi-Fi keeps changing channels) and broadcasts with its own radio (log "Base: no Wi-Fi for 30 s, broadcasting on channel N"); after that it passively scans for the hotspot by name every 60 seconds (broadcast pauses for about 2 seconds). When found → ESPHome reconnects (log "Base: hotspot found, reconnecting"; Home Assistant comes back too); the native firmware does the same when `wifi_ssid` is set, and without it follows the hotspot on its own radio.
@@ -156,7 +162,7 @@ Change one of the following settings on **any online node** (in HA or its web pa
 
 ## On set: using ESP-NOW
 
-Without a phone, use ESP-NOW: on the receivers, select "Time Source" `espnow` in HA (or `source: espnow` in the YAML). For the base, set Role to `base` in `ltc-node.yaml` (connected to Home Assistant; once SNTP is connected, the timecode matches the local time of day; with a hotspot it follows the hotspot, without one it is its own clock, see [models.md](../dev/models.md); not yet tested on hardware), or flash [`examples/ltc-master.yaml`](../../examples/ltc-master.yaml) (no hotspot, fixed channel, no Wi-Fi, an original ESP32 also works; kept as an example until the hardware tests pass). To let a receiver switch between hotspot and base automatically, select Time Source `auto` (not yet tested on hardware). The former `examples/ltc-node-espnow.yaml` and `examples/ltc-master-wifi.yaml` were removed (2026-12-07).
+Without a phone, use ESP-NOW: on the receivers, select "Time Source" `espnow` in HA (or `source: espnow` in the YAML). For the base, set Role to `base` in `ltc-node.yaml` (connected to Home Assistant; with the "Time of Day" switch on and SNTP connected, the timecode matches the time of day; with a hotspot it follows the hotspot, without one it is its own clock, see [models.md](../dev/models.md); not yet tested on hardware), or flash [`examples/ltc-master.yaml`](../../examples/ltc-master.yaml) (no hotspot, fixed channel, no Wi-Fi, an original ESP32 also works; kept as an example until the hardware tests pass). To let a receiver switch between hotspot and base automatically, select Time Source `auto` (not yet tested on hardware). The former `examples/ltc-node-espnow.yaml` and `examples/ltc-master-wifi.yaml` were removed (2026-12-07).
 
 ## Known limitations
 

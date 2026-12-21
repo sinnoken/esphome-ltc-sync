@@ -47,7 +47,7 @@ inline const NetParamDef NET_PARAMS[] = {
        n.wifi_password = v;
        return nullptr;
      }},
-    {"timezone", false, "POSIX TZ string for time_of_day, e.g. CET-1CEST,M3.5.0,M10.5.0/3; empty = UTC",
+    {"timezone", false, "POSIX TZ string of the system clock (time_of_day uses utc_offset), e.g. CET-1CEST,M3.5.0,M10.5.0/3; empty = UTC",
      [](const NetSettings &n) { return n.timezone; },
      [](NetSettings &n, const std::string &v) -> const char * {
        if (v.size() > 63) return "timezone is longer than 63 characters";

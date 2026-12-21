@@ -121,6 +121,12 @@ class LtcDevice : private ltc_audio::Link {
   std::string get_audio() const { return ltc_params::audio_name(cfg_.audio); }
   bool set_output_level(const std::string &level);
   std::string get_output_level() const { return ltc_params::level_name(level_); }
+  // Group settings (synced like fps): timecode = time of day on / off (off
+  // keeps the last origin), and the group's UTC offset "+08:00" (15-min steps).
+  void set_time_of_day(bool on);
+  bool get_time_of_day() const { return tod_.on; }
+  bool set_utc_offset(const std::string &offset);
+  std::string get_utc_offset() const { return ltc_params::utc_offset_name(tod_.offset_min); }
   std::string timecode() const;
   bool is_locked() const;
   Snapshot snapshot();
@@ -374,6 +380,10 @@ class LtcDevice : private ltc_audio::Link {
   void espnow_online_stop_();
   uint32_t group_hash_{0};
   uint32_t my_id_{0};
+  // group time_of_day + UTC offset (SettingsPacket::reserved); applied by apply_settings_
+  ltc_core::TodSettings tod_{};
+  void set_tod_(const ltc_core::TodSettings &t);
+  void tod_changed_(const ltc_core::TodSettings &t);
   ltc_core::SettingsPacket settings_{};
   ltc_core::SettingsPacket inbox_{};
   bool inbox_flag_{false};

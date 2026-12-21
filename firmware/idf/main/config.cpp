@@ -60,6 +60,11 @@ const char *settings_from_kconfig(ltc_params::Settings *out) {
 #endif
   c.sync_group = CONFIG_LTC_SYNC_GROUP;
   c.log_stats_ms = (uint32_t) CONFIG_LTC_LOG_STATS_MS;
+#ifdef CONFIG_LTC_TIME_OF_DAY
+  c.time_of_day = true;
+#else
+  c.time_of_day = false;
+#endif
 #ifdef CONFIG_LTC_AUDIO
   c.audio = Audio::ON;
 #else
@@ -74,6 +79,7 @@ const char *settings_from_kconfig(ltc_params::Settings *out) {
   s.board.audio_pin = CONFIG_LTC_AUDIO_GPIO;
   s.board.audio_click_pin = CONFIG_LTC_AUDIO_CLICK_GPIO;
   const char *e = set_param(s, "battery_divider", CONFIG_LTC_BATTERY_DIVIDER);
+  if (e == nullptr) e = set_param(s, "utc_offset", CONFIG_LTC_UTC_OFFSET);
   if (e != nullptr) return e;
 
   *out = s;

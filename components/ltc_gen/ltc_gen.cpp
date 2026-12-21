@@ -172,6 +172,7 @@ void LtcGen::dump_config() {
     }
   }
   ESP_LOGCONFIG(TAG, "  Frame rate: %s", dev_.get_fps().c_str());
+  ESP_LOGCONFIG(TAG, "  Time of day: %s (UTC offset %s)", ONOFF(dev_.get_time_of_day()), dev_.get_utc_offset().c_str());
   ESP_LOGCONFIG(TAG, "  Audio reference track: %s%s", dev_.get_audio().c_str(),
                 c.audio == ltc_params::Audio::OFF ? "" : c.role == Role::MASTER ? " (sending test signal)" : " (receiving)");
   if (audio_pin_ != nullptr) LOG_PIN("  Audio pin (PDM): ", audio_pin_);

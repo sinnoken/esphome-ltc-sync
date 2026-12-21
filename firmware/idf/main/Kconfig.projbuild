@@ -114,6 +114,22 @@ menu "LTC node"
         help
             Only devices of the same group (ESPHome or native) sync settings.
 
+    config LTC_TIME_OF_DAY
+        bool "Timecode = time of day (group setting, first-boot default)"
+        default n
+        help
+            Like time_of_day in ltc-node.yaml: an online receiver (or a base) with SNTP time sets
+            the group's origin to the time of day. Synced over settings sync; console key
+            time_of_day. Needs a Wi-Fi network (LTC_WIFI_SSID) for SNTP.
+
+    config LTC_UTC_OFFSET
+        string "UTC offset of the time of day (group setting, first-boot default)"
+        default "+08:00"
+        help
+            Time of day = UTC + this offset, like utc_offset in ltc-node.yaml: -12:00 .. +14:00
+            in steps of 15 minutes, no daylight saving time. Synced over settings sync;
+            console key utc_offset.
+
     config LTC_LOG_STATS_MS
         int "Status line period (ms, 0 = off)"
         range 0 3600000
@@ -142,8 +158,8 @@ menu "LTC node"
             string "Timezone (POSIX TZ string, empty = UTC)"
             default ""
             help
-                Used by time_of_day and a base anchored to the time of day, like `timezone` in
-                ltc-node.yaml (default "" = UTC there too). Only POSIX strings such as
+                System clock time zone, like `timezone` in ltc-node.yaml (default "" = UTC there
+                too). time_of_day does not use it (it uses LTC_UTC_OFFSET). Only POSIX strings such as
                 CET-1CEST,M3.5.0,M10.5.0/3 or CST-8; IANA names (Europe/Berlin) need ESPHome's
                 build-time conversion and are not accepted here.
 
