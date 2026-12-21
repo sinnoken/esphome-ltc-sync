@@ -327,6 +327,10 @@ class LtcDevice : private ltc_audio::Link {
   bool capture_on_{false};
   uint32_t base_lost_ms_{0};    // last time the host's Wi-Fi was connected (or boot)
   uint32_t last_probe_ms_{0};
+  // base broadcasting audio: probe for the hotspot by listening on the current
+  // channel (a channel scan would leave it for ~2 s and cut the stream)
+  volatile bool probe_listen_{false};  // capture only notes the hotspot, no samples
+  uint32_t probe_until_ms_{0};
   int64_t own_origin_{0};       // the base's origin on its own clock, kept for a fallback
   uint8_t base_fail_{0};        // failed first windows after starting to follow
   uint8_t rearm_{0};            // AUTO receiver: re-armed first windows (rescan every 3rd)

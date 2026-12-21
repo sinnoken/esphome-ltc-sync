@@ -32,6 +32,7 @@ static const uint32_t TOD_CHECK_MS = 60000;
 static const uint32_t OFFLINE_GRACE_MS = 120000;
 static const uint32_t BASE_NO_WIFI_MS = 30000;    // base: run the radio itself after this long without Wi-Fi
 static const uint32_t BASE_PROBE_MS = 60000;      // base on its own radio: look for the hotspot this often
+static const uint32_t PROBE_LISTEN_MS = 500;      // audio base: listen this long on its channel (~5 beacons)
 static const uint32_t AUDIO_RESYNC_MS = 10000;    // receiver with audio: radio stays on, a window every 10 s
 static const uint32_t AUDIO_LOG_MS = 10000;       // audio statistics at DEBUG
 
@@ -403,6 +404,7 @@ void LtcDevice::promisc_cb_(void *buf, wifi_promiscuous_pkt_type_t type) {
     memcpy(self->hs_bssid_, bssid, 6);
     self->hs_bssid_known_ = true;
   }
+  if (self->probe_listen_) return;  // base probe: only "is the hotspot here", no samples
   uint64_t tsf = 0;
   for (int i = 7; i >= 0; i--) tsf = (tsf << 8) | p[24 + i];
   Event e = {};
@@ -1722,12 +1724,37 @@ void LtcDevice::base_manager_() {
     return;
   }
   // own radio: look for the hotspot now and then (by name)
+  if (probe_listen_) {
+    if ((int32_t) (now - probe_until_ms_) < 0) return;
+    bool heard = hs_bssid_known_;
+    win_radio_off_();
+    probe_listen_ = false;
+    if (heard) {
+      hs_channel_known_ = true;
+      ESP_LOGI(TAG, "Base: hotspot '%s' heard on channel %u", hotspot_ssid_.c_str(), channel_);
+      if (!own_wifi_) {
+        base_reconnect_();  // back to the network (Home Assistant, OTA); follows once connected
+      } else if (!base_tsf_) {
+        base_start_tsf_();
+      }
+    }
+    return;
+  }
   if (hotspot_ssid_.empty() || win_state_ != WinState::IDLE) return;
   if (own_wifi_ && base_tsf_ && hs_channel_known_) return;  // following it: the windows keep track
   if (last_probe_ms_ != 0 && now - last_probe_ms_ < BASE_PROBE_MS) return;
   last_probe_ms_ = now;
   if (!own_wifi_ && base_tsf_ && hs_channel_known_) {
     base_reconnect_();  // the hotspot is there (windows hear it): back to Home Assistant
+    return;
+  }
+  if (audio_tx_ && !base_tsf_) {
+    // Broadcasting audio: a channel scan leaves this channel for ~2 s and cuts
+    // the stream every probe. Listen for the hotspot here instead; a hotspot
+    // that came back on another channel is found once audio is off.
+    probe_listen_ = true;  // before the capture starts: no samples from the probe
+    win_radio_on_();
+    probe_until_ms_ = now + PROBE_LISTEN_MS;
     return;
   }
   uint8_t ch = channel_;
