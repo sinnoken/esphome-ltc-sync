@@ -18,7 +18,7 @@ The two tracks are not mixed: a new firmware version only reruns the firmware tr
 ### How to run
 
 ```bash
-pip install pyserial numpy                 # numpy is only needed by ltc_compare
+source tools/env.sh                        # repo-local env (tools/setup_env.sh): ESPHome, pyserial, numpy
 python3 tools/hwtest.py --list             # all tests, batches, estimated times
 python3 tools/hwtest.py --port A=/dev/cu.usbmodem12201 --port B=/dev/cu.usbmodem12401 \
     --batch F1 --fw-version v0.4.0 --phone "iPhone 15"      # all of batch F1
@@ -28,7 +28,25 @@ python3 tools/hwtest.py --compare rec.wav                              # only pr
 python3 tools/hwtest.py --batch F1 --simulate A=a.log --simulate B=b.log   # dry run from recorded logs, no hardware
 ```
 
-- **Test firmware** (identical on both boards): copy `ltc-node.yaml` to `local/hwtest.yaml` (`local/` is not in the repo) and add the hotspot credentials. Add `log_stats: 10s` under `ltc_gen:` (the script reads Sync State, timecode, locked, and sync err from the `stats:` line) and `usb_keeps_online: false` (so that plugging into the computer's USB does not keep the board online all the time). **A bare XIAO (without the carrier board's battery divider) also needs `low_battery_cutoff: 0` and `low_battery_warning: 0`** (the battery pin is floating, so the reading is meaningless, and without USB the board may be wrongly judged as out of battery and shut down). Keep everything else at the defaults (Role receiver, Time Source hotspot, Power Mode hybrid, `online_idle_timeout` default of 5 minutes). Item 20 needs a second firmware with `time_of_day: "true"`. Items 3 and 4 in F2 use the default `usb_keeps_online: true`. The script **does not need and does not read** the Wi-Fi credentials, and the board's log does not print the password.
+- **Test firmware** (identical on every board): `local/hwtest.yaml` includes `ltc-node.yaml` as a package and overrides only `log_stats: 10s`, `usb_keeps_online: false`, `low_battery_cutoff: 0`, `low_battery_warning: 0`, the local component and the hotspot credentials from `local/secrets.yaml` (`hotspot_ssid`, `hotspot_password`; `local/` is not in the repo). Audio tests use `local/hwtest-audio.yaml` (the same at `cpu_frequency: 160MHZ`). If `local/` is empty, create them like this:
+
+  ```yaml
+  # local/hwtest.yaml
+  packages:
+    node: !include ../ltc-node.yaml
+  substitutions:
+    ltc_source: "../components"
+  wifi:
+    ssid: !secret hotspot_ssid
+    password: !secret hotspot_password
+  ltc_gen:
+    log_stats: 10s
+    usb_keeps_online: false
+    low_battery_cutoff: 0
+    low_battery_warning: 0
+  ```
+
+  Flash with `esphome run local/hwtest.yaml`. The script reads Sync State, timecode, locked and sync error from the `stats:` lines; it neither needs nor reads the Wi-Fi credentials, and the board log does not print the password. Item 20 needs a build with `time_of_day: "true"`; F2 (items 1, 3, 4, `sn`) uses `local/hwtest-f2.yaml`: the same with `usb_keeps_online: true`, because item 4 brings B back online by plugging in USB.
 - Settings changes (Role, Time Source, Power Mode, Frame Rate, "Enter Low Power", ...) are done by you on the board's web page (`http://<name>.local`) or in HA. The script prints what to do and waits for you to press Enter, then starts watching the log. **"Press Enter after you are done"**: log lines that appear before Enter do not count.
 - Opening the serial port resets the ESP32-C3 (USB-Serial-JTAG). The script treats "open port" as one boot and records the boot log too. The `reset` step resets with RTS (best effort; if that fails, the script asks you to press the board's reset button).
 - Output goes to `logs/hwtest-YYYYmmdd-HHMMSS/` (already in `.gitignore`): the full log of each board (`log_A.txt`, ...; each line is prefixed with the computer time, same format as `serial_log.py`), `runner.log`, and `results.md` (a table of test / result / evidence log lines / notes, which can be pasted directly into `docs/dev/test-results/<date>.md`). The computer time only shows "what happened"; it cannot measure the time difference between two boards.
