@@ -97,7 +97,7 @@ The console task has priority 1, far below the device's real-time task; every ca
 | `import "<json>"` | apply the JSON to the staged settings (all succeed or none are applied); it does not save automatically, so run `save` again |
 | `reset` | delete the profile and the network settings in NVS (after a reboot it returns to the Kconfig defaults) |
 | `restart` | reboot |
-| `status` | state, timecode, whether locked, ppm, sync error, temperature, battery voltage, settings rev, Wi-Fi state, whether the time of day is valid |
+| `status` | state, timecode, reference AP (SSID and BSSID), whether locked, ppm, sync error, temperature, battery voltage, settings rev, Wi-Fi state, whether the time of day is valid |
 | `jam` / `sync` | fetch the time again (master) or restart the timecode for the whole group / open a sync window immediately |
 
 Live parameters (`ParamDef.live`): `fps`, `output_level`, `resync_interval`, `online_timeout`, `power_mode`, `time_of_day`, `utc_offset`.

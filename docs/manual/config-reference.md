@@ -33,6 +33,7 @@ Options of the `ltc_gen` component. Behavior is described in [usage.md](usage.md
 | `pps_pin` | — | Outputs a 1-frame-wide pulse every second, for oscilloscope verification |
 | `log_stats` | `0s` (off) | At this interval, print one line on the serial port with the state, timecode, ppm, sync error, temperature and temperature model (since ESPHome 2026.10 sensor values are no longer printed in the log) |
 | `invert` | `false` | Invert the output |
+| `reference_ap` | — | text sensor (diagnostic): the AP whose TSF is the reference, "SSID (BSSID)"; all nodes of a group must show the same AP |
 | `timecode` / `sync_state` | — | text sensor |
 | `locked` | — | binary sensor |
 | `led_pin` | — | Pin of the lock indicator LED, driven directly by the component (on = locked); replaces the earlier YAML `output:` plus `locked: on_press / on_release`. Carrier PCB: GPIO20 (D7) |

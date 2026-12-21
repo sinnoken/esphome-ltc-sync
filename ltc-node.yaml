@@ -139,6 +139,8 @@ ltc_gen:
   usb_keeps_online: true
   timecode:
     name: "Timecode"
+  reference_ap:
+    name: "Reference AP"
   sync_state:
     name: "Sync State"
   locked:

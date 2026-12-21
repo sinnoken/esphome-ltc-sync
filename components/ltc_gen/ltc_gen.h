@@ -137,6 +137,7 @@ class LtcGen : public Component {
 #ifdef USE_TEXT_SENSOR
   void set_timecode_sensor(text_sensor::TextSensor *s) { timecode_sensor_ = s; }
   void set_state_sensor(text_sensor::TextSensor *s) { source_sensor_ = s; }
+  void set_reference_ap_sensor(text_sensor::TextSensor *s) { reference_ap_sensor_ = s; }
 #endif
 #ifdef USE_BINARY_SENSOR
   void set_locked_sensor(binary_sensor::BinarySensor *s) { locked_sensor_ = s; }
@@ -222,6 +223,7 @@ class LtcGen : public Component {
 #ifdef USE_TEXT_SENSOR
   text_sensor::TextSensor *timecode_sensor_{nullptr};
   text_sensor::TextSensor *source_sensor_{nullptr};
+  text_sensor::TextSensor *reference_ap_sensor_{nullptr};
 #endif
 #ifdef USE_BINARY_SENSOR
   binary_sensor::BinarySensor *locked_sensor_{nullptr};

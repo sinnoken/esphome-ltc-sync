@@ -46,7 +46,30 @@ Snapshot LtcDevice::snapshot() {
   r.stats = stats_;
   r.synced = synced_;
   int64_t anchor = last_anchor_local_;
+  char ssid[sizeof(hs_ssid_) + 1];
+  uint8_t sl = hs_ssid_len_;
+  memcpy(ssid, hs_ssid_, sl);
+  uint8_t bssid[6];
+  memcpy(bssid, hs_bssid_, 6);
+  bool bssid_known = hs_bssid_known_;
   portEXIT_CRITICAL(&lock_);
+  ssid[sl] = 0;
+  // the AP ESPHome's wifi component is connected to wins while online
+  std::string ap = wifi_phase_() && !learned_ssid_.empty() ? learned_ssid_ : std::string(ssid);
+  if (!ap.empty() && bssid_known) {
+    char b[24];
+    snprintf(b, sizeof b, " (%02x:%02x:%02x:%02x:%02x:%02x)", bssid[0], bssid[1], bssid[2], bssid[3], bssid[4], bssid[5]);
+    ap += b;
+  }
+  if (ap != last_ref_ap_) {
+    // BSSID alone appearing for the same SSID is learning, not a change
+    if (!last_ref_ap_.empty() && !ap.empty() &&
+        !(ap.compare(0, last_ref_ap_.size(), last_ref_ap_) == 0 || last_ref_ap_.compare(0, ap.size(), ap) == 0))
+      ESP_LOGW(TAG, "Reference AP changed: %s -> %s: all nodes of a group must use the same AP", last_ref_ap_.c_str(),
+               ap.c_str());
+    if (!ap.empty()) last_ref_ap_ = ap;
+  }
+  r.reference_ap = ap.empty() ? last_ref_ap_ : ap;
   r.locked = r.stats.locked && r.synced;
   r.temperature = last_temp_;
   r.battery_v = battery_v_;

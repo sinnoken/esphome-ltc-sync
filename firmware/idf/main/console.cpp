@@ -388,6 +388,7 @@ static int cmd_status(int, char **) {
   });
   printf("state:       %s%s", sn.state.c_str(), ENDL);
   printf("timecode:    %s%s", tc.c_str(), ENDL);
+  printf("reference AP: %s%s", sn.reference_ap.empty() ? "unknown" : sn.reference_ap.c_str(), ENDL);
   printf("locked:      %s%s", sn.locked ? "yes" : "no", ENDL);
   printf("ppm:         %.2f%s", sn.stats.ppm, ENDL);
   printf("sync error:  %.1f us%s", sn.stats.sync_residual_us, ENDL);

@@ -10,7 +10,7 @@ consts = dict(re.findall(r'^(CONF_\w+) = "(\w+)"', init, re.M))
 consts.update({"CONF_CHANNEL": "channel", "CONF_PIN": "pin", "CONF_TEMPERATURE": "temperature", "CONF_TIME_ID": "time_id"})
 schema = {consts[c] for c in re.findall(r"cv\.(?:Optional|Required)\((CONF_\w+)", init)}
 # entities and the time component are ESPHome wiring, not parameters
-wiring = {"time_id", "timecode", "sync_state", "locked", "ppm", "sync_error", "phase_error", "temperature",
+wiring = {"time_id", "timecode", "sync_state", "reference_ap", "locked", "ppm", "sync_error", "phase_error", "temperature",
           "battery_voltage", "low_battery",
           "always_online"}  # older form of power_mode, still accepted by the YAML schema
 yaml_params = schema - wiring
