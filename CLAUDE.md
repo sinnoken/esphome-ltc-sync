@@ -8,6 +8,12 @@ ESPHome external component (`components/ltc_gen`): an ESP32 generates SMPTE LTC,
 - Everything written into the repo is English: code comments, all Markdown files, commit messages. **Exception: the root `README.md` stays Traditional Chinese.**
 - Runtime strings shown to the user (e.g. prompts and reports printed by `tools/hwtest.py`) may stay Chinese; do not change them unless asked.
 
+## Terminology
+
+- **AP**: any Wi-Fi access point whose beacons carry the TSF used as the time reference. A phone hotspot is one kind of AP, a router another; write "phone hotspot" only where the phone itself matters. Each AP has its own independent TSF, so a group must use one AP.
+- **base** / **receiver**: the two roles (code still says `MASTER` / `NODE` until #51).
+- **online**: connected to the AP (the online phase of hybrid power mode).
+
 ## Goal and principles
 
 - **The only hard target**: over 24 hours, timecode error between nodes ≤ 15 ms (worst case is two nodes drifting in opposite directions, so each gets about 7.5 ms).
