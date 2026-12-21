@@ -213,6 +213,8 @@ Besides the output side, the quality of the master's audio capture also limits t
 | **S3 as USB host, connected to an off-the-shelf USB sound card / audio interface / a recorder's USB audio mode** | Off-the-shelf gear, no soldering | Good, analog conversion is outside and away from the radio | S2 / S3 / P4 | The device's own crystal; the master learns the speed difference and converts to common time |
 | I2S ADC module (PCM1808, ES8388, etc.) | 1 module | Good | C3 is enough | Provided by the master, naturally aligned |
 
+> Note (2026-12-21): "naturally aligned" holds only when the base drives the ADC clock (ADC in slave mode). Ready-made modules with their own crystal in I2S master mode (e.g. the PCM1808 module at hand, 48 kHz / 256 Fs) run on an independent clock: the base must measure the capture rate and resample or time-stamp (#43).
+
 - USB audio: for UAC 1.0 there is Espressif's official host-side driver `usb_host_uac` (S2 / S3 / P4); UAC 2.0 has only the community `usb_host_uac2` (0.2.0, tested with only one device). The sound card needs a **stereo line-in** (cheap ones mostly have only a mono microphone input), and the host side must supply 5 V on VBUS itself.
 - Most mainstream gear in the film and video world can act as a USB sound card, so a USB host is the route closest to off-the-shelf equipment; I2S ADC modules are not mainstream in this field, but their behavior is the most predictable.
 - The following modules are **not suitable**: PCM5102A (a DAC, for output; can serve as a high-quality reference for measurement), ADS1219 (a precision measurement ADC, at most 1 kHz sampling), M5Stack Audio (ES8388, but the jack is made as a mono microphone input, and a line signal may be too large).
