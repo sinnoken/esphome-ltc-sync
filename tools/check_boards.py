@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_PROFILE = "xiao-esp32c3-carrier-v0.4.json"
+DEFAULT_PROFILE = "xiao-esp32c3-carrier-v0.5.json"
 YAML_KEYS = {"pin": "ltc_pin", "line_pin": "line_pin", "led_pin": "led_pin", "battery_pin": "battery_pin",
              "audio_pin": "audio_pin"}
 

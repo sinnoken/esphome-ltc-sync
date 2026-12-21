@@ -1,5 +1,5 @@
 # Hardware release (PCB + enclosure), separate from the firmware releases.
-# Run: Actions -> Hardware release -> Run workflow, tag like hw-carrier-v0.4.
+# Run: Actions -> Hardware release -> Run workflow, tag like hw-carrier-v0.5.
 # Attaches <tag>-pcb.zip and <tag>-enclosure.zip from hardware/pcb/out and hardware/enclosure/out
 # (the committed outputs of the generator scripts).
 name: Hardware release
@@ -8,11 +8,11 @@ on:
     inputs:
       tag:
         description: "Hardware release tag to create (hw-<board>-vX.Y)"
-        default: "hw-carrier-v0.4"
+        default: "hw-carrier-v0.5"
         required: true
       board_profile:
         description: "Board profile (boards/) that goes with this hardware"
-        default: "xiao-esp32c3-carrier-v0.4.json"
+        default: "xiao-esp32c3-carrier-v0.5.json"
         required: true
       min_firmware:
         description: "Minimum firmware version that supports this hardware (optional, e.g. v0.4.0)"

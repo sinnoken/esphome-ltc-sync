@@ -39,13 +39,14 @@ A LiPo cell without its own protection circuit is damaged by deep discharge. The
 
 ## Two versions
 
-| | Bare XIAO | Carrier board `hw-carrier-v0.4` |
+| | Bare XIAO | Carrier board `hw-carrier-v0.5` (current; v0.4 is the same without the audio footprints) |
 |---|---|---|
-| Board profile | [`boards/xiao-esp32c3-bare.json`](../../boards/xiao-esp32c3-bare.json) | [`boards/xiao-esp32c3-carrier-v0.4.json`](../../boards/xiao-esp32c3-carrier-v0.4.json) |
+| Board profile | [`boards/xiao-esp32c3-bare.json`](../../boards/xiao-esp32c3-bare.json) | [`boards/xiao-esp32c3-carrier-v0.5.json`](../../boards/xiao-esp32c3-carrier-v0.5.json) (v0.4: [`…-v0.4.json`](../../boards/xiao-esp32c3-carrier-v0.4.json), same pins) |
 | LTC output | GPIO5 straight into a **line** input | mic / line taps, DC-blocked (below) |
 | Mic passthrough, battery reading, lock LED, USB detect | no | yes |
+| Audio reference track (GPIO7) | wire it yourself | footprints on v0.5, not fitted (fit 6 parts to use it) |
 | Use | development, functional tests, recorder line inputs | cameras and recorders in the field |
-| Wiring diagram | [wiring-xiao-esp32c3-bare.png](../img/wiring-xiao-esp32c3-bare.png) | [wiring-xiao-esp32c3-carrier-v0.4.png](../img/wiring-xiao-esp32c3-carrier-v0.4.png) |
+| Wiring diagram | [wiring-xiao-esp32c3-bare.png](../img/wiring-xiao-esp32c3-bare.png) | [wiring-xiao-esp32c3-carrier-v0.5.png](../img/wiring-xiao-esp32c3-carrier-v0.5.png) (v0.4: [png](../img/wiring-xiao-esp32c3-carrier-v0.4.png)) |
 | Details | below | below and [hardware/README.md](../../hardware/README.md) |
 
 Each hardware version has its own board profile and its own complete wiring diagram (`docs/img/wiring-<profile>.png`); a new version adds both, old ones stay.
@@ -71,9 +72,9 @@ Each hardware version has its own board profile and its own complete wiring diag
 
 ## Wiring: carrier board
 
-![Carrier board hw-carrier-v0.4 wiring (profile xiao-esp32c3-carrier-v0.4)](../img/wiring-xiao-esp32c3-carrier-v0.4.png)
+![Carrier board hw-carrier-v0.5 wiring (profile xiao-esp32c3-carrier-v0.5)](../img/wiring-xiao-esp32c3-carrier-v0.5.png)
 
-The complete board as built by [`hardware/pcb/ltc_node_pcb.py`](../../hardware/pcb/ltc_node_pcb.py): output stage, mic passthrough, battery switch, battery divider, LED and USB detection. GPIO7 (audio reference output) has no parts on v0.4. The output stage and passthrough are explained in detail below; layout, parts and ordering are in [hardware/README.md](../../hardware/README.md).
+The complete board as built by [`hardware/pcb/ltc_node_pcb.py`](../../hardware/pcb/ltc_node_pcb.py): output stage, mic passthrough, battery switch, battery divider, LED and USB detection. GPIO7 (audio reference output) goes to the audio reference track network (R10–R12, C3–C5), whose footprints are on v0.5 but **not fitted**: unfitted, R12 is open and the Ring line is the plain mic passthrough, as on v0.4 (which has no GPIO7 connection at all; [its diagram](../img/wiring-xiao-esp32c3-carrier-v0.4.png)). The output stage and passthrough are explained in detail below; layout, parts and ordering are in [hardware/README.md](../../hardware/README.md).
 
 ## LTC output wiring
 

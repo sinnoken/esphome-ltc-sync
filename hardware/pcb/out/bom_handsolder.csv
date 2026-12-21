@@ -7,3 +7,9 @@ SW1,Power,C&K OS102011MS2QN1,,1,charging needs the switch ON
 BT1,LiPo 1000 mAh 503450 with JST-PH 2.0 plug,,,1,"about 50 x 34 x 5 mm, sits under the board"
 ANT,2.4 GHz FPC antenna (comes with the XIAO),,,1,stick to the inside of the lid
 H1-H4,M2 x 10 self-tapping screw (lid to base),,,4,see hardware/README.md
+R10,1.8k 0603 (optional),,C4177,1,audio reference track only; not fitted by default (docs/dev/audio-reference.md)
+C3,10nF 0603 (optional),,C57112,1,audio reference track only; not fitted by default (docs/dev/audio-reference.md)
+R11,18k 0603 (optional),,C25810,1,audio reference track only; not fitted by default (docs/dev/audio-reference.md)
+C4,1nF 0603 (optional),,C1588,1,audio reference track only; not fitted by default (docs/dev/audio-reference.md)
+C5,1uF 0603 (optional),,C15849,1,audio reference track only; not fitted by default (docs/dev/audio-reference.md)
+R12,470k 0603 (optional),,C23178,1,audio reference track only; not fitted by default (docs/dev/audio-reference.md)

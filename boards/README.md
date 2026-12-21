@@ -26,13 +26,14 @@ avoid strapping pins (GPIO2, 8, 9 on the C3).
 
 | File | Hardware | Pins | Wiring diagram |
 |---|---|---|---|
-| `xiao-esp32c3-carrier-v0.4.json` | XIAO ESP32C3 plus the [carrier PCB](../hardware/README.md) `hw-carrier-v0.4` (not yet prototyped) | pin GPIO5 (D3), line_pin GPIO6 (D4), led_pin GPIO20 (D7), battery_pin GPIO3 (D1, divider 2.0), audio_pin GPIO7 (D5, no parts on v0.4), pps not used | [wiring-xiao-esp32c3-carrier-v0.4.png](../docs/img/wiring-xiao-esp32c3-carrier-v0.4.png) |
+| `xiao-esp32c3-carrier-v0.5.json` | XIAO ESP32C3 plus the [carrier PCB](../hardware/README.md) `hw-carrier-v0.5` (current, not yet prototyped) | same pins as v0.4; audio_pin GPIO7 (D5) is now routed to the audio reference track network, whose 6 parts are footprints only (not fitted: fit them to use audio) | [wiring-xiao-esp32c3-carrier-v0.5.png](../docs/img/wiring-xiao-esp32c3-carrier-v0.5.png) |
+| `xiao-esp32c3-carrier-v0.4.json` | XIAO ESP32C3 plus the [carrier PCB](../hardware/README.md) `hw-carrier-v0.4` (superseded by v0.5, never ordered) | pin GPIO5 (D3), line_pin GPIO6 (D4), led_pin GPIO20 (D7), battery_pin GPIO3 (D1, divider 2.0), audio_pin GPIO7 (D5, no parts on v0.4), pps not used | [wiring-xiao-esp32c3-carrier-v0.4.png](../docs/img/wiring-xiao-esp32c3-carrier-v0.4.png) |
 | `xiao-esp32c3-bare.json` | XIAO only, perfboard wiring ([docs/manual/hardware.md](../docs/manual/hardware.md), [component-free wiring](../docs/dev/verify.md#component-free-wiring-for-development-functional-tests-only)) | pin GPIO5, line_pin GPIO6 (used when switching to line in functional tests), audio_pin GPIO7, everything else -1: no LED, no battery divider | [wiring-xiao-esp32c3-bare.png](../docs/img/wiring-xiao-esp32c3-bare.png) |
 | `esp32dev-bare.json` | classic ESP32 dev board (`esp32dev`) as the base, replaces `examples/ltc-master.yaml`: LTC on GPIO26 only, everything else -1 (no line tap, LED, battery or audio output); build target `esp32-base` | — |
 
 **One profile, one wiring diagram.** A new hardware version adds a new profile and a new `docs/img/wiring-<profile>.png` (drawn by `tools/draw_schematics.py`); the profiles and diagrams of older versions stay.
 
-The defaults of `ltc-node.yaml` and of the native firmware's Kconfig both equal `xiao-esp32c3-carrier-v0.4.json`.
+The defaults of `ltc-node.yaml` and of the native firmware's Kconfig both equal `xiao-esp32c3-carrier-v0.5.json` (same pins as v0.4; `check_boards.py` compares against v0.5).
 `tools/check_boards.py` (run by CI) checks: only BOARD keys, `pin` is present, no duplicate GPIOs, values are in range,
 and the default pins of `ltc-node.yaml` match the carrier profile.
 

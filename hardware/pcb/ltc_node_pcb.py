@@ -3,9 +3,18 @@
 JST-PH battery + power switch. Generates JLCPCB-ready fabrication files.
 
     pip install shapely matplotlib gerbonara
-    python3 hardware/pcb/ltc_node_pcb.py
+    python3 hardware/pcb/ltc_node_pcb.py                  # current version (v0.5) -> out/
+    python3 hardware/pcb/ltc_node_pcb.py --rev v0.4 --out /tmp/v04   # rebuild an older version
 
-Outputs (hardware/pcb/out/):
+Versions (hw-carrier-<rev>):
+    v0.4  first carrier board (GPIO7 not connected)
+    v0.5  v0.4 plus the footprints of the audio reference track network
+          (docs/dev/audio-reference.md, R channel): R10 1.8k, C3 10nF, R11 18k,
+          C4 1nF, C5 1uF, R12 470k and the GPIO7 trace. These 6 parts are NOT
+          fitted (do-not-place in the JLCPCB files); unfitted, the board is
+          electrically v0.4. Fit them only when audio is used.
+
+Outputs (out/ by default; only the current version is committed):
     gerber/                     Gerber RS-274X + Excellon drill files
     ltc-node-pcb-gerber.zip     upload this to JLCPCB
     bom_jlcpcb.csv, cpl_jlcpcb.csv   SMT assembly (JLCPCB format)
@@ -18,6 +27,7 @@ the top. Footprint data comes from the KiCad library (y-down) and Seeed's
 official XIAO footprint; it is converted to y-up without mirroring.
 """
 
+import argparse
 import csv
 import math
 import os
@@ -30,8 +40,16 @@ from shapely.ops import unary_union
 from shapely import affinity
 
 HERE = Path(__file__).resolve().parent
-OUT = HERE / "out"
+REVISIONS = ("v0.4", "v0.5")
+_ap = argparse.ArgumentParser(description="Generate the LTC node carrier PCB files.")
+_ap.add_argument("--rev", choices=REVISIONS, default=REVISIONS[-1], help="hardware version (default: %(default)s)")
+_ap.add_argument("--out", type=Path, default=HERE / "out", help="output folder (default: hardware/pcb/out)")
+ARGS = _ap.parse_args()
+OUT = ARGS.out.resolve()
 GERBER = OUT / "gerber"
+REVISION = ARGS.rev
+# v0.5+: footprints (unfitted) for the audio reference track's R-channel network
+AUDIO_FOOTPRINTS = REVISION != "v0.4"
 
 BOARD_W, BOARD_H, CORNER_R = 50.0, 34.0, 2.0
 CLEARANCE = 0.2  # min copper-copper between nets (JLC allows 0.127)
@@ -39,7 +57,6 @@ POUR_CLEARANCE = 0.3
 SIGNAL_W, POWER_W = 0.25, 0.4
 VIA_DRILL, VIA_PAD = 0.3, 0.6
 MASK_EXP = 0.05
-REVISION = "v0.4"
 
 
 # ---------------------------------------------------------------------------
@@ -86,6 +103,7 @@ class Part:
     lcsc: str = ""
     mpn: str = ""
     smt: bool = True  # assembled by JLCPCB
+    fitted: bool = True  # False: footprint only, do-not-place
     pads: list = field(default_factory=list)
 
 
@@ -132,11 +150,11 @@ def place(ref, value, fp, x, y, rot, pads_local, nets, **kw):
     return p
 
 
-def r0603(ref, value, x, y, rot, n1, n2, lcsc, kind="R"):
+def r0603(ref, value, x, y, rot, n1, n2, lcsc, kind="R", fitted=True):
     fp = {"R": "R_0603_1608Metric", "C": "C_0603_1608Metric", "D": "LED_0603_1608Metric"}[kind]
     w, h = (0.8, 0.95) if kind != "D" else (0.8, 0.95)
     pads = [("1", -0.825, 0, w, h, "roundrect", False, None, None, True), ("2", 0.825, 0, w, h, "roundrect", False, None, None, True)]
-    return place(ref, value, fp, x, y, rot, pads, {"1": n1, "2": n2}, lcsc=lcsc)
+    return place(ref, value, fp, x, y, rot, pads, {"1": n1, "2": n2}, lcsc=lcsc, fitted=fitted)
 
 
 def track(net, pts, width=SIGNAL_W, layer="top"):
@@ -200,6 +218,8 @@ xiao_nets = {
     "21": "VBAT",
     "22": "GND",
 }
+if AUDIO_FOOTPRINTS:
+    xiao_nets["6"] = "AUDIO_PDM"  # D5  GPIO7  audio reference track (PDM)
 place("U1", "XIAO ESP32C3", "XIAO-ESP32-C3-SMD", 29.0, 25.9, -90, XIAO_PADS, xiao_nets,
       mpn="Seeed Studio XIAO ESP32C3", smt=False)
 # jacks: plug enters from the left edge (rotation 90)
@@ -228,6 +248,17 @@ r0603("R5", "100k", 41.5, 3.1, 90, "GND", "VBUS_SENSE", "C25803")
 # LED (GPIO20 -> 330R -> LED -> GND); KiCad LED pad 1 = cathode
 r0603("R7", "330", 35.0, 5.2, 0, "LED_DRV", "LED_A", "C23138")
 r0603("D1", "LED red", 37.6, 5.2, 180, "GND", "LED_A", "C2286", kind="D")
+# audio reference track, R channel (docs/dev/audio-reference.md), NOT fitted:
+# GPIO7 -> R10 1.8k -> C3 10nF to GND -> R11 18k -> C4 1nF to GND -> C5 1uF -> R12 470k -> RING.
+# R12 sits next to the RING trace, so unfitted the Ring line only gains one via and a
+# 1 mm trace to an open pad (no stub); the rest of the network hangs off R12's other pad.
+if AUDIO_FOOTPRINTS:
+    r0603("R10", "1.8k", 24.0, 18.0, 0, "AUD_RC1", "AUDIO_PDM", "C4177", fitted=False)
+    r0603("C3", "10nF", 22.0, 16.9, 90, "GND", "AUD_RC1", "C57112", kind="C", fitted=False)
+    r0603("R11", "18k", 20.0, 18.0, 0, "AUD_RC2", "AUD_RC1", "C25810", fitted=False)
+    r0603("C4", "1nF", 18.0, 16.9, 90, "GND", "AUD_RC2", "C1588", kind="C", fitted=False)
+    r0603("C5", "1uF", 13.8, 18.0, 0, "AUD_INJ", "AUD_RC2", "C15849", kind="C", fitted=False)
+    r0603("R12", "470k", 10.9, 18.0, 0, "RING", "AUD_INJ", "C23178", fitted=False)
 
 # ---------------------------------------------------------------------------
 # routing
@@ -247,6 +278,22 @@ via("GND", 18.6, 24.2)
 track("TIP_OUT", [(19.775, 21.8), (3.6, 21.8), (3.6, 26.6)])
 # ring pass-through on the bottom layer
 track("RING", [(9.1, 11.0), (9.1, 28.0)], layer="bottom")
+# audio reference track (v0.5+): XIAO D5 -> via -> bottom, under the VBAT track -> via -> network
+if AUDIO_FOOTPRINTS:
+    track("AUDIO_PDM", [(34.42, 24.0), (34.42, 22.7)])
+    via("AUDIO_PDM", 34.42, 22.7)
+    track("AUDIO_PDM", [(34.42, 22.7), (34.42, 18.0), (26.2, 18.0)], layer="bottom")
+    via("AUDIO_PDM", 26.2, 18.0)
+    track("AUDIO_PDM", [(26.2, 18.0), (24.825, 18.0)])
+    track("AUD_RC1", [(23.175, 18.0), (20.825, 18.0)])
+    track("AUD_RC2", [(19.175, 18.0), (14.625, 18.0)])
+    track("AUD_INJ", [(12.975, 18.0), (11.725, 18.0)])
+    track("RING", [(10.075, 18.0), (9.1, 18.0)])
+    via("RING", 9.1, 18.0)  # onto the bottom-layer Ring trace
+    for x in (22.0, 18.0):  # C3 / C4 ground
+        track("GND", [(x, 16.075), (x, 15.1)])
+        via("GND", x, 15.1)
+
 # battery: J3.1 -> SW1.1 ; SW1.2 -> XIAO VBAT pad (under the module)
 track("BAT+", [(18.7, 3.5), (18.7, 0.7), (25.0, 0.7), (25.0, 3.0)], POWER_W)
 track("VBAT", [(27.0, 3.0), (27.0, 6.4), (28.3, 6.4), (28.3, 21.455), (39.882, 21.455)], POWER_W)
@@ -496,7 +543,11 @@ def silkscreen():
         "R1": (26.4, 29.4), "R2": (26.4, 27.8), "R3": (17.9, 25.0), "C2": (17.6, 23.4),
         "C1": (17.9, 21.8), "R8": (18.5, 29.9), "R9": (19.4, 32.9), "R4": (45.0, 3.9),
         "R5": (42.9, 3.1), "R7": (35.0, 6.3), "D1": (37.6, 6.3),
+        "R10": (24.0, 19.1), "R11": (20.0, 19.1), "R12": (10.9, 19.1), "C5": (13.8, 19.1),
+        "C3": (23.3, 16.6), "C4": (19.3, 16.6),
     }
+    if AUDIO_FOOTPRINTS:
+        items.append(text_geom("AUDIO (DNP)", 20.0, 13.9, 0.8))
     for p in parts:
         if p.smt:
             x, y = label_at.get(p.ref, (p.x, p.y + 1.1))
@@ -624,7 +675,8 @@ def write_fab():
 
 
 def write_bom_cpl():
-    smt = [p for p in parts if p.smt]
+    smt = [p for p in parts if p.smt and p.fitted]
+    dnp = [p for p in parts if p.smt and not p.fitted]
     groups = {}
     for p in smt:
         groups.setdefault((p.value, p.footprint, p.lcsc), []).append(p.ref)
@@ -633,6 +685,10 @@ def write_bom_cpl():
         w.writerow(["Comment", "Designator", "Footprint", "LCSC Part #"])
         for (value, fp, lcsc), refs in sorted(groups.items(), key=lambda kv: kv[1][0]):
             w.writerow([value, ",".join(sorted(refs)), fp, lcsc])
+        # unfitted footprints: listed without an LCSC number and left out of the CPL,
+        # so JLCPCB does not place them (answer "do not place" if it asks)
+        for p in dnp:
+            w.writerow([f"DNP {p.value}", p.ref, p.footprint, ""])
     with open(OUT / "cpl_jlcpcb.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["Designator", "Mid X", "Mid Y", "Layer", "Rotation"])
@@ -651,6 +707,9 @@ def write_bom_cpl():
         w.writerow(["BT1", "LiPo 1000 mAh 503450 with JST-PH 2.0 plug", "", "", 1, "about 50 x 34 x 5 mm, sits under the board"])
         w.writerow(["ANT", "2.4 GHz FPC antenna (comes with the XIAO)", "", "", 1, "stick to the inside of the lid"])
         w.writerow(["H1-H4", "M2 x 10 self-tapping screw (lid to base)", "", "", 4, "see hardware/README.md"])
+        for p in dnp:
+            w.writerow([p.ref, f"{p.value} 0603 (optional)", "", p.lcsc, 1,
+                        "audio reference track only; not fitted by default (docs/dev/audio-reference.md)"])
 
 
 def render_previews():
