@@ -29,10 +29,13 @@ From lowest to highest:
 
 Boot flow: Kconfig defaults → read the profile and apply it → `finalize()` and the native-only checks → start the device.
 If the profile fails to parse, has an invalid value (the log prints the reason and the key), or fails the checks, **the whole profile is ignored** and it boots with the Kconfig defaults;
-it halts only if even the defaults are invalid. An unknown key only logs one warning line.
+it halts only if even the defaults are invalid. An unknown key only logs one warning line. The keys that are no longer settings (#56:
+`settings_sync`, `persist_temperature_model`, `temperature_compensation`, `online_idle_timeout`) are accepted the same way (warning, ignored;
+the console's `set` says so too), and so are the old source values (`espnow` = `auto`, `wifi` = `ap` + `power_mode` `always_online`).
+`source` on a base is ignored with a warning; Kconfig hides the time source for a base.
 
 Native-only checks (`main/native_check.h`) apply only **without** a Wi-Fi network (`wifi_ssid` empty): an AP source must have `ap_ssid`;
-a base or espnow source must specify a channel 1..13; the `wifi` source is refused. With a Wi-Fi network the same settings as in `ltc-node.yaml` are valid
+a base must specify a channel 1..13. With a Wi-Fi network the same settings as in `ltc-node.yaml` are valid
 (the AP name is learned while online, a base follows the AP's channel).
 
 ## Wi-Fi station, SNTP and timezone (the native `Host`)
@@ -53,7 +56,7 @@ With `wifi_ssid` set, the host behaves like ESPHome's components:
 
 | `Host` method | Native behaviour (ESPHome equivalent) |
 |---|---|
-| `owns_wifi()` | true: the device runs the ESPHome modes (hybrid receiver, base on the network, `wifi` source). The host creates the Wi-Fi driver once at boot and starts connecting; the device starts / stops the radio itself for low-power windows |
+| `owns_wifi()` | true: the device runs the ESPHome modes (hybrid receiver, base on the network). The host creates the Wi-Fi driver once at boot and starts connecting; the device starts / stops the radio itself for low-power windows |
 | `wifi_enable()` | station mode, start, connect; reconnect 2 s after every failure while enabled (`WiFiComponent::enable()`) |
 | `wifi_disable()` | disconnect and stop the radio, driver kept (`WiFiComponent::disable()`) |
 | `wifi_connected()` | associated and has an IP address (`is_connected()`) |
@@ -67,8 +70,8 @@ Without `wifi_ssid` the host is the default `Host` (only the timezone is applied
 
 The LTC logic (device layer) is the same code; what differs is around it:
 
-- **No Home Assistant API**: `client_connected()` is always false, so with `online_idle_timeout` > 0 a hybrid receiver leaves the online phase after that time
-  as an ESPHome node does when no Home Assistant client connected. A USB host still keeps it online with `usb_keeps_online`. No HA entities, buttons, OTA or web server.
+- **No Home Assistant API**: `client_connected()` is always false, so `online_idle_timeout` is off natively (#56): a hybrid receiver stays online for
+  `online_timeout` after boot (an ESPHome node leaves early when no Home Assistant client connected). A USB host still keeps it online with `usb_keeps_online`. No HA entities, buttons, OTA or web server.
 - **Network provisioning**: ESPHome nodes get their network from the captive portal / Improv; natively it is `wifi_ssid` / `wifi_password` (console or Kconfig). One network only.
 - **Timezone**: POSIX TZ strings only; ESPHome converts IANA names (`Europe/Berlin`) at build time, the native firmware has no tz database and refuses them.
 - **Wi-Fi details**: power save fixed to `light` (`WIFI_PS_MIN_MODEM`, the `ltc-node.yaml` default), minimum security WPA2, simple reconnect every 2 s
@@ -157,4 +160,4 @@ Host tests of the pure logic (native-only rules and profile round trip):
 - Home Assistant, web UI, OTA
 - a web settings interface (currently only the serial console); ESP-NOW settings sync works as usual
 
-The hybrid online mode, the `wifi` time source, SNTP / `time_of_day` and a base on the network work when `wifi_ssid` is set (#41, not yet verified on hardware).
+The hybrid online mode (with `power_mode` `always_online`, formerly the `wifi` time source), SNTP / `time_of_day` and a base on the network work when `wifi_ssid` is set (#41, not yet verified on hardware).

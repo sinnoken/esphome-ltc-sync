@@ -41,15 +41,17 @@ int main() {
   CHECK(native_check(s, false) != nullptr);
 
   s = defaults();
-  s.cfg.source = Source::ESPNOW;  // espnow node needs a channel
-  CHECK(native_check(s, false) != nullptr);
-  s.cfg.channel = 13;
+  s.cfg.source = Source::AUTO;  // auto node: AP name or not, no channel needed
+  CHECK(native_check(s, false) == nullptr);
+  s.cfg.ap_ssid.clear();
   CHECK(native_check(s, false) == nullptr);
 
+  // retired source values (#56): espnow = auto, wifi = ap + always_online
   s = defaults();
-  s.cfg.source = Source::WIFI;
-  CHECK(native_check(s, false) != nullptr);
-  CHECK(native_check(s, true) == nullptr);  // with a Wi-Fi network: like the ESPHome build
+  CHECK(set_param(s, "source", "espnow") == nullptr && s.cfg.source == Source::AUTO);
+  CHECK(set_param(s, "source", "wifi") == nullptr && s.cfg.source == Source::AP &&
+        s.cfg.power_mode == PowerMode::ALWAYS_ONLINE);
+  CHECK(native_check(s, false) == nullptr);  // an AP name is set
 
   // with Wi-Fi: AP name learned while online, base / espnow follow the AP's channel
   s = defaults();

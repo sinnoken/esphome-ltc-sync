@@ -33,9 +33,7 @@ static void test_defaults() {
   CHECK(c.resync_ms == 600000, "resync");
   CHECK(c.online_timeout_ms == 1800000 && c.after_change_ms == 120000, "online times");
   CHECK(c.usb_keeps_online && c.power_mode == PowerMode::HYBRID, "online flags");
-  CHECK(c.settings_sync && c.sync_group == "ltc", "settings sync");
-  CHECK(c.temperature_compensation && c.persist_model, "temperature");
-  CHECK(default_resync_ms(Source::WIFI) == 60000 && default_resync_ms(Source::ESPNOW) == 600000, "resync default");
+  CHECK(c.sync_group == "ltc", "sync group");
 }
 
 static void test_validate() {
@@ -65,6 +63,8 @@ static void test_validate() {
       {"role 2", [](Config &c) { c.role = (Role) 2; }, false},
       {"source auto", [](Config &c) { c.source = Source::AUTO; }, true},
       {"source 4", [](Config &c) { c.source = (Source) 4; }, false},
+      {"source 1 (retired espnow)", [](Config &c) { c.source = (Source) 1; }, false},
+      {"source 2 (retired wifi)", [](Config &c) { c.source = (Source) 2; }, false},
       {"last frame of the day", [](Config &c) { c.start_frames = (int64_t) ltc_core::frames_per_day(c.rate) - 1; },
        true},
       {"one day", [](Config &c) { c.start_frames = (int64_t) ltc_core::frames_per_day(c.rate); }, false},
@@ -101,7 +101,17 @@ static void test_names() {
   CHECK(parse_source("ap", &so) && so == Source::AP && parse_source("hotspot", &so) && so == Source::AP &&  // compat-alias
         std::string(source_name(Source::AP)) == "ap" && find_param("hotspot_ssid") == find_param("ap_ssid"),  // compat-alias
         "ap source and the old hotspot names");  // compat-alias
-  CHECK(parse_source("espnow", &so) && so == Source::ESPNOW && !parse_source("esp-now", &so), "sources");
+  bool ao;
+  CHECK(parse_source("auto", &so, &ao) && so == Source::AUTO && !ao && !parse_source("esp-now", &so), "sources");
+  // retired values (#56): espnow = auto, wifi = ap + always_online
+  CHECK(parse_source("espnow", &so, &ao) && so == Source::AUTO && !ao && std::string(source_name(so)) == "auto",
+        "espnow is auto");
+  CHECK(parse_source("wifi", &so, &ao) && so == Source::AP && ao, "wifi is ap + always_online");
+  CHECK(migrate_source(1, &so, &ao) && so == Source::AUTO && !ao, "stored espnow");
+  CHECK(migrate_source(2, &so, &ao) && so == Source::AP && ao, "stored wifi");
+  CHECK(migrate_source(0, &so, &ao) && so == Source::AP && !ao && migrate_source(3, &so, &ao) && so == Source::AUTO,
+        "stored ap / auto");
+  CHECK(!migrate_source(4, &so, &ao), "stored garbage");
   PowerMode pm;
   CHECK(parse_power_mode("low_power", &pm) && pm == PowerMode::LOW_POWER && !parse_power_mode("off", &pm), "power");
   CHECK(strcmp(level_name(0), "mic") == 0 && strcmp(level_name(1), "line") == 0, "level names");
@@ -209,6 +219,23 @@ static void test_settings_file() {
   CHECK(from_json(v, "[1,2]") != nullptr && from_json(v, "{\"fps\" \"25\"}") != nullptr, "bad json accepted");
   CHECK(from_json(v, "{\"future_option\": 1}", &w) == nullptr && w.find("future_option") != std::string::npos,
         "unknown key should only warn");
+  // retired keys (#56): accepted with a warning, ignored
+  for (const auto &r : RETIRED_PARAMS) {
+    std::string rw;
+    Settings rv = v;
+    CHECK(find_param(r.key) == nullptr, "%s is still a parameter", r.key);
+    CHECK(from_json(rv, std::string("{\"") + r.key + "\": false}", &rw) == nullptr && rw.find(r.key) != std::string::npos &&
+              to_json(rv) == to_json(v),
+          "retired %s should only warn", r.key);
+    CHECK(set_param(rv, r.key, "false") == nullptr, "set retired %s", r.key);
+  }
+  // source "wifi": always_online wins over a power_mode later in the file
+  Settings wv;
+  CHECK(from_json(wv, "{\"source\": \"wifi\", \"power_mode\": \"hybrid\"}") == nullptr && wv.cfg.source == Source::AP &&
+            wv.cfg.power_mode == PowerMode::ALWAYS_ONLINE,
+        "source wifi in a file");
+  CHECK(from_json(wv, "{\"source\": \"ap\", \"power_mode\": \"hybrid\"}") == nullptr && wv.cfg.power_mode == PowerMode::HYBRID,
+        "wifi flag not sticky");
   // start_timecode is checked against the final fps
   Settings d = s;
   CHECK(from_json(d, "{\"start_timecode\": \"01:01:00:00\", \"fps\": \"29.97df\"}") == nullptr, "tc set");

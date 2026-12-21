@@ -2,6 +2,8 @@
 
 How the device layer (`LtcDevice`) keeps its state: which task runs what, who owns the radio, where the timecode comes from and who sets its origin. Everything here is read from the code as of commit `5451505` (2026-12-21), updated for the fixes of #53; references are `file:line` in `components/ltc_gen/` after #53. Where the code does not make the behaviour clear, this document says so instead of guessing. Written for issue #46; the findings at the end feed the mode inventory (#47) and the refactors (#48–#50).
 
+**Mode reductions (#56):** `source: wifi` (now `ap` + `power_mode: always_online`) and `source: espnow` (now `auto`) are gone from the device layer, settings sync is always on (`settings_member_()` removed: every device is a member), temperature compensation is automatic and the temperature model always saved. The states and paths this removed are marked **Removed (#56)** below; their `file:line` references point at the code before #56. Stored values: a saved source 1 (`espnow`) loads as `auto`, 2 (`wifi`) as `ap` with power mode `always_online`, and the new value is saved once (`ltc_params::migrate_source()`, `start()`).
+
 Files: [ltc_device.h](../../components/ltc_gen/ltc_device.h), [ltc_device.cpp](../../components/ltc_gen/ltc_device.cpp) (start, real-time task, `loop()`), [ltc_device_radio.cpp](../../components/ltc_gen/ltc_device_radio.cpp) (radio, callbacks, beacon timer, audio link), [ltc_device_sched.cpp](../../components/ltc_gen/ltc_device_sched.cpp) (sync windows, hybrid power, base manager, jam / fps), [ltc_device_settings.cpp](../../components/ltc_gen/ltc_device_settings.cpp) (settings sync, time of day settings), [ltc_device_status.cpp](../../components/ltc_gen/ltc_device_status.cpp) (temperature, state text, `tod_check_()`, battery), [ltc_device_priv.h](../../components/ltc_gen/ltc_device_priv.h); shared core [ltc_core.h](../../components/ltc_gen/ltc_core.h).
 
 Names: role `NODE` = receiver, role `MASTER` = base (`ltc_device.h:35`, YAML names in `__init__.py:79`).
@@ -44,21 +46,21 @@ Shared data between these contexts goes through `lock_` (a `portMUX`; since #53 
 | Derived | Rule | Line |
 |---|---|---|
 | role / source / audio | YAML, overridden by the per-node flash value (applied at boot only) | `dev.cpp:38-40` |
-| receiver with source `wifi` but no host Wi-Fi | forced to `ap` | `dev.cpp:41-44` |
+| ~~receiver with source `wifi` but no host Wi-Fi~~ | ~~forced to `ap`~~ **Removed (#56).** Saved `wifi` / `espnow` are migrated instead | `dev.cpp:41-44` |
 | `audio_tx_` / `audio_rx_` | audio on and base / receiver | `dev.cpp:55-56` |
-| `hybrid_` | `!own_wifi_ && NODE && source != WIFI` | `dev.cpp:68` |
+| `hybrid_` | `!own_wifi_ && NODE` (before #56 also `source != WIFI`) | `dev.cpp:68` |
 | `power_mode_` | YAML, then flash (`POWER_MODE`, else old `ALWAYS_ONLINE` key); only loaded for hybrid | `dev.cpp:80-84` |
 | `online_` at boot | always_online, or `hybrid_starts_online(first_online, source_ready_())` = `first_online > 0 \|\| ssid unknown` (`core.h:857`); `first_online = 0` in low_power mode | `dev.cpp:87-89` |
-| radio driver | `radio_init_()` unless a receiver with source `wifi` | `dev.cpp:174` |
+| radio driver | `radio_init_()` always (before #56: not for a receiver with source `wifi`) | `dev.cpp:174` |
 | base radio | `radio_on_()` at boot and the 100 ms beacon timer | `dev.cpp:175-183` |
 
 The resulting device kinds (input combinations for #47):
 
 | Kind | Condition | Radio owner |
 |---|---|---|
-| Hybrid receiver | host Wi-Fi, receiver, source ap / espnow / auto | host while online, device in low power |
-| Wi-Fi receiver | host Wi-Fi, receiver, source wifi | host always; device only toggles promiscuous capture |
-| Stand-alone receiver | no host Wi-Fi (native without network, ESPHome without `wifi:`), any source but wifi | device |
+| Hybrid receiver | host Wi-Fi, receiver, source ap / auto | host while online, device in low power |
+| ~~Wi-Fi receiver~~ | ~~host Wi-Fi, receiver, source wifi~~ | **Removed (#56):** a hybrid receiver with `power_mode: always_online` |
+| Stand-alone receiver | no host Wi-Fi (native without network, ESPHome without `wifi:`), source ap / auto | device |
 | Hosted base | host Wi-Fi, base | host, or device after `BASE_NO_WIFI_MS` without a connection (`base_own_radio_`) |
 | Stand-alone base | no host Wi-Fi, base | device |
 
@@ -77,7 +79,6 @@ stateDiagram-v2
     [*] --> Boot
     state "start()" as Boot
     state "Stand-alone, windows on own radio" as Standalone
-    state "Wi-Fi source, always associated" as WifiSrc
     state "Online (host Wi-Fi)" as Online
     state "Wi-Fi off pending" as WifiOffPending
     state "Low power" as LowPower
@@ -92,7 +93,6 @@ stateDiagram-v2
         LpAudio --> LpAudio : window every 10 s
     }
     Boot --> Standalone : own_wifi_
-    Boot --> WifiSrc : host Wi-Fi and source wifi
     Boot --> Online : hybrid and online_ at boot
     Boot --> WifiOffPending : hybrid and not online_ at boot
     WifiOffPending --> LowPower : loop after 100 ms, wifi_disable, first window 500 ms later
@@ -101,16 +101,16 @@ stateDiagram-v2
     Online --> Online : hold extends online_until_ (charging, OTA, always_online, USB)
 ```
 
-The window states (`LpWindow`, and the same windows while `Online`, `WifiSrc`, `Standalone`) are in 2a-2.
+The window states (`LpWindow`, and the same windows while `Online`, `Standalone`) are in 2a-2. The former "Wi-Fi source, always associated" state was removed in #56 (it is `Online` held by `always_online`).
 
 | State | Represented by | Radio owner, what is on |
 |---|---|---|
 | Stand-alone | `own_wifi_ == true`, `hybrid_ == false`, role NODE | Device: `radio_on_()` starts the Wi-Fi driver per window (`radio.cpp:71-76`) and stops it after (`radio.cpp:141`, `:145`) |
-| Wi-Fi source | `cfg_.source == WIFI`, `hybrid_ == false`; `wifi_phase_()` always true (`dev.h:312`) | Host; device only sets promiscuous + PS none during a window (`radio.cpp:50-69`) |
-| Online | `hybrid_ && online_` (`wifi_phase_()` true) | Host Wi-Fi associated. Windows sniff the connected AP's beacons on its channel (`radio.cpp:50-69`); source espnow listens with ESP-NOW on the AP channel instead (`radio.cpp:38-49`); ESP-NOW for settings via `espnow_online_` (`settings.cpp:116-128`) |
+| ~~Wi-Fi source~~ | ~~`cfg_.source == WIFI`, `hybrid_ == false`; `wifi_phase_()` always true~~ **Removed (#56).** `wifi_phase_()` is now `hybrid_ && online_` | — |
+| Online | `hybrid_ && online_` (`wifi_phase_()` true) | Host Wi-Fi associated. Windows sniff the connected AP's beacons on its channel (`radio.cpp:50-69`); ~~source espnow listens with ESP-NOW on the AP channel instead (`radio.cpp:38-49`)~~ (removed in #56: auto captures the AP and listens to ESP-NOW); ESP-NOW for settings via `espnow_online_` (`settings.cpp:116-128`) |
 | Wi-Fi off pending | `wifi_off_pending_ == true` (set `dev.cpp:92`) | Host Wi-Fi still running from boot; cleared in `loop()` once `now - boot_ms_ >= 100` (`dev.cpp:481-490`) |
 | Low power, radio off | `hybrid_ && !online_ && !radio_on_flag_`, `win_state_ == IDLE` | Nothing: host Wi-Fi disabled, `esp_wifi_stop()` |
-| Low power, window | `radio_on_flag_ == true`, `win_state_ != IDLE` | Device: `esp_wifi_set_mode(STA)` + `esp_wifi_start()` (`radio.cpp:72-76`), passive scan if channel unknown (`radio.cpp:82-87`), promiscuous on `channel_`; ESP-NOW receive for auto / audio (`radio.cpp:95-98`) or for source espnow (`radio.cpp:103-126`) |
+| Low power, window | `radio_on_flag_ == true`, `win_state_ != IDLE` | Device: `esp_wifi_set_mode(STA)` + `esp_wifi_start()` (`radio.cpp:72-76`), passive scan if channel unknown (`radio.cpp:82-87`), promiscuous on `channel_`; ESP-NOW receive for auto / audio (`radio.cpp:95-98`); ~~or for source espnow (`radio.cpp:103-126`)~~ (removed in #56: that path is base-only now) |
 | Low power, audio | `audio_rx_ && radio_on_flag_` between windows | Device; radio not turned off after a good window (`sched.cpp:53`), windows every `AUDIO_RESYNC_MS` = 10 s (`sched.cpp:61-62`, `priv.h:28`) |
 
 | Transition | Trigger / condition | Function (file:line) |
@@ -176,7 +176,7 @@ stateDiagram-v2
 | CLOSING → IDLE, ok, background measurement | `base_probing_`: `base_start_tsf_(true)` switches to the AP timeline, then the normal success path | `sched.cpp:54-57` |
 | CLOSING → IDLE, base gives up | third failure: radio off; measuring in the background: `base_probe_(false)` (nothing else changes), else `base_own_clock_()`; either way `node_schedule_` stops running | `sched.cpp:77-86` |
 | CLOSING → OPEN, re-arm | receiver never synced: new initial window; auto: every 3rd re-arm turns the radio off so the next `radio_on_()` scans (`rearm_`); AP / auto: `ap_channel_known_ = false` | `sched.cpp:87-109` |
-| CLOSING → IDLE, audio from a base | synced, `audio_rx_`, source espnow: radio stays on, retry in 10 s | `sched.cpp:110-113` |
+| ~~CLOSING → IDLE, audio from a base~~ | ~~synced, `audio_rx_`, source espnow: radio stays on, retry in 10 s~~ **Removed (#56).** (an auto receiver with audio takes the normal failed path, retry in 10 s) | `sched.cpp:110-113` |
 | CLOSING → IDLE, failed | radio off, `ap_channel_known_ = false`, `forget_bssid_()`, retry in 60 s (audio 10 s) | `sched.cpp:114-121` |
 
 Inside the task: `WINDOW_BEGIN` clears the clock's window samples and `win_tsf_`; `WINDOW_END` calls `SyncClock::end_window()` and, for source auto, `follow_()`. While `probing_` (base measuring in the background, #55) `TSF_SAMPLE`, `WINDOW_BEGIN` and `WINDOW_END` use `probe_clock_` instead of `engine_.clock()` (`dev.cpp:257-290`).
@@ -248,7 +248,7 @@ Every place that turns the base's radio on or off:
 
 ### 2b. Time source
 
-The receiver's source is fixed per boot: `ap` and `wifi` measure beacon TSF (`TSF_SAMPLE`), `espnow` measures base beacons (`BEACON` paired by `BeaconPairer`, `core.h:626-674`). Only `auto` switches at run time (`Follow`). The base switches between its own clock and the AP timeline (`base_on_ap_`).
+The receiver's source is fixed per boot: `ap` measures beacon TSF (`TSF_SAMPLE`); `auto` measures the TSF and base beacons (`BEACON` paired by `BeaconPairer`, `core.h:626-674`) and switches at run time (`Follow`). (Before #56 also `wifi` = TSF and `espnow` = base beacons only, without `Follow`; removed.) The base switches between its own clock and the AP timeline (`base_on_ap_`).
 
 ```mermaid
 stateDiagram-v2
@@ -327,11 +327,11 @@ The seven writers (current lines):
 |---|---|---|---|---|
 | W1 | `dev.cpp:61` | `start()` | `base_origin_` = `-start_frames * frame period` (timecode = `start_timecode` at net 0) | everyone at boot |
 | W2 | `sched.cpp:290` | `base_timebase_()` | `tod_origin(local now, time of day)` | base on its own clock, `tod_.on`, `!time_anchored_`, host time valid; once per anchoring |
-| W3 | `sched.cpp:326` | `jam()` | `net + base_origin_` (net = local µs, or AP time from `net_now_()` when `base_on_ap_`); new `session_` | base without settings sync enabled, and not (`tod_.on` and time valid) |
+| W3 | `sched.cpp:326` | `jam()` | `net + base_origin_` (net = local µs; the AP-time case with `base_on_ap_` was removed in #56); new `session_` | base on its own clock, and not (`tod_.on` and time valid) |
 | W4 | `sched.cpp:465` | `base_own_clock_()` | `own_origin_` (the base's origin before it started to follow) | base after 3 failed first windows |
 | W5 | `sched.cpp:506` | `base_start_tsf_()` | `settings_.rev > 0 ? settings_.origin : base_origin_` | base starting to follow the AP |
 | W6 | `settings.cpp:43` | `apply_settings_()` | `s.origin`, except a base on its own clock | boot restore (`load_settings_`), adopting a newer packet (`settings_loop_`), every local change (`local_change_`: Jam, fps, resync, online time, ToD, `tod_check_`) |
-| W7 | `status.cpp:221` | `tod_check_()` | `origin + diff` (re-anchored to the time of day) | base on the AP timeline without settings sync enabled |
+| ~~W7~~ | `status.cpp:221` | `tod_check_()` | ~~`origin + diff` (re-anchored to the time of day)~~ | ~~base on the AP timeline without settings sync enabled~~ **Removed (#56).** a base on the AP timeline always goes through the settings (W6) |
 
 ```mermaid
 stateDiagram-v2
@@ -342,7 +342,6 @@ stateDiagram-v2
     state "Base Jam without sync (W3)" as BaseJam
     state "Base follows, group origin (W5)" as BaseFollow
     state "Base back on own origin (W4)" as BaseOwn
-    state "Base ToD without sync (W7)" as BaseTodNoSync
     StartTc --> Group : receiver or following base, rev above 0 restored, adopted or local change
     Group --> Group : newer rev wins, tie by author
     StartTc --> BaseTod : base, time_of_day on, time valid
@@ -352,9 +351,7 @@ stateDiagram-v2
     StartTc --> BaseFollow : base_start_tsf_
     BaseTod --> BaseFollow : base_start_tsf_
     BaseJam --> BaseFollow : base_start_tsf_
-    BaseFollow --> Group : settings sync enabled
-    BaseFollow --> BaseTodNoSync : ToD on, settings sync off
-    BaseFollow --> BaseJam : Jam, settings sync off
+    BaseFollow --> Group : settings sync (always on)
     BaseFollow --> BaseOwn : 3 failed first windows
     BaseOwn --> BaseTod : time_anchored_ cleared, ToD on
 ```
@@ -364,7 +361,7 @@ stateDiagram-v2
 | start_timecode | `shared_origin_ == base_origin_` (W1); `settings_.rev == 0` |
 | Group settings | `settings_` (rev, author, origin, rate, resync, online, ToD in `reserved`); `shared_origin_ = settings_.origin` |
 | Base own clock, ToD | `time_anchored_ == true`, `base_on_ap_ == false` |
-| Base Jam without sync | `time_anchored_ == false`, new `session_`; on the own clock or, with `base_on_ap_`, on the AP timeline |
+| Base Jam without sync | `time_anchored_ == false`, new `session_`; on the own clock only (on the AP timeline, removed in #56) |
 | Base follows | `base_on_ap_ == true`, `own_origin_` holds the own-clock origin |
 
 Inputs and precedence:
@@ -373,13 +370,13 @@ Inputs and precedence:
 |---|---|---|
 | `start_timecode` (YAML) | W1; also the default `settings_.origin` (`settings.cpp:22`) and the Jam offset (`base_origin_` in `dev.cpp:290`, `sched.cpp:326`) | lowest: replaced by any restored or adopted settings with `rev > 0` |
 | Synced settings (rev, author) | `settings_loop_()` adopts a valid packet of the group from another author if `settings_newer()` (`settings.cpp:92-96`, `core.h:702-705`: higher rev, tie → higher author) | newest revision wins group-wide |
-| Jam, synced (receiver following the AP, or base with `base_on_ap_` and settings sync) | `jam()` posts `JAM` (`sched.cpp:309-315`); the task computes `to_net(now) + base_origin_` if the clock is valid (`dev.cpp:288-296`); `settings_loop_()` turns it into `local_change_()` (`settings.cpp:97-101`) → rev + 1 | a normal local change: rev + 1 |
+| Jam, synced (receiver following the AP, or base with `base_on_ap_`) | `jam()` posts `JAM` (`sched.cpp:309-315`); the task computes `to_net(now) + base_origin_` if the clock is valid (`dev.cpp:288-296`); `settings_loop_()` turns it into `local_change_()` (`settings.cpp:97-101`) → rev + 1 | a normal local change: rev + 1 |
 | Jam, auto receiver following a base | `sync_now()` only (`sched.cpp:305-308`) | does not touch the origin |
-| Jam, receiver without settings sync | `sync_now()` only (`sched.cpp:317-320`) | does not touch the origin |
+| ~~Jam, receiver without settings sync~~ | ~~`sync_now()` only (`sched.cpp:317-320`)~~ **Removed (#56).** | — |
 | Jam, base not synced | W3, or re-anchor to ToD if `tod_.on` and time valid (`sched.cpp:321-322`) | base-local |
 | time_of_day + UTC offset | group setting in `SettingsPacket::reserved` (`core.h:714-758`); `set_time_of_day()` / `set_utc_offset()` → `set_tod_()` (`settings.cpp:182-207`); adopted with `tod_adopt()` (old firmware's 0 keeps the local value) | as settings |
 | ToD anchoring, receiver | `tod_check_()` every 60 s when online receiver with settings enabled, not following a base, host Wi-Fi connected, time valid, net time valid; if more than 2 frames off → `local_change_()`, then rev raised to at least UNIX minutes (`tod_revision`, `core.h:786-789`) and saved again (`status.cpp:198-235`) | wins over manual revisions lower than the current UNIX minute |
-| ToD anchoring, base following | same check (`status.cpp:200`), through settings if enabled, else W7 | as above |
+| ToD anchoring, base following | same check (`status.cpp:200`), through the settings (W7 removed in #56) | as above |
 | ToD anchoring, base own clock | W2, once per `time_anchored_ == false` (cleared by `jam` `sched.cpp:321`, `base_own_clock_` `:469`, `base_start_tsf_` `:511`, `tod_changed_` `settings.cpp:178`) | overrides start_timecode and Jam on the own clock |
 | Base own clock vs group settings | `apply_settings_()` keeps a base's own-clock origin (`settings.cpp:38-43`); a base on its own clock does not run `settings_loop_()` at all (`settings_enabled_()` needs `base_on_ap_`, `dev.h:384`) | own clock never takes the group's origin |
 
@@ -388,7 +385,7 @@ Persistence:
 | What | Saved | Line |
 |---|---|---|
 | `settings_` (including origin, ToD) | on every `apply_settings_(…, true)` (adopted or local change) and on the `tod_check_` revision bump; `reset_settings()` saves rev 0 | `settings.cpp:51`, `status.cpp:232`, `settings.cpp:213` |
-| restored at boot | only if `settings_member_()`, valid for the group and `rev > 0` | `settings.cpp:27-30` |
+| restored at boot | valid for the group and `rev > 0` (every device since #56; before only `settings_member_()`) | `settings.cpp:27-30` |
 | base own-clock origin (W2, W3, W4), `own_origin_` | not saved: after a reboot the base starts again at `start_timecode` (or ToD) | — |
 
 Propagation:
@@ -397,7 +394,7 @@ Propagation:
 |---|---|---|
 | Base beacon, every 100 ms | `session_`, `shared_rate_`, `shared_origin_`, `prev_tx_net` (on the AP timeline converted with `nm_*`) | `radio.cpp:271-299` |
 | Settings broadcast, every 1 s | online receivers (`wifi_phase_()` and connected), hosted base when connected, following and settings enabled; stand-alone devices never send (`own_wifi_` return) | `settings.cpp:102-128` |
-| Settings receive | ESP-NOW `recv_cb_` (online, auto / audio / espnow radios) and promiscuous action frames during windows (`radio.cpp:187-192`) | `settings.cpp:73-80` |
+| Settings receive | ESP-NOW `recv_cb_` (online, auto / audio radios) and promiscuous action frames during windows (`radio.cpp:187-192`) | `settings.cpp:73-80` |
 
 ## 3. State members of `LtcDevice`
 
@@ -465,9 +462,9 @@ Each says why it is suspicious; "unclear" means the code alone does not decide i
 2. **`radio_on_flag_` on a base means "ESP-NOW init succeeded at boot".** If `esp_now_init()` fails in the boot `radio_on_()` (`radio.cpp:105-108`), the flag stays false and `send_beacon_()` returns early forever (`radio.cpp:272`), even after `base_espnow_up_()` later brings ESP-NOW up (`sched.cpp:409-428`, it returns early because `espnow_up_` is checked, not the flag). Whether `esp_now_init()` can fail there (hosted base, host's Wi-Fi not started) is unclear from the code. **Fixed (#53):** `send_beacon_()` no longer checks `radio_on_flag_`; it sends whenever `espnow_up_` (read under `lock_`), so a base whose boot `esp_now_init()` failed starts beaconing once `base_espnow_up_()` succeeds (`radio.cpp:271-298`).
 3. **Going online from low power lasts 60 s, not the online time.** `power_manager_()` always calls `go_online_(now + 60000)` (`sched.cpp:171`), but `set_power_mode("hybrid")` says "online for the regular online time" (`sched.cpp:267`) and `go_online()` extends by `online_timeout_ms_` only when already online (`sched.cpp:276-277`). **Fixed (#53):** `power_manager_()` goes online until `now + max(online_timeout_ms_, 60 s)` when asked (`want_online_`: Go Online, power mode); a hold alone (USB, charging, OTA) still gets 60 s, which the hold keeps extending, so it stays online while held and leaves a minute after (`sched.cpp:165-172`).
 4. **Jam with time_of_day on is undone within a minute on synced nodes.** `jam()` on a settings-enabled node sets the origin to `start_timecode` (`sched.cpp:309-315`, `dev.cpp:290`); `tod_check_()` then finds it more than 2 frames off and re-anchors (`status.cpp:218-233`) at its next 60 s check. The base's own-clock path explicitly re-anchors instead (`sched.cpp:322`); the synced path has no such guard. The header says Jam on a base "re-takes the time of day" (`dev.h:94`), so a receiver's Jam with ToD on is at best a temporary jump.
-5. **`set_fps()` on a receiver without settings sync does nothing to the output.** With `settings_enabled_()` false and role NODE it only sets `rate_` (`sched.cpp:353`); no `TIMEBASE` is posted (that is only done for MASTER, `sched.cpp:354-367`) and `shared_rate_` is unchanged, so `get_fps()` reports a rate the LTC does not use. For source espnow the rate comes from base beacons anyway. **Fixed (#53):** `set_fps()` without settings sync posts `TIMEBASE` with the new rate for every receiver except source espnow (rate from the base's beacons) (`sched.cpp:338-370`).
-6. **fps changed on a base on its own clock is not in `settings_`.** `set_fps()` on a base with `!base_on_ap_` (settings not enabled) changes `rate_` / `shared_rate_` only (`sched.cpp:353-367`). When it later follows the AP, `base_start_tsf_()` uses `rate_` for its output (`sched.cpp:507`) but broadcasts the stale `settings_` (`settings.cpp:104-113`), so AP receivers keep the old fps while the base's beacons carry the new one. Same for `set_tod_()` without settings (`settings.cpp:188`: written to `settings_.reserved` without a revision, so no other node adopts it) and `set_resync_minutes` / `set_online_minutes` (`settings.cpp:153-156`, `:164-167`: local only, not persisted). **Fixed (#53):** `set_fps()`, `set_resync_minutes()`, `set_online_minutes()`, `set_tod_()` and `reset_settings()` use `settings_member_()`: a base on its own clock records the change in `settings_` (rev + 1, saved; `apply_settings_` keeps its own origin), so it broadcasts the same values once it follows the AP.
-7. **The header comment on settings membership does not match the code.** `dev.h:375-376` says members are "receivers that follow the AP timeline"; `settings_member_()` (`dev.h:381-383`) includes auto receivers while they follow a base, and they keep adopting / sending the group's settings then (their `TIMEBASE` is dropped, `dev.cpp:327`). **Fixed (#53):** Comment at `dev.h:373-378` now describes the members (receivers except espnow, auto included while following a base; a base, which exchanges settings only while following).
+5. **`set_fps()` on a receiver without settings sync does nothing to the output.** With `settings_enabled_()` false and role NODE it only sets `rate_` (`sched.cpp:353`); no `TIMEBASE` is posted (that is only done for MASTER, `sched.cpp:354-367`) and `shared_rate_` is unchanged, so `get_fps()` reports a rate the LTC does not use. For source espnow the rate comes from base beacons anyway. **Fixed (#53):** `set_fps()` without settings sync posts `TIMEBASE` with the new rate for every receiver except source espnow (rate from the base's beacons) (`sched.cpp:338-370`). **Path removed (#56):** settings sync is always on, so `set_fps()` always goes through the group settings.
+6. **fps changed on a base on its own clock is not in `settings_`.** `set_fps()` on a base with `!base_on_ap_` (settings not enabled) changes `rate_` / `shared_rate_` only (`sched.cpp:353-367`). When it later follows the AP, `base_start_tsf_()` uses `rate_` for its output (`sched.cpp:507`) but broadcasts the stale `settings_` (`settings.cpp:104-113`), so AP receivers keep the old fps while the base's beacons carry the new one. Same for `set_tod_()` without settings (`settings.cpp:188`: written to `settings_.reserved` without a revision, so no other node adopts it) and `set_resync_minutes` / `set_online_minutes` (`settings.cpp:153-156`, `:164-167`: local only, not persisted). **Fixed (#53):** `set_fps()`, `set_resync_minutes()`, `set_online_minutes()`, `set_tod_()` and `reset_settings()` use `settings_member_()`: a base on its own clock records the change in `settings_` (rev + 1, saved; `apply_settings_` keeps its own origin), so it broadcasts the same values once it follows the AP. **#56:** `settings_member_()` is gone (every device is a member); the non-member branches of these functions were removed.
+7. **The header comment on settings membership does not match the code.** `dev.h:375-376` says members are "receivers that follow the AP timeline"; `settings_member_()` (`dev.h:381-383`) includes auto receivers while they follow a base, and they keep adopting / sending the group's settings then (their `TIMEBASE` is dropped, `dev.cpp:327`). **Fixed (#53):** Comment at `dev.h:373-378` now describes the members (receivers except espnow, auto included while following a base; a base, which exchanges settings only while following). **#56:** espnow is gone, so every receiver is a member.
 
 **Dead or redundant**
 
@@ -476,7 +473,7 @@ Each says why it is suspicious; "unclear" means the code alone does not decide i
 10. Mirrored flags: `base_on_ap_` / `base_on_ap_shared_` and `following_` / `following_shared_` are two copies of one state, updated at different moments (loop immediately, task when it handles the event). Between `base_start_tsf_()` and the task handling `BASE_FOLLOW`, the beacon timer still sends with `base_on_ap_shared_ == false` and the new `shared_origin_` (AP-timeline origin on the own-clock net) — unclear whether receivers can see one such beacon.
 11. `ap_channel_known_` has two meanings: receiver "no scan needed" and base "AP heard / found". It has 11 write sites (section 3) across `radio_on_`, `node_schedule_`, `base_manager_` and `base_own_clock_`.
 12. `is_online()` returns `!hybrid_ || online_` (`dev.h:100`): true for a stand-alone receiver that is never online. **Fixed (#53):** `is_online()` = `hybrid_ ? online_ : (!own_wifi_ && !base_own_radio_)`: false for stand-alone devices and for a base running its own radio (`dev.h:100-102`).
-13. ESP-NOW on a receiver has two owners: `espnow_online_start_()` is called from `radio_on_()` (source espnow online, or audio, `radio.cpp:46`, `:65`) and from `settings_loop_()`, and `settings_loop_()` stops it whenever not online (`settings.cpp:117-121`). With source wifi + audio, a disconnect stops the audio ESP-NOW while `radio_on_flag_` stays true; it comes back only when `settings_loop_()` sees the connection again. Low-power `radio_on_()` also calls `esp_now_init()` directly (`radio.cpp:96`, `:105`) without `espnow_online_`. **Fixed (#53):** `settings_loop_()` stops `espnow_online_` only while `radio_on_flag_` is false; a window's ESP-NOW (espnow, auto, audio) is ended by `radio_off_()` / `go_low_power_()` (`settings.cpp:116-122`). The direct `esp_now_init()` in low-power `radio_on_()` is unchanged (not online, `espnow_online_` is off then).
+13. ESP-NOW on a receiver has two owners: `espnow_online_start_()` is called from `radio_on_()` (source espnow online, or audio, `radio.cpp:46`, `:65`) and from `settings_loop_()`, and `settings_loop_()` stops it whenever not online (`settings.cpp:117-121`). With source wifi + audio, a disconnect stops the audio ESP-NOW while `radio_on_flag_` stays true; it comes back only when `settings_loop_()` sees the connection again. Low-power `radio_on_()` also calls `esp_now_init()` directly (`radio.cpp:96`, `:105`) without `espnow_online_`. **Fixed (#53):** `settings_loop_()` stops `espnow_online_` only while `radio_on_flag_` is false; a window's ESP-NOW (espnow, auto, audio) is ended by `radio_off_()` / `go_low_power_()` (`settings.cpp:116-122`). The direct `esp_now_init()` in low-power `radio_on_()` is unchanged (not online, `espnow_online_` is off then). **#56:** source espnow and wifi are gone; the online espnow path of `radio_on_()` was removed, so online the owners are the auto / audio window and `settings_loop_()`.
 
 **Unclear or likely wrong combinations**
 
@@ -486,7 +483,7 @@ Each says why it is suspicious; "unclear" means the code alone does not decide i
 17. **Order of failure branches for a base.** The `source == AP && !ap_channel_known_` branch (`sched.cpp:63`) is checked before the base branch (`sched.cpp:70`) and does not check the role. A base's `cfg_.source` defaults to `ap` (`__init__.py:194`). `ap_channel_known_` is set just before `base_start_tsf_()` (`sched.cpp:533`, `:570`, `:600`), except on a hosted base when `esp_wifi_sta_get_ap_info()` fails (`sched.cpp:531`); then a failing base would retry every 5 s without counting `base_fail_` and never return to its own clock. Nothing enforces the order. **Fixed (#53):** The AP-not-found branch checks `cfg_.role == Role::RECEIVER` (`sched.cpp:63`), so a base always reaches its own failure branch.
 18. **Hybrid low-power boot: the first window races the host's Wi-Fi.** `next_win_ms_` starts at 0, so the first `loop()` opens a window (`sched.cpp:15`) and `radio_on_()` starts the radio and may scan (`radio.cpp:72-87`) while the host's Wi-Fi from boot is still connecting; `wifi_disable()` follows ≥ 100 ms later (`dev.cpp:481-490`) and may stop the radio mid-window. What `WiFiComponent::disable()` does to a running capture is not visible here. **Fixed (#53):** `node_schedule_()` does not run while `wifi_off_pending_`; after `wifi_disable()` (synchronous in both hosts: ESPHome `disable()` → disconnect + `esp_wifi_stop()`, native the same) the first window waits at least another 500 ms (`dev.cpp:481-490`).
 19. **Hybrid / hosted "AP" is whatever AP the host connects to.** Online windows sniff the connected AP (`radio.cpp:50-69`) and `go_low_power_()` adopts its SSID as the AP (`sched.cpp:177-183`); a hosted base follows its AP (`sched.cpp:528-545`). If `wifi:` points at a router instead of the phone hotspot, online and low-power windows follow different timelines. Unclear whether this is supported.
-20. **Auto receiver online without settings sync hears no base.** Online `radio_on_()` starts ESP-NOW only for audio (`radio.cpp:65`); base beacons arrive only through `espnow_online_` from `settings_loop_()`, which needs settings sync. So an online auto receiver with `settings_sync: false` can only follow the AP. **Fixed (#53):** Online `radio_on_()` also starts `espnow_online_` for source auto (`radio.cpp:64-65`), so base beacons are heard without settings sync.
+20. **Auto receiver online without settings sync hears no base.** Online `radio_on_()` starts ESP-NOW only for audio (`radio.cpp:65`); base beacons arrive only through `espnow_online_` from `settings_loop_()`, which needs settings sync. So an online auto receiver with `settings_sync: false` can only follow the AP. **Fixed (#53):** Online `radio_on_()` also starts `espnow_online_` for source auto (`radio.cpp:64-65`), so base beacons are heard without settings sync. **Moot (#56):** settings sync is always on.
 21. **Blocking scans in `loop()`.** `ap_find_channel_()` blocks ~2 s (`radio.cpp:164`, 13 channels × 150 ms) from `radio_on_()` and `base_manager_()`; everything else in `loop()` (LED, power manager, settings, ESPHome) waits. The LTC task is not affected.
 22. **Own-clock ToD is anchored once.** `base_timebase_()` anchors when `!time_anchored_` and then never re-checks (`sched.cpp:283`), unlike `tod_check_()` every 60 s on the AP timeline; the own clock drifts from the time of day by its crystal error. Unclear whether intended.
 23. **Two flash writes per ToD anchoring.** `tod_check_()` calls `local_change_()` (saves, `settings.cpp:51`) and then saves again with the raised revision (`status.cpp:232-232`). **Fixed (#53):** `local_change_()` takes a minimum revision; `tod_check_()` passes `tod_revision(rev + 1, now)` and saves once (`status.cpp:229-231`, `settings.cpp:61-66`).

@@ -6,6 +6,7 @@ Details moved out of the README: recommended modes, power modes, role and time s
 
 - **AP**: any Wi-Fi access point whose beacons carry the TSF used as the time reference. A phone hotspot is one kind of AP, a router another. Each AP has its own independent TSF, so a group must use one AP. Option `source: ap` (the old name `hotspot` and the YAML key `hotspot_ssid` still work; the new key is `ap_ssid`). <!-- compat-alias -->
 - **base** / **receiver**: the two roles (`role: base` / `role: receiver`; the old names `master` / `node` still work). <!-- compat-alias -->
+- **Time source** of a receiver: `ap` or `auto`. The old values still work (#56): `espnow` is now `auto`, `wifi` is now `ap` with `power_mode: always_online`. A base has no time source. <!-- compat-alias -->
 - **online**: connected to the AP (the online phase of the hybrid power mode).
 
 ## Recommended modes
@@ -14,8 +15,8 @@ Details moved out of the README: recommended modes, power modes, role and time s
 |---|---|---|---|---|
 | **1 (first choice)** | **Phone hotspot on all day + periodic sync** | `source: ap`, `resync_interval: 10min` (default) | **about 0.14 ms** | Accuracy does not depend on how good the crystal is; only one more AP is needed, lowest cost |
 | 2 | Calibrate once + temperature compensation | `resync_interval: 0s` | about 4 ms (simulated; real hardware may be worse) | The AP is needed only during the first 15 minutes after boot; mode 1 also falls back to this mode automatically when the AP drops out |
-| 3 | ESP-NOW base | receivers `source: espnow`, another unit `role: base` | about 0.14 ms | For use without a phone; the base must be powered all the time. With an AP the base follows the AP automatically, without one it is its own clock (see [models.md](../dev/models.md); not yet tested on hardware). A base with a fixed channel and no Wi-Fi can also use [`examples/ltc-master.yaml`](../../examples/ltc-master.yaml) |
-| 4 | Always connected to an AP | `source: wifi` | not simulated | Convenient (HA / OTA) but uses about 2 times the power or more; all nodes must connect to the same AP. With a phone hotspot, `power_mode: always_online` has the same effect |
+| 3 | ESP-NOW base | receivers `source: auto` (formerly `espnow`), another unit `role: base` | about 0.14 ms | For use without a phone; the base must be powered all the time. With an AP the base follows the AP automatically, without one it is its own clock (see [models.md](../dev/models.md); not yet tested on hardware). A base with a fixed channel and no Wi-Fi can also use [`examples/ltc-master.yaml`](../../examples/ltc-master.yaml) |
+| 4 | Always connected to an AP | `power_mode: always_online` (formerly `source: wifi`) | not simulated | Convenient (HA / OTA) but uses about 2 times the power or more; all nodes must connect to the same AP |
 
 Notes for mode 1:
 
@@ -63,16 +64,17 @@ The repo root has only one product YAML, `ltc-node.yaml`. Everything adjustable 
 | `low_power` | Does not go online after boot, always low power. Only goes online once to learn the AP name while it is still unknown; it also stays online while a computer USB is plugged in, the "charging" detect pin is high, or an OTA is in progress | about 16 mA (about 20 mA with the LED steady on; estimate) |
 | `always_online` | Always online, never low power, stays connected to the AP so an iPhone does not hide it | about 2 times or more |
 
-The old `ltc-node-lowpower.yaml` (low-power-only) and `ltc-node-online.yaml` (online) were removed (2026-12-07); use `power_mode: low_power` and `power_mode: always_online` instead. Note: the old online version used `source: wifi` (follow any connected AP, for example a router); when connected to a phone hotspot, `power_mode: always_online` has the same effect. Role and time source are now per-unit run-time settings (not synced):
+The old `ltc-node-lowpower.yaml` (low-power-only) and `ltc-node-online.yaml` (online) were removed (2026-12-07); use `power_mode: low_power` and `power_mode: always_online` instead. The old `source: wifi` (stay connected, follow the connected AP) is now exactly `source: ap` with `power_mode: always_online` (#56; the old value is still accepted and converted, with a notice in the log). Role and time source are now per-unit run-time settings (not synced):
 
 | Setting | Options | HA entity |
 |---|---|---|
 | Role (`role`) | `receiver` (follows the time source, default) / `base` (the clock of this group, broadcasts over ESP-NOW); the old names `node` / `master` still work | Role |
-| Time source (`source`, for receivers) | `ap` (phone hotspot beacon, default) / `espnow` (base) / `auto` (listens for the AP and the base in the same window, AP first; not yet tested on hardware) / `wifi` (any connected AP, for example a router) | Time Source |
+| Time source (`source`, receivers only) | `ap` (AP beacons, default) / `auto` (listens for the AP and the base in the same window, AP first; not yet tested on hardware). Old values: `espnow` = `auto`, `wifi` = `ap` + `power_mode: always_online` | Time Source (not shown on a base) |
 
-- Changing either one is stored in this unit's flash and **reboots automatically after 1 second** to apply (log: "Role: base (applied after restart)", "Time source: espnow (applied after restart)"). Not synced; change each unit separately.
-- The substitutions `role` and `source` at the top of `ltc-node.yaml` are the defaults for the first boot.
-- An ESP-NOW receiver (`source: espnow`) has `power_mode` just like an AP receiver: while online (connected to the AP) it listens for the base on the AP's channel; in low power it listens with its own radio, using the channel learned while online, otherwise `channel:`, otherwise 1. So an ESP-NOW receiver does not need a separate YAML without `wifi:`.
+- Changing either one is stored in this unit's flash and **reboots automatically after 1 second** to apply (log: "Role: base (applied after restart)", "Time source: auto (applied after restart)"). Not synced; change each unit separately. A unit that saved `espnow` or `wifi` with an older firmware loads it as `auto`, or as `ap` with power mode `always_online` (log "Saved time source 'wifi' is now 'ap' with power mode always_online").
+- The substitution `role` at the top of `ltc-node.yaml` is the default for the first boot. The time source has no substitution (a base must not have one): choose it in HA, or add `source: auto` under `ltc_gen:` for a receiver's first boot.
+- **A base has no time source**: `source:` on a base is rejected by the config check, and the "Time Source" drop-down is not shown in Home Assistant on a base (decided at boot; changing the role restarts the unit). The native firmware ignores it with a warning.
+- An ESP-NOW receiver is an `auto` receiver: it has `power_mode` just like an AP receiver; in low power it listens with its own radio, on the channel of the last AP, otherwise `channel:`, otherwise 1. So it does not need a separate YAML without `wifi:`.
 - `source: auto` and the base's AP backup are implemented and compiled but **not yet tested on hardware** (test items 14, 15 and 16 in [functional-tests.md](../dev/functional-tests.md)). Their behavior is described below in [Where the time comes from](#where-the-time-comes-from-auto-and-the-base).
 - Native firmware: `role` and `source` are values in the settings file (`set role base`, `save`, reboot); `set source auto` selects `auto`.
 
@@ -134,6 +136,7 @@ Change one of the following settings on **any online node** (in HA or its web pa
 | Sync interval | Resync Interval |
 | Online time after power-on | Online Time After Power-on |
 
+- Settings sync is always on for every node (the option `settings_sync` was removed in #56; `settings_sync: false` is still accepted with a warning and ignored). Only nodes with the same `sync_group` share settings.
 - An online node broadcasts its settings once per second over ESP-NOW on the AP channel; a node in low power receives them passively in its sync window and **still only receives, never sends**.
 - Each change adds 1 to the version number and the newest version wins; settings are kept in flash and survive a reboot. The values in the YAML are only the defaults for the first boot; once a synced item has received a setting from another node, the synced value is used and overrides the value in that node's YAML. To return to the YAML value, press "Reset Synced Settings" and reboot. Note: as long as another online node in the group keeps broadcasting a newer setting, the node is synced back after the reboot, so either reset the whole group together or take the other nodes offline first.
 - Do not change fps or jam during a shoot: the moment each unit applies it can differ by up to one sync interval.
@@ -143,7 +146,13 @@ Change one of the following settings on **any online node** (in HA or its web pa
 
 > Implemented and compiled, **not yet tested on hardware**.
 
-> The behavior below is written into the code and compiles, but has **not been tested on hardware** (see items 14–16 in [functional-tests.md](../dev/functional-tests.md) for the test items). The receiver's `source: auto` is optional and the default is still `ap`; the default will not change until the hardware tests pass. An ESP-NOW receiver has `power_mode` just like an AP receiver: while online it listens for the base on the AP's channel; in low power it listens with its own radio (the channel learned while online, otherwise `channel:`, otherwise 1).
+> The behavior below is written into the code and compiles, but has **not been tested on hardware** (see items 14–16 in [functional-tests.md](../dev/functional-tests.md) for the test items). The receiver's `source: auto` is optional and the default is still `ap`; the default will not change until the hardware tests pass. `source: espnow` (only the base) was merged into `auto` (#56).
+
+**What changed for former `espnow` receivers (#56)**:
+
+- **Power**: while it follows the base, an `auto` receiver also scans for the AP every 6th sync window (a passive scan of about 2 seconds, when an AP name is known and no `channel:` is set), and its sync windows also capture AP beacons. With the default 10-minute interval that is about one extra 2-second scan per hour; the old `espnow` source never scanned. Set `channel:` to avoid the scans.
+- **Online** (connected to the AP): it follows the AP's beacons (the AP wins), not the base relaying on the AP's channel. A base connected to the same AP is on the AP timeline too, so the timecode is the same; a base that cannot hear the AP is on its own timeline (see the known limitation below).
+- **Settings sync**: it is now a member of its sync group like every other receiver (the old `espnow` receiver ignored the group settings and took everything from the base). While it follows the base, the base's timebase still wins.
 
 - **Receiver (`source: auto`)**: every sync window listens for both the phone hotspot's beacon (TSF) and the base's ESP-NOW broadcast.
   - If an AP beacon is received in the window, that window uses only the AP; the base is used only when there is no AP.
@@ -151,7 +160,7 @@ Change one of the following settings on **any online node** (in HA or its web pa
   - Channel when there is no AP: the channel of the last AP, otherwise `channel:`, otherwise 1. While following the base, it scans for the AP only every 6th sync window (one scan takes about 2 seconds).
   - When it switches, the log shows "Time source: following the AP" or "Time source: following the base (ESP-NOW)".
   - Sync State: before the first sync it shows "waiting for AP or base"; in free-run, if it is currently following the base, the string ends with ", base".
-  - The "Time Source" drop-down in HA has the extra choice `auto`. The native firmware uses `set source auto`; with no AP name set, `auto` simply follows the base.
+  - The "Time Source" drop-down in HA offers `auto` and `ap`. The native firmware uses `set source auto`; with no AP name set, `auto` simply follows the base.
   - If neither can be heard → it keeps running on the frequency and temperature compensation it has learned (existing behavior).
 - **Base (`role: base`)**:
   - With an AP (ESPHome: Wi-Fi connected to the AP; or found by name with its own radio) → it disciplines its own clock to the AP's timeline (runs sync windows like a receiver, ESP-NOW broadcasts continue as usual) and broadcasts using the AP time; it remembers the AP name and channel. Receivers following the base and receivers following the AP are on the same timeline. On the AP timeline the base takes part in settings sync (an fps it changes is stored and synced, and Jam restarts the whole group); if the group's `time_of_day` is on and `time_id` (SNTP) is set, the base anchors this group's start to the time of day (UTC + the group's offset), then checks every minute and re-anchors when the deviation is more than 2 frames (see [usage.md](../manual/usage.md#time-of-day-as-timecode-time_of_day); log "Timecode anchored to time of day (was off by N ms)").
@@ -171,7 +180,7 @@ Change one of the following settings on **any online node** (in HA or its web pa
 
 ## On set: using ESP-NOW
 
-Without a phone, use ESP-NOW: on the receivers, select "Time Source" `espnow` in HA (or `source: espnow` in the YAML). For the base, set Role to `base` in `ltc-node.yaml` (connected to Home Assistant; with the "Time of Day" switch on and SNTP connected, the timecode matches the time of day; with an AP it follows the AP, without one it is its own clock, see [models.md](../dev/models.md); not yet tested on hardware), or flash [`examples/ltc-master.yaml`](../../examples/ltc-master.yaml) (no AP, fixed channel, no Wi-Fi, an original ESP32 also works; kept as an example until the hardware tests pass). To let a receiver switch between AP and base automatically, select Time Source `auto` (not yet tested on hardware). The former `examples/ltc-node-espnow.yaml` and `examples/ltc-master-wifi.yaml` were removed (2026-12-07).
+Without a phone, use ESP-NOW: on the receivers, select "Time Source" `auto` in HA (or `source: auto` in the YAML; the old value `espnow` means the same). For the base, set Role to `base` in `ltc-node.yaml` (connected to Home Assistant; with the "Time of Day" switch on and SNTP connected, the timecode matches the time of day; with an AP it follows the AP, without one it is its own clock, see [models.md](../dev/models.md); not yet tested on hardware), or flash [`examples/ltc-master.yaml`](../../examples/ltc-master.yaml) (no AP, fixed channel, no Wi-Fi, an original ESP32 also works; kept as an example until the hardware tests pass). To let a receiver switch between AP and base automatically, select Time Source `auto` (not yet tested on hardware). The former `examples/ltc-node-espnow.yaml` and `examples/ltc-master-wifi.yaml` were removed (2026-12-07).
 
 ## Known limitations
 

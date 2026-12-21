@@ -212,28 +212,29 @@ TESTS.append(T("5", "設定同步（regression）", "fw", "F1", 20, [
     P("重設 B（程式做）：預期讀回同步設定。"),
     R("B"), X("B", r"Restored synced settings rev \d+ \(fps 24\)", 20, label="B 重開機後設定還在"),
     P("在 A 的網頁 / HA 把 Frame Rate 改回 25（以免影響後面的測試），按 Enter。"),
-], requires="A、B 同一個 sync group、settings_sync 開", long=True, doc="#5-settings-sync"))
+], requires="A、B 同一個 sync group（設定同步固定開啟）", long=True, doc="#5-settings-sync"))
 
-TESTS.append(T("R1", "ESP-NOW 對時（A 基地台、B espnow 接收器；regression）", "fw", "F1", 6, [
+TESTS.append(T("R1", "ESP-NOW 對時（A 基地台、B auto 接收器跟基地台；regression）", "fw", "F1", 16, [
+    NOTE("espnow 來源已併入 auto（#56）：auto 聽得到 AP 就跟 AP，所以要關掉手機熱點，B 才會跟基地台。"),
     P("在 A 的網頁 / HA 把 Role 選成 base（會自動重開機），按 Enter。"),
     X("A", r"Role: base \(applied after restart\)", 15), X("A", BOOT, 30, rel="prev"),
     X("A", r"stats: base, (?:(?:AP|ap|hotspot) timeline|own clock), tc", 120, label="A 基地台狀態"),
-    P("在 B 的網頁 / HA 把 Time Source 選成 espnow（會自動重開機），按 Enter。"),
-    X("B", r"Time source: espnow \(applied after restart\)", 15), X("B", BOOT, 30, rel="prev"),
-    X("B", SYNCED, 120, label="B 聽到基地台並鎖定"),
+    P("在 B 的網頁 / HA 把 Time Source 選成 auto（會自動重開機），按 Enter。"),
+    X("B", r"Time source: auto \(applied after restart\)", 15), X("B", BOOT, 30, rel="prev"),
+    X("B", SYNCED, 120, label="B 鎖定（先跟 AP）"),
+    P("關掉手機熱點，按 Enter（等 B 改跟基地台，最長 15 分鐘）。"),
+    X("B", r"Time source: following the base \(ESP-NOW\)", 900, label="B 聽到基地台並改跟它"),
     X("B", r"stats: .*locked yes", 120, label="B locked yes"),
-], requires="A、B 上線，手機熱點開著", doc="#completed-radio-and-codec-baselines-2026-12-06"))
+    P("打開手機熱點，按 Enter。"),
+], requires="A、B 上線，手機熱點開著", long=True, doc="#completed-radio-and-codec-baselines-2026-12-06"))
 
 TESTS.append(T("12", "Role / Time Source 切換", "fw", "F1", 15, [
-    NOTE("接續 R1：A = base、B = espnow。"),
+    NOTE("接續 R1：A = base、B = auto。（wifi 來源已併入 ap + always_online，由 9 涵蓋）"),
     P("B 按「Enter Low Power」。完成按 Enter。"),
-    X("B", LOWPOWER, 20, label="B 進省電（espnow）"),
-    X("B", r"stats: free-run \(\d+ min since sync\).*locked yes|stats: free-run.*locked yes", 240, label="espnow 省電中仍鎖定"),
+    X("B", LOWPOWER, 20, label="B 進省電（auto）"),
+    X("B", r"stats: free-run \(\d+ min since sync\).*locked yes|stats: free-run.*locked yes", 240, label="auto 省電中仍鎖定"),
     R("B"), X("B", BOOT, 20),
-    P("B 重開機後（上線），把 Time Source 選成 wifi，按 Enter。"),
-    X("B", r"Time source: wifi \(applied after restart\)", 15), X("B", BOOT, 30, rel="prev"),
-    X("B", r"stats: online \(beacon sync\)", 120, label="wifi 來源線上對時"),
-    P("把 Time Source 選成 ap，按 Enter。"),
+    P("B 重開機後（上線），把 Time Source 選成 ap，按 Enter。"),
     X("B", r"Time source: (?:AP|ap|hotspot) \(applied after restart\)", 15), X("B", BOOT, 30, rel="prev"),
     X("B", SYNCED, 90, label="AP 來源鎖定"),
     P("在 A 的網頁 / HA 把 Frame Rate 改成 24（基地台改設定，第 4 點只記錄）。完成按 Enter。"),
@@ -241,7 +242,7 @@ TESTS.append(T("12", "Role / Time Source 切換", "fw", "F1", 15, [
     X("B", r"Adopting settings rev \d+", 90, soft=True, label="接收器套用（新行為）"),
     R("A"), X("A", r"Restored synced settings rev \d+ \(fps 24\)", 40, soft=True, label="基地台重開機後保留"),
     P("在 A 的網頁 / HA 把 Frame Rate 改回 25，按 Enter。"),
-], requires="R1 之後（A base、B espnow，手機熱點開）；結束時 A base、B AP", long=True,
+], requires="R1 之後（A base、B auto，手機熱點開）；結束時 A base、B AP", long=True,
     doc="#12-role--time-source-switching"))
 
 TESTS.append(T("11", "對時視窗提早結束", "fw", "F1", 10, [
@@ -270,7 +271,7 @@ TESTS.append(T("9", "Power Mode：always_online 與 hybrid", "fw", "F1", 15, [
 ], requires="A、B 上線；USB 不保持上線的韌體", long=True, doc="#9-power-mode"))
 
 TESTS.append(T("13", "連不到 Wi-Fi 滿 2 分鐘進省電", "fw", "F1", 12, [
-    P("B（AP 或 espnow 來源皆可）重設並上線已鎖定（程式重設）。確認手機熱點開著，按 Enter。"),
+    P("B（ap 或 auto 來源皆可）重設並上線已鎖定（程式重設）。確認手機熱點開著，按 Enter。"),
     R("B"), X("B", BOOT, 20), X("B", SYNCED, 60),
     P("關掉手機熱點，按 Enter。"),
     X("B", r"No Wi-Fi connection for 120 s", 200, label="離線滿 120 s"),
@@ -383,7 +384,7 @@ TESTS.append(T("4", "混合版切換：上線 -> 省電 -> 插 USB 回上線", "
 
 # ---- firmware track, batch F3: audio reference track step 2 (bare XIAO, no analog circuit) ----
 TESTS.append(T("AU1", "音訊：基地台送測試訊號、接收器開始播放", "fw", "F3", 6, [
-    P("A：Role = base、Audio = on；B：Time Source = espnow（或 AP，基地台跟 AP 時）、Audio = on（選單會自動重開機）。"
+    P("A：Role = base、Audio = on；B：Time Source = auto（或 ap，基地台跟 AP 時）、Audio = on（選單會自動重開機）。"
       "韌體要 log_stats: 10s；B 的 audio_pin 預設 GPIO7。設好後按 Enter，程式重設兩塊。"),
     R("A"), R("B"),
     X("A", r"Audio: sending the test signal", 30, label="A 開始送"),

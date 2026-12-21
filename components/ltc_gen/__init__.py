@@ -1,6 +1,7 @@
-"""ESPHome external component: SMPTE LTC generator synchronised to a phone
-AP's beacon TSF, an AP (source: wifi) or an ESP-NOW base."""
+"""ESPHome external component: SMPTE LTC generator synchronised to the beacon
+TSF of an AP (e.g. a phone hotspot) or to an ESP-NOW base."""
 
+import logging
 import re
 
 from esphome import pins
@@ -20,6 +21,8 @@ from esphome.const import (
     UNIT_CELSIUS,
 )
 import esphome.final_validate as fv
+
+_LOGGER = logging.getLogger(__name__)
 
 CODEOWNERS = []
 DEPENDENCIES = ["esp32"]
@@ -44,8 +47,8 @@ CONF_INITIAL_WINDOW = "initial_window"
 CONF_WINDOW = "window"
 CONF_LOG_STATS = "log_stats"
 CONF_RESYNC_INTERVAL = "resync_interval"
-CONF_TEMPERATURE_COMPENSATION = "temperature_compensation"
-CONF_PERSIST_MODEL = "persist_temperature_model"
+CONF_TEMPERATURE_COMPENSATION = "temperature_compensation"  # retired (#56): automatic
+CONF_PERSIST_MODEL = "persist_temperature_model"  # retired (#56): always on
 CONF_OUTPUT_OFFSET = "output_offset_us"
 CONF_START_TIMECODE = "start_timecode"
 CONF_PPM = "ppm"
@@ -64,7 +67,8 @@ CONF_ALWAYS_ONLINE = "always_online"  # before power_mode; still accepted
 CONF_POWER_MODE = "power_mode"
 POWER_MODES = {"hybrid": 0, "low_power": 1, "always_online": 2}
 CONF_SYNC_GROUP = "sync_group"
-CONF_SETTINGS_SYNC = "settings_sync"
+CONF_SETTINGS_SYNC = "settings_sync"  # retired (#56): always on
+CONF_TIME_SOURCE_SELECT = "time_source_select"
 CONF_LOCKED = "locked"
 CONF_LOW_BATTERY = "low_battery"
 CONF_LOW_BATTERY_WARNING = "low_battery_warning"
@@ -83,8 +87,18 @@ ROLES = {"receiver": Role.RECEIVER, "base": Role.BASE, "node": Role.RECEIVER, "m
 
 def _is_base(config):
     return config[CONF_ROLE] in ("base", "master")
-SOURCES = {"ap": Source.AP, "espnow": Source.ESPNOW, "wifi": Source.WIFI, "auto": Source.AUTO}
+# receiver's time source: ap | auto. Old values stay accepted (#56): espnow = auto,
+# wifi = ap + power_mode: always_online
+SOURCES = {"ap": Source.AP, "auto": Source.AUTO}
 SOURCES["hotspot"] = Source.AP  # compat-alias: old name of source ap
+SOURCES["espnow"] = Source.AUTO  # compat-alias: merged into auto (#56)
+SOURCES["wifi"] = Source.AP  # compat-alias: ap + power_mode: always_online (#56)
+# retired options (#56): still accepted, with a warning, and ignored
+RETIRED = {
+    CONF_SETTINGS_SYNC: "settings sync is always on",
+    CONF_PERSIST_MODEL: "the temperature model is always saved",
+    CONF_TEMPERATURE_COMPENSATION: "automatic: on when the chip has a temperature sensor",
+}
 # value = ltc_core::Rate enum
 FPS = {"24": 0, "25": 1, "29.97df": 2, "29.97": 2, "30": 3}
 NOMINAL = {0: 24, 1: 25, 2: 30, 3: 30}
@@ -145,6 +159,16 @@ def _audio(value):
 
 
 def _validate_config(config):
+    if _is_base(config) and CONF_SOURCE in config:
+        raise cv.Invalid(
+            "source: a base has no time source (it is the group's clock, or follows the AP it is "
+            "connected to); remove source: from a base"
+        )
+    for key, why in RETIRED.items():
+        if key in config:
+            _LOGGER.warning("ltc_gen: %s is no longer an option (%s); ignored", key, why)
+    if config.get(CONF_SOURCE) == "espnow":
+        _LOGGER.info("ltc_gen: source: espnow is now source: auto (an AP is used when heard, else the base)")
     if CONF_TIME_OF_DAY in config and config[CONF_TIME_OF_DAY] and CONF_TIME_ID not in config:
         raise cv.Invalid("time_of_day needs time_id (a time source such as sntp or homeassistant)")
     w, c = float(config[CONF_LOW_BATTERY_WARNING]), float(config[CONF_LOW_BATTERY_CUTOFF])
@@ -154,6 +178,10 @@ def _validate_config(config):
         raise cv.Invalid("low_battery needs battery_pin")
     if CONF_POWER_MODE in config and CONF_ALWAYS_ONLINE in config:
         raise cv.Invalid("use power_mode only (always_online is the older form of power_mode: always_online)")
+    if config.get(CONF_SOURCE) == "wifi":  # compat-alias: ap + always_online
+        _LOGGER.info("ltc_gen: source: wifi is now source: ap with power_mode: always_online")
+        config.pop(CONF_ALWAYS_ONLINE, None)
+        config[CONF_POWER_MODE] = "always_online"
     if CONF_BATTERY_VOLTAGE in config and CONF_BATTERY_PIN not in config:
         raise cv.Invalid("battery_voltage needs battery_pin")
     used = {}
@@ -193,8 +221,11 @@ CONFIG_SCHEMA = cv.All(
             # first-boot default; changed at run time with set_role() ("Role" select)
             cv.Optional(CONF_ROLE, default="receiver"): cv.one_of(*ROLES, lower=True),
             cv.Optional(CONF_FPS, default="30"): _fps,
-            # receiver's time source, first-boot default; set_source() ("Time Source" select)
-            cv.Optional(CONF_SOURCE, default="ap"): cv.one_of(*SOURCES, lower=True),
+            # receiver's time source (default ap), first-boot default; set_source()
+            # ("Time Source" select). Not allowed on a base.
+            cv.Optional(CONF_SOURCE): cv.one_of(*SOURCES, lower=True),
+            # the "Time Source" select: hidden from Home Assistant on a base
+            cv.Optional(CONF_TIME_SOURCE_SELECT): cv.use_id(cg.EntityBase),
             cv.Optional(CONF_AP_SSID): cv.ssid,
             cv.Optional(CONF_HOTSPOT_SSID): cv.ssid,  # compat-alias: old name of ap_ssid
             # hybrid (source: ap + wifi: component): stay online this long after boot
@@ -209,7 +240,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_POWER_MODE): cv.one_of(*POWER_MODES, lower=True),
             cv.Optional(CONF_ALWAYS_ONLINE): cv.boolean,  # older: true = power_mode: always_online
             # nodes with the same sync_group share fps / jam / intervals over ESP-NOW
-            cv.Optional(CONF_SETTINGS_SYNC, default=True): cv.boolean,
+            cv.Optional(CONF_SETTINGS_SYNC): cv.boolean,  # retired: always on
             cv.Optional(CONF_SYNC_GROUP, default="ltc"): cv.string_strict,
             # AP: optional (scanned when omitted); espnow: must match the base
             cv.Optional(CONF_CHANNEL): cv.int_range(min=1, max=13),
@@ -224,10 +255,10 @@ CONFIG_SCHEMA = cv.All(
             # one INFO line with the sensor values every N (serial log); 0s = off
             cv.Optional(CONF_LOG_STATS, default="0s"): cv.positive_time_period_milliseconds,
             # 0s = calibrate at boot (+ 1, 5, 15 min) and then free-run forever
-            # default: 10min (AP / espnow), 1min (wifi: the radio is on anyway)
-            cv.Optional(CONF_RESYNC_INTERVAL): cv.positive_time_period_milliseconds,
-            cv.Optional(CONF_TEMPERATURE_COMPENSATION, default=True): cv.boolean,
-            cv.Optional(CONF_PERSIST_MODEL, default=True): cv.boolean,
+            # (online, a receiver syncs every minute anyway)
+            cv.Optional(CONF_RESYNC_INTERVAL, default="10min"): cv.positive_time_period_milliseconds,
+            cv.Optional(CONF_TEMPERATURE_COMPENSATION): cv.boolean,  # retired: automatic by chip
+            cv.Optional(CONF_PERSIST_MODEL): cv.boolean,  # retired: always on
             # constant correction in µs (measure once with a scope, see docs)
             cv.Optional(CONF_OUTPUT_OFFSET, default=0): cv.int_range(min=-100000, max=100000),
             cv.Optional(CONF_START_TIMECODE, default="00:00:00:00"): _timecode,
@@ -317,9 +348,10 @@ def _final_validate(config):
     if CONF_AP_SSID in config and CONF_HOTSPOT_SSID in config:  # compat-alias
         raise cv.Invalid("use ap_ssid only (hotspot_ssid is its old name)")  # compat-alias
     if not _is_base(config):
-        if config[CONF_SOURCE] == "wifi" and "wifi" not in full:
+        source = config.get(CONF_SOURCE, "ap")
+        if source == "wifi" and "wifi" not in full:  # compat-alias
             raise cv.Invalid("ltc_gen source: wifi needs the 'wifi:' component (connect to the AP / router)")
-        if config[CONF_SOURCE] in ("ap", "hotspot") and "wifi" not in full and CONF_AP_SSID not in config and CONF_HOTSPOT_SSID not in config:  # compat-alias
+        if source in ("ap", "hotspot") and "wifi" not in full and CONF_AP_SSID not in config and CONF_HOTSPOT_SSID not in config:  # compat-alias
             raise cv.Invalid("source: ap without wifi needs ap_ssid (the name of your phone's hotspot)")
     if "wifi" in full:
         # Hybrid nodes switch wifi off in low-power mode; online nodes and bases
@@ -388,7 +420,10 @@ async def to_code(config):
     cg.add(var.set_role(ROLES[config[CONF_ROLE]]))
     rate = FPS[config[CONF_FPS]]
     cg.add(var.set_rate(rate))
-    cg.add(var.set_source(SOURCES[config[CONF_SOURCE]]))
+    cg.add(var.set_source(SOURCES[config.get(CONF_SOURCE, "ap")]))
+    if CONF_TIME_SOURCE_SELECT in config:
+        sel = await cg.get_variable(config[CONF_TIME_SOURCE_SELECT])
+        cg.add(var.set_source_select(sel))
     cg.add(var.set_online_timeout(config[CONF_ONLINE_TIMEOUT].total_milliseconds))
     cg.add(var.set_after_change(config[CONF_ONLINE_AFTER_CHANGE].total_milliseconds))
     cg.add(var.set_usb_keeps_online(config[CONF_USB_KEEPS_ONLINE]))
@@ -396,7 +431,6 @@ async def to_code(config):
     if mode is None:
         mode = "always_online" if config.get(CONF_ALWAYS_ONLINE, False) else "hybrid"
     cg.add(var.set_power_mode_default(POWER_MODES[mode]))
-    cg.add(var.set_settings_sync(config[CONF_SETTINGS_SYNC]))
     cg.add(var.set_sync_group(config[CONF_SYNC_GROUP]))
     ap_ssid = config.get(CONF_AP_SSID, config.get(CONF_HOTSPOT_SSID))  # compat-alias: old key
     if ap_ssid is not None:
@@ -406,13 +440,7 @@ async def to_code(config):
     cg.add(var.set_initial_window(config[CONF_INITIAL_WINDOW].total_milliseconds))
     cg.add(var.set_window(config[CONF_WINDOW].total_milliseconds))
     cg.add(var.set_log_stats(config[CONF_LOG_STATS].total_milliseconds))
-    if CONF_RESYNC_INTERVAL in config:
-        resync = config[CONF_RESYNC_INTERVAL].total_milliseconds
-    else:
-        resync = 60000 if config[CONF_SOURCE] == "wifi" else 600000
-    cg.add(var.set_resync_interval(resync))
-    cg.add(var.set_temperature_compensation(config[CONF_TEMPERATURE_COMPENSATION]))
-    cg.add(var.set_persist_model(config[CONF_PERSIST_MODEL]))
+    cg.add(var.set_resync_interval(config[CONF_RESYNC_INTERVAL].total_milliseconds))
     cg.add(var.set_output_offset(config[CONF_OUTPUT_OFFSET]))
     cg.add(var.set_start_timecode_frames(_tc_to_frames(config[CONF_START_TIMECODE], rate)))
 

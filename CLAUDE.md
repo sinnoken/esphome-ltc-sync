@@ -53,7 +53,7 @@ ESPHome external component (`components/ltc_gen`): an ESP32 generates SMPTE LTC,
 - `components/ltc_gen/audio_core.h`: host-side core of the audio reference track (packets, timeline, jitter buffer, loss concealment, resampling, playout phase control, test signal, DAC clock estimate); no ESP-IDF dependency; tested by `test/test_audio.cpp`
 - `components/ltc_gen/ltc_audio.{h,cpp}`: device side of the audio reference track (ESP-IDF + esp_audio_codec SBC): the base sends a test signal, the receiver decodes and plays it through I2S PDM (GPIO7); shared by both firmwares; option `audio: off / on`
 - `components/ltc_gen/__init__.py`: YAML schema and validation
-- Root `ltc-node.yaml`: the only product YAML; role (receiver / base), time source (hotspot / espnow / wifi) and power mode (hybrid / low_power / always_online) are per-node settings, not separate files. Model plan in `docs/dev/models.md`
+- Root `ltc-node.yaml`: the only product YAML; role (receiver / base), time source (ap / auto, receivers only; espnow / wifi are old aliases) and power mode (hybrid / low_power / always_online) are per-node settings, not separate files. Model plan in `docs/dev/models.md`
 - `examples/`: `ltc-master.yaml` (base without a hotspot, classic ESP32; merged into `ltc-node.yaml` once automatic time-source switching is done), `secrets.example.yaml`. The ESP-NOW receiver and the HA-connected base are already part of `ltc-node.yaml` (role and time source are options)
 - `test/`: host tests (`test_core.cpp`, `test_decode.cpp`, `test_sim.cpp`, `test_params.cpp`, `test_audio.cpp`, `gen_wav.cpp`)
 - `test/hw/`: standalone YAML and tools for hardware tests and benchmarks (`codec_bench`, `espnow_bench`, `espnow_proto`, `espnow_ts`, `heat`); not in the CI YAML matrix

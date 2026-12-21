@@ -184,7 +184,7 @@ static int cmd_show(int, char **) {
     if (dirty) printf("  -> %s (unsaved)", pv.c_str());
     printf("  (node) %s%s", p.help, ENDL);
   }
-  if (!dv.hybrid) printf("power_mode and online_timeout only apply to a hybrid receiver (wifi_ssid set, source ap / espnow / auto).%s", ENDL);
+  if (!dv.hybrid) printf("power_mode and online_timeout only apply to a hybrid receiver (wifi_ssid set).%s", ENDL);
   printf("start_frames are derived from start_timecode and fps when saved.%s", ENDL);
   return 0;
 }
@@ -242,6 +242,10 @@ static int cmd_set(int argc, char **argv) {
     printf("usage: set <key> <value...>   (the rest of the line is the value)%s", ENDL);
     return 1;
   }
+  if (const RetiredParam *r = find_retired(argv[1])) {
+    printf("warning: %s is no longer a setting (%s); ignored%s", r->key, r->why, ENDL);
+    return 0;
+  }
   const ParamDef *p = find_param(argv[1]);
   if (p == nullptr) {
     printf("unknown parameter \"%s\" (type show for the list)%s", argv[1], ENDL);
@@ -254,6 +258,11 @@ static int cmd_set(int argc, char **argv) {
     return 1;
   }
   printf("%s = %s%s", p->key, p->get(g_pending).c_str(), ENDL);
+  if (!strcmp(p->key, "source") && g_pending.source_was_wifi)
+    printf("note: wifi is now ap with power_mode always_online (power_mode = %s)%s",
+           power_mode_name(g_pending.cfg.power_mode), ENDL);
+  if (!strcmp(p->key, "source") && g_pending.cfg.role == Role::BASE)
+    printf("warning: a base has no time source; source only applies as a receiver%s", ENDL);
   Settings trial = g_pending;
   const char *why = check(&trial);
   if (why != nullptr) printf("note: the pending settings are not valid yet: %s (fix before save)%s", why, ENDL);
@@ -333,7 +342,7 @@ static int cmd_import(int argc, char **argv) {
     printf("nothing imported.%s", ENDL);
     return 1;
   }
-  if (!warn.empty()) printf("warning: unknown keys ignored: %s%s", warn.c_str(), ENDL);
+  if (!warn.empty()) printf("warning: keys ignored: %s%s", warn.c_str(), ENDL);
   Settings f = t;
   const char *why = check(&f);
   if (why != nullptr) {

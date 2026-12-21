@@ -18,10 +18,11 @@ Only the receiver needs a PCB; all receivers use the same board.
 | Setting | Options | Description |
 |---|---|---|
 | Role (`role`) | `receiver` (default) / `base`; the old names `node` / `master` still work | See "Where the time comes from" below. Per unit, not synced; the "Role" drop-down in HA; the YAML value is the default for the first boot; a change is stored in this unit's flash and applied by an automatic reboot after 1 second |
-| Time source (`source`, for receivers) | `ap` (default) / `espnow` (base) / `auto` (AP first, base when there is no AP; not yet tested on hardware, so the default is still `ap`) / `wifi` (any connected AP, for example a router) | Per unit, not synced; the "Time Source" drop-down in HA; a change also reboots to apply |
+| Time source (`source`, receivers only) | `ap` (default) / `auto` (AP first, base when there is no AP; not yet tested on hardware, so the default is still `ap`). Merged in #56: `espnow` → `auto`, `wifi` → `ap` + `power_mode: always_online` (old values accepted) | Per unit, not synced; the "Time Source" drop-down in HA (hidden on a base; `source:` on a base is rejected in YAML); a change also reboots to apply |
 | Power (`power_mode`) | `hybrid` (default: online for N minutes after boot, then low power, default 30 min) / `always_online` (always online) / `low_power` (never online) | Replaces the old hybrid, online and low-power-only versions; per unit, not synced, the "Power Mode" drop-down in HA |
 | Output level | mic / line | Per unit, not synced |
-| fps, sync interval, online time | — | Synced across the group |
+| fps, sync interval, online time | — | Synced across the group (settings sync is always on, #56) |
+| Fixed (#56) | — | Settings sync always on; temperature model always saved; temperature compensation automatic by chip; native build: `online_idle_timeout` off. The old keys are accepted with a warning |
 | Reference audio | on / off, output mode 1 / 2, which track to play | To be implemented later |
 
 ## Where the time comes from; two ways to use it
@@ -34,8 +35,8 @@ User-facing behavior of `source: auto` and the base, and the phone / base usage 
 |---|---|
 | `ltc-node.yaml` | The only product YAML (default `power_mode: hybrid`); later the receiver / base are switched by configuration |
 | `ltc-node-lowpower.yaml` (low-power-only version) | Removed (2026-12-07); use `power_mode: low_power` |
-| `ltc-node-online.yaml` (online version) | Removed (2026-12-07); use `power_mode: always_online` (the old file used `source: wifi`; the effect is the same when connected to a phone hotspot) |
-| `examples/ltc-node-espnow.yaml` | Removed (2026-12-07); use Time Source `espnow` in `ltc-node.yaml` |
+| `ltc-node-online.yaml` (online version) | Removed (2026-12-07); use `power_mode: always_online` (the old file used `source: wifi`, which is now the same thing, #56) |
+| `examples/ltc-node-espnow.yaml` | Removed (2026-12-07); use Time Source `auto` in `ltc-node.yaml` (formerly `espnow`, merged into `auto` in #56) |
 | `examples/ltc-master-wifi.yaml` | Removed (2026-12-07); use Role `base` in `ltc-node.yaml` (`time_id: sntp_time`; once SNTP has the time, the timecode is anchored to the local time of day) |
 | `examples/ltc-master.yaml` | Kept for now: a base with no AP and a fixed channel (original ESP32, no `wifi:`). Kept as an example until the hardware tests pass, then merged into `ltc-node.yaml` |
 
@@ -69,6 +70,7 @@ Both firmwares use the same sync group hash and ESP-NOW packets, so they interop
 - [x] Power mode `power_mode` (hybrid / low_power / always_online, stored per unit in flash, changeable at any time; HA's "Power Mode" replaces the "Always Online" switch); the lock LED (`led_pin`) and battery voltage (`battery_pin` / `battery_voltage`) moved into the component and shared with the native firmware (2026-12-07; not yet verified on hardware). The parameter table is in `ltc_settings.h`.
 - [x] Role and time source changed to per-unit run-time settings (`role`: receiver / base; `source`: AP / espnow / wifi; "Role" and "Time Source" in HA; a change is stored in flash and applied by a reboot after 1 second); an ESP-NOW receiver has the same `power_mode` as an AP receiver (while online it listens for the base on the AP channel, in low power it uses its own radio); a hybrid unit that is online but cannot connect to Wi-Fi for 2 minutes enters low power to sync; `time_id` is not limited by role; removed `examples/ltc-node-espnow.yaml` and `examples/ltc-master-wifi.yaml` (2026-12-07; not yet verified on hardware).
 - [x] Step 2 (2026-12-07; compiled, not yet verified on hardware): receiver `source: auto` (listens for AP and base in the same window, AP first, no channel change when there is no AP, scans for the AP every 6th window while following the base); the base follows the AP and broadcasts with the AP time (acts as its own clock when there is no AP, using the last AP channel / `channel:` / 1); the base takes part in settings sync on the AP timeline (fps is kept); an ESPHome base turns off the Wi-Fi component after 30 seconds without Wi-Fi and looks for the AP every 60 seconds.
+- [x] Mode reductions from the inventory (#47 / #56; compiled, not yet verified on hardware): `source: wifi` merged into `ap` + `always_online`, `source: espnow` into `auto` (old values accepted, saved values migrated at boot); settings sync always on; `source` rejected / hidden on a base; temperature model always saved; temperature compensation automatic by chip; native `online_idle_timeout` off.
 - [ ] Hardware test of step 2: turn off the AP → receivers switch to following the base (one jump) → AP returns and they switch back; a base with no AP acts as the clock, and when an AP appears the whole group jumps once; after the AP disappears the base keeps using the timeline.
 - [ ] Step 2: merge `examples/ltc-master.yaml` into `ltc-node.yaml` (after the hardware tests pass; kept as an example for now).
 - [ ] Open: when the AP restarts (TSF resets to zero), should the base keep the original timeline so the timecode does not jump (this might also solve "an AP restart makes the timecode jump").

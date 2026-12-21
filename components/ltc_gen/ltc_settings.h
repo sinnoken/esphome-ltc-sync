@@ -29,6 +29,9 @@ struct Settings {
   Config cfg;
   Board board;
   std::string start_timecode = "00:00:00:00";  // turned into cfg.start_frames by finalize()
+  // the source was given as the retired "wifi" (= ap + always_online); from_json
+  // applies always_online after all keys, so a later power_mode does not undo it
+  bool source_was_wifi = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -140,11 +143,12 @@ inline const ParamDef PARAMS[] = {
      "receiver: follows the time source; base: the group's clock over ESP-NOW (node / master accepted)",
      LTC_P_GET(role_name(s.cfg.role)),
      LTC_P_SET(Role r; if (!parse_role(v, &r)) return "role must be receiver or base"; s.cfg.role = r; return nullptr;)},
-    {"source", Scope::NODE, Kind::CHOICE, "auto|ap|espnow|wifi", 0, 0, false,
-     "receiver's time source: auto (AP, else a base), AP beacons, a base over ESP-NOW, or the connected Wi-Fi AP",
+    {"source", Scope::NODE, Kind::CHOICE, "auto|ap", 0, 0, false,
+     "receiver's time source: ap (AP beacons) or auto (AP, else a base); ignored on a base. "
+     "Old values: espnow = auto, wifi = ap + power_mode always_online",
      LTC_P_GET(source_name(s.cfg.source)),
-     LTC_P_SET(Source x; if (!parse_source(v, &x)) return "source must be auto, ap, espnow or wifi"; s.cfg.source = x;
-               return nullptr;)},
+     LTC_P_SET(Source x; bool ao; if (!parse_source(v, &x, &ao)) return "source must be auto or ap"; s.cfg.source = x;
+               s.source_was_wifi = ao; if (ao) s.cfg.power_mode = PowerMode::ALWAYS_ONLINE; return nullptr;)},
     {"ap_ssid", Scope::BUILD, Kind::TEXT, nullptr, 0, 32, false, "AP name (e.g. the phone hotspot's); empty = learned while online",
      LTC_P_GET(s.cfg.ap_ssid),
      LTC_P_SET(if (v.size() > 32) return "ap_ssid is longer than 32 bytes"; s.cfg.ap_ssid = v; return nullptr;)},
@@ -165,13 +169,6 @@ inline const ParamDef PARAMS[] = {
      LTC_P_GET(format_duration_ms(s.cfg.resync_ms)),
      LTC_P_SET(uint32_t x; if (!parse_duration_ms(v, &x) || x > 86400000) return "resync_interval: a duration up to 24h";
                s.cfg.resync_ms = x; return nullptr;)},
-    {"temperature_compensation", Scope::BUILD, Kind::BOOL, nullptr, 0, 0, false, "use the chip temperature sensor",
-     LTC_P_GET(s.cfg.temperature_compensation ? "true" : "false"),
-     LTC_P_SET(bool b; if (!parse_bool(v, &b)) return "true or false"; s.cfg.temperature_compensation = b;
-               return nullptr;)},
-    {"persist_temperature_model", Scope::BUILD, Kind::BOOL, nullptr, 0, 0, false, "save the learned temperature curve",
-     LTC_P_GET(s.cfg.persist_model ? "true" : "false"),
-     LTC_P_SET(bool b; if (!parse_bool(v, &b)) return "true or false"; s.cfg.persist_model = b; return nullptr;)},
     {"fps", Scope::SYNCED, Kind::CHOICE, "24|25|29.97df|30", 0, 0, true, "24, 25, 29.97df or 30",
      LTC_P_GET(fps_name(s.cfg.rate)),
      LTC_P_SET(ltc_core::Rate r; if (!parse_fps(v, &r)) return "fps must be 24, 25, 29.97df or 30"; s.cfg.rate = r;
@@ -208,9 +205,6 @@ inline const ParamDef PARAMS[] = {
      LTC_P_GET(power_mode_name(s.cfg.power_mode)),
      LTC_P_SET(PowerMode m; if (!parse_power_mode(v, &m)) return "power_mode must be hybrid, low_power or always_online";
                s.cfg.power_mode = m; return nullptr;)},
-    {"settings_sync", Scope::BUILD, Kind::BOOL, nullptr, 0, 0, false, "take part in settings sync",
-     LTC_P_GET(s.cfg.settings_sync ? "true" : "false"),
-     LTC_P_SET(bool b; if (!parse_bool(v, &b)) return "true or false"; s.cfg.settings_sync = b; return nullptr;)},
     {"sync_group", Scope::BUILD, Kind::TEXT, nullptr, 1, 32, false, "only devices of the same group sync settings",
      LTC_P_GET(s.cfg.sync_group),
      LTC_P_SET(if (v.empty() || v.size() > 32) return "sync_group: 1..32 characters"; s.cfg.sync_group = v;
@@ -219,11 +213,6 @@ inline const ParamDef PARAMS[] = {
      LTC_P_GET(format_duration_ms(s.cfg.log_stats_ms)),
      LTC_P_SET(uint32_t x; if (!parse_duration_ms(v, &x)) return "log_stats: a duration like 30s, or 0";
                s.cfg.log_stats_ms = x; return nullptr;)},
-    {"online_idle_timeout", Scope::BUILD, Kind::DURATION, nullptr, 0, 86400000, false,
-     "hybrid: low power this long after boot if no client connected; 0 = off",
-     LTC_P_GET(format_duration_ms(s.cfg.online_idle_ms)),
-     LTC_P_SET(uint32_t x; if (!parse_duration_ms(v, &x)) return "online_idle_timeout: a duration like 5min, or 0";
-               s.cfg.online_idle_ms = x; return nullptr;)},
     {"time_of_day", Scope::SYNCED, Kind::BOOL, nullptr, 0, 0, true,
      "timecode = time of day (an online node or base with a valid clock sets the group's origin); off keeps the last origin",
      LTC_P_GET(s.cfg.time_of_day ? "true" : "false"),
@@ -292,14 +281,36 @@ inline const ParamDef PARAMS[] = {
 
 constexpr size_t PARAM_COUNT = sizeof(PARAMS) / sizeof(PARAMS[0]);
 
+// Keys that are no longer settings (#56): still accepted in a settings file
+// and by the console, with a warning, and ignored. The ESPHome schema accepts
+// them too (test/check_params.py checks both lists against __init__.py).
+struct RetiredParam {
+  const char *key;
+  const char *why;
+};
+inline const RetiredParam RETIRED_PARAMS[] = {
+    {"settings_sync", "settings sync is always on"},
+    {"persist_temperature_model", "the temperature model is always saved"},
+    {"temperature_compensation", "automatic: on when the chip has a temperature sensor"},
+    {"online_idle_timeout", "not used by the native build (no Home Assistant client)"},
+};
+
+inline const RetiredParam *find_retired(const std::string &key) {
+  for (const auto &r : RETIRED_PARAMS)
+    if (key == r.key) return &r;
+  return nullptr;
+}
+
 inline const ParamDef *find_param(const std::string &key) {
   for (const auto &p : PARAMS)
     if (key == p.key || (key == "hotspot_ssid" && std::string(p.key) == "ap_ssid")) return &p;  // compat-alias: old key
   return nullptr;
 }
 
-// Set one parameter from its text form. nullptr = ok.
+// Set one parameter from its text form. nullptr = ok (a retired key is
+// accepted and ignored: check find_retired() to warn).
 inline const char *set_param(Settings &s, const std::string &key, const std::string &value) {
+  if (find_retired(key) != nullptr) return nullptr;
   const ParamDef *p = find_param(key);
   if (p == nullptr) return "unknown parameter";
   return p->set(s, value);
@@ -360,12 +371,14 @@ inline std::string to_json(const Settings &s, bool pretty = false) {
 }
 
 // Applies the keys found in `json` on top of `s` (keys not present keep their
-// value). Unknown keys are reported in *warnings, not an error. Returns
+// value). Unknown and retired keys are reported in *warnings ("key" or
+// "key (why)"), not an error. Returns
 // nullptr if the text was applied; on any error `s` is left unchanged.
 // Call finalize() afterwards.
 inline const char *from_json(Settings &s, const std::string &json, std::string *warnings = nullptr,
                              std::string *bad_key = nullptr) {
   Settings t = s;
+  t.source_was_wifi = false;
   size_t i = 0, n = json.size();
   auto ws = [&]() {
     while (i < n && isspace((unsigned char) json[i])) i++;
@@ -423,6 +436,8 @@ inline const char *from_json(Settings &s, const std::string &json, std::string *
       int64_t ver;
       if (!parse_int(val, 1, 1000, &ver)) return "bad settings version";
       if (ver > SETTINGS_FILE_VERSION) return "settings file is from a newer firmware";
+    } else if (const RetiredParam *r = find_retired(key)) {
+      if (warnings != nullptr) *warnings += (warnings->empty() ? "" : ", ") + key + " (" + r->why + ")";
     } else if (find_param(key) == nullptr) {
       if (warnings != nullptr) *warnings += (warnings->empty() ? "" : ", ") + key;
     } else {
@@ -440,6 +455,7 @@ inline const char *from_json(Settings &s, const std::string &json, std::string *
     if (i < n && json[i] == '}') break;
     return "bad JSON (expected ',' or '}')";
   }
+  if (t.source_was_wifi) t.cfg.power_mode = PowerMode::ALWAYS_ONLINE;  // source "wifi", whatever power_mode said
   s = t;
   return nullptr;
 }

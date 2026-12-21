@@ -70,7 +70,7 @@ extern "C" void app_main(void) {
     std::string warn, bad;
     e = from_json(t, json, &warn, &bad);
     if (e == nullptr) {
-      if (!warn.empty()) ESP_LOGW(TAG, "settings file: unknown keys ignored: %s", warn.c_str());
+      if (!warn.empty()) ESP_LOGW(TAG, "settings file: keys ignored: %s", warn.c_str());
       e = finalize(t);
       if (e == nullptr) e = native_check(t, net.wifi());
       if (e != nullptr) bad = "";
@@ -100,6 +100,8 @@ extern "C" void app_main(void) {
   }
 
   const Config &cfg = settings.cfg;
+  if (cfg.role == Role::BASE && cfg.source != Source::AP)
+    ESP_LOGW(TAG, "source %s is ignored: a base has no time source", ltc_params::source_name(cfg.source));
   const Board &hw = settings.board;
   ESP_LOGI(TAG, "settings: %s; role=%s source=%s ssid=\"%s\" channel=%u fps=%s start=%s group=\"%s\"",
            from_file ? "file" : "Kconfig defaults", ltc_params::role_name(cfg.role),

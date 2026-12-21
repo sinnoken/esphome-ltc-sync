@@ -43,7 +43,7 @@ class Host {
  public:
   virtual ~Host() = default;
   // true: a Wi-Fi stack (ESPHome's wifi component) owns the radio. Enables
-  // the hybrid mode (AP source) and the wifi source.
+  // the hybrid mode of a receiver and the hosted base.
   virtual bool owns_wifi() const { return false; }
   virtual void wifi_enable() {}
   virtual void wifi_disable() {}
@@ -99,7 +99,7 @@ class LtcDevice : private ltc_audio::Link {
   void set_charging(bool c) { charging_ = c; }
   void set_ota_active(bool a) { ota_active_ = a; }
   // hybrid: online_; otherwise online while the host's Wi-Fi runs the radio
-  // (wifi source, hosted base); a stand-alone device is never online
+  // (hosted base); a stand-alone device is never online
   bool is_online() const { return hybrid_ ? online_ : (!own_wifi_ && !base_own_radio_); }
   float get_resync_minutes() const { return resync_ms_ / 60000.0f; }
   void set_resync_minutes(float m);
@@ -112,8 +112,9 @@ class LtcDevice : private ltc_audio::Link {
   // older API: always online on / off (off = hybrid)
   void set_always_online(bool v) { set_power_mode(v ? "always_online" : "hybrid"); }
   bool get_always_online() const { return always_online_(); }
-  // Role "receiver" / "base" and time source "ap" / "espnow" / "wifi":
-  // saved per node, applied at the next boot (the caller restarts).
+  // Role "receiver" / "base" and time source "ap" / "auto" (old values
+  // "espnow" = auto, "wifi" = ap + always_online): saved per node, applied at
+  // the next boot (the caller restarts).
   bool set_role(const std::string &role);
   std::string get_role() const { return ltc_params::role_name(cfg_.role); }
   bool set_source(const std::string &source);
@@ -311,11 +312,10 @@ class LtcDevice : private ltc_audio::Link {
   bool usb_host_connected_();
   void settings_changed_();
   void start_beacon_capture_();
-  bool wifi_phase_() const { return cfg_.source == Source::WIFI || (hybrid_ && online_); }
+  // the receiver's radio belongs to the host's Wi-Fi (associated with the AP)
+  bool wifi_phase_() const { return hybrid_ && online_; }
   // the source can be used without going online first (AP: name known)
   bool source_ready_() const { return cfg_.source != Source::AP || !ap_ssid_.empty(); }
-  bool hears_ap_() const { return cfg_.source == Source::AP || cfg_.source == Source::AUTO; }
-  bool hears_base_() const { return cfg_.source == Source::ESPNOW || cfg_.source == Source::AUTO; }
   // AUTO: what the last good window followed (task-owned; copy in following_shared_)
   enum class Follow : uint8_t { NONE, AP, BASE };
   Follow following_{Follow::NONE};
@@ -379,17 +379,14 @@ class LtcDevice : private ltc_audio::Link {
   bool ssid_configured_{false};  // ap_ssid configured (wins over the learned one)
   wifi_ps_type_t saved_ps_{WIFI_PS_NONE};
 
-  // settings sync
-  // group member for settings sync (settings_sync on): every receiver except
-  // source espnow -- an auto receiver stays a member while it follows a base
-  // (it keeps adopting / sending the group's settings; its TIMEBASE is ignored
-  // then) -- and a base. A base exchanges settings only while it follows the
-  // AP (settings_enabled_); on its own clock it still records local
-  // changes in settings_ (rev + 1, saved) but keeps its own origin.
-  bool settings_member_() const {
-    return cfg_.settings_sync && (cfg_.role == Role::BASE || cfg_.source != Source::ESPNOW);
-  }
-  bool settings_enabled_() const { return settings_member_() && (cfg_.role == Role::RECEIVER || base_on_ap_); }
+  // settings sync (always on, #56)
+  // Every device is a member of its sync group. A receiver exchanges settings
+  // all the time -- an auto receiver too while it follows a base (it keeps
+  // adopting / sending the group's settings; its TIMEBASE is ignored then).
+  // A base exchanges settings only while it follows the AP
+  // (settings_enabled_); on its own clock it still records local changes in
+  // settings_ (rev + 1, saved) but keeps its own origin.
+  bool settings_enabled_() const { return cfg_.role == Role::RECEIVER || base_on_ap_; }
   void load_settings_();
   void apply_settings_(const ltc_core::SettingsPacket &s, bool save);
   void local_change_(ltc_core::SettingsPacket s, uint32_t min_rev = 0);

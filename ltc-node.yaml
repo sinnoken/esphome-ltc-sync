@@ -27,7 +27,8 @@ substitutions:
   ltc_source: "github://sinnoken/esphome-ltc-sync@main"
   # Role (first-boot defaults; "Role" / "Time Source" in HA, saved per node)
   role: receiver                # receiver | base (base: the group's clock over ESP-NOW)
-  source: ap               # receiver's time source: auto | ap | espnow (a base) | wifi (any AP)
+  # Time source (receiver only): ap (default) or auto, chosen in HA ("Time Source"). A base has
+  # none; to set a receiver's first-boot default here, add `source: auto` under ltc_gen below.
   # Power
   power_mode: hybrid            # first-boot default: hybrid | low_power | always_online ("Power Mode" in HA)
   online_timeout: "30min"       # hybrid: stay online this long after power-on
@@ -116,8 +117,8 @@ dashboard_import:
 
 ltc_gen:
   id: ltc
-  role: ${role}
-  source: ${source}             # AP: name learned while online
+  role: ${role}                 # AP name: learned while online
+  time_source_select: time_source  # hidden in HA on a base
   time_id: sntp_time            # time source for time_of_day
   time_of_day: ${time_of_day}   # on: online receivers and bases with SNTP set the group's origin
   utc_offset: "${utc_offset}"
@@ -178,12 +179,13 @@ select:
     set_action:
       - lambda: id(ltc).set_role(x);
   - platform: template
-    # per node, NOT synced; restarts to apply. ap: AP beacons (a phone hotspot is one);
-    # espnow: a base (online: on the AP's channel); wifi: any connected AP;
-    # auto: AP when it is heard, otherwise a base (same window)
+    # per node, NOT synced; restarts to apply; receiver only (hidden on a base).
+    # ap: AP beacons (a phone hotspot is one); auto: the AP when it is heard,
+    # otherwise a base (same window)
+    id: time_source
     name: "Time Source"
     icon: mdi:clock-check
-    options: ["auto", "ap", "espnow", "wifi"]
+    options: ["auto", "ap"]
     entity_category: config
     lambda: return id(ltc).get_source();
     update_interval: 60s

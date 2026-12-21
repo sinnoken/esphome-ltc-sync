@@ -35,18 +35,6 @@ void LtcDevice::start_beacon_capture_() {
 
 void LtcDevice::radio_on_() {
   if (radio_on_flag_) return;
-  if (cfg_.role == Role::RECEIVER && wifi_phase_() && cfg_.source == Source::ESPNOW) {
-    // Online, associated: the base relays on the AP's channel; listen there
-    // without leaving the network.
-    wifi_ap_record_t ap;
-    if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) return;  // not connected: window will fail
-    channel_ = ap.primary;
-    esp_wifi_get_ps(&saved_ps_);
-    esp_wifi_set_ps(WIFI_PS_NONE);
-    espnow_online_start_();  // ESP-NOW receive (shared with settings sync)
-    radio_on_flag_ = true;
-    return;
-  }
   if (cfg_.role == Role::RECEIVER && wifi_phase_()) {
     // Associated through ESPHome's wifi component: sniff our own AP's beacons
     // on the current channel. No channel change, connection stays up.
@@ -74,7 +62,7 @@ void LtcDevice::radio_on_() {
     esp_wifi_start();
     esp_wifi_set_ps(WIFI_PS_NONE);
   }
-  if (cfg_.role == Role::RECEIVER && hears_ap_()) {
+  if (cfg_.role == Role::RECEIVER) {
     bool auto_src = cfg_.source == Source::AUTO;
     if (cfg_.channel != 0) {
       channel_ = cfg_.channel;
@@ -99,8 +87,7 @@ void LtcDevice::radio_on_() {
     radio_on_flag_ = true;
     return;
   }
-  // a configured channel wins over the one learned while online (base on its own channel)
-  if (cfg_.role == Role::RECEIVER && cfg_.channel != 0) channel_ = cfg_.channel;
+  // base (receivers returned above)
   if (own_wifi_ || hybrid_) esp_wifi_set_channel(channel_, WIFI_SECOND_CHAN_NONE);
   if (esp_now_init() != ESP_OK) {
     ESP_LOGE(TAG, "esp_now_init failed");
@@ -121,8 +108,6 @@ void LtcDevice::radio_on_() {
     peer.encrypt = false;
     esp_now_add_peer(&peer);
     audio_rate_();
-  } else {
-    esp_now_register_recv_cb(recv_cb_);
   }
   radio_on_flag_ = true;
 }
@@ -135,7 +120,7 @@ void LtcDevice::radio_off_() {
     esp_wifi_set_ps(saved_ps_);
     return;
   }
-  if (cfg_.role == Role::RECEIVER && hears_ap_()) {
+  if (cfg_.role == Role::RECEIVER) {
     esp_wifi_set_promiscuous(false);
     if (cfg_.source == Source::AUTO || audio_rx_) esp_now_deinit();
     if (own_wifi_ || hybrid_) esp_wifi_stop();

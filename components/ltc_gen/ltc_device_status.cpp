@@ -14,7 +14,8 @@ void LtcDevice::read_temperature_() {
   last_temp_ = t;
   // Skip while the radio heats the die during a sync window (base: capture;
   // its ESP-NOW broadcast is always on) and while a base sends audio.
-  if ((cfg_.role == Role::RECEIVER || base_on_ap_) && cfg_.temperature_compensation && !win_radio_active_() && !audio_tx_) {
+  // (temperature compensation is automatic: on whenever the chip has the sensor)
+  if ((cfg_.role == Role::RECEIVER || base_on_ap_) && !win_radio_active_() && !audio_tx_) {
     Event e = {};
     e.type = Event::TEMPERATURE;
     e.local_us = esp_timer_get_time();
@@ -84,12 +85,7 @@ std::string LtcDevice::state_text_(const ltc_core::Stats &st, bool synced, int64
   if (cfg_.role == Role::BASE)
     s = !base_on_ap_ ? "base, own clock" : synced ? "base, AP timeline" : "base, AP lost, free-run";
   else if (!st.clock_valid)
-    s = cfg_.source == Source::ESPNOW ? "waiting for base"
-        : cfg_.source == Source::WIFI ? "waiting for wifi"
-        : cfg_.source == Source::AUTO ? "waiting for AP or base"
-                                      : "waiting for AP";
-  else if (cfg_.source == Source::WIFI)
-    s = synced ? "online (beacon sync)" : "wifi lost, free-run";
+    s = cfg_.source == Source::AUTO ? "waiting for AP or base" : "waiting for AP";
   else if (hybrid_ && online_ && always_online_())
     s = synced ? "online (always)" : "online, waiting for sync";
   else if (hybrid_ && online_)
@@ -222,7 +218,7 @@ void LtcDevice::low_battery_shutdown_() {
 void LtcDevice::tod_check_() {
   if (!tod_.on) return;
   bool base = cfg_.role == Role::BASE && base_on_ap_;
-  bool recv = cfg_.role == Role::RECEIVER && settings_enabled_() &&
+  bool recv = cfg_.role == Role::RECEIVER &&
               !(cfg_.source == Source::AUTO && following_shared_ == Follow::BASE) && host_->wifi_connected();
   if (!base && !recv) return;
   uint32_t now_ms = now_ms_();
@@ -240,21 +236,12 @@ void LtcDevice::tod_check_() {
   portEXIT_CRITICAL(&lock_);
   int64_t origin, diff;
   if (!ltc_core::tod_check(net, tod, cur, r, &origin, &diff)) return;
-  if (!settings_enabled_()) {  // base without settings sync
-    portENTER_CRITICAL(&lock_);
-    shared_origin_ = origin;
-    portEXIT_CRITICAL(&lock_);
-    Event e = {};
-    e.type = Event::TIMEBASE;
-    e.local_us = origin + cfg_.output_offset_us;
-    e.value = (double) (int) r;
-    post_(e);
-  } else {
-    ltc_core::SettingsPacket sp = settings_;
-    sp.origin = origin;
-    // one save: the revision is raised to the UNIX minute inside local_change_
-    local_change_(sp, ltc_core::tod_revision(settings_.rev + 1, tv.tv_sec));
-  }
+  // through the group settings (a base gets here only on the AP timeline,
+  // where it exchanges them)
+  ltc_core::SettingsPacket sp = settings_;
+  sp.origin = origin;
+  // one save: the revision is raised to the UNIX minute inside local_change_
+  local_change_(sp, ltc_core::tod_revision(settings_.rev + 1, tv.tv_sec));
   ESP_LOGI(TAG, "Timecode anchored to time of day (was off by %.0f ms)", (double) diff / 1000.0);
 }
 
